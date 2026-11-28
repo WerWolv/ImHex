@@ -38,7 +38,7 @@ namespace hex::plugin::builtin {
 
         void resizeRaw(u64 newSize) override;
 
-        SaveResult save() override;
+        void save() override;
 
         [[nodiscard]] std::string getName() const override;
 

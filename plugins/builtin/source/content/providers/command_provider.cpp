@@ -225,10 +225,9 @@ namespace hex::plugin::builtin {
         );
     }
 
-    CommandProvider::SaveResult CommandProvider::save() {
-        auto result = Provider::save();
+    void CommandProvider::save() {
+        Provider::save();
         std::ignore = executeCommand(m_saveCommand);
-        return result;
     }
 
     u64 CommandProvider::getSourceSize() const {

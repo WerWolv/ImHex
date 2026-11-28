@@ -53,11 +53,10 @@ namespace hex::plugin::remote {
         CachedProvider::close();
     }
 
-    SSHProvider::SaveResult SSHProvider::save() {
+    void SSHProvider::save() {
         if (m_sftpClient.isConnected() && m_remoteFile->isOpen()) {
             m_remoteFile->flush();
         }
-        return {};
     }
 
     void SSHProvider::readFromSource(u64 offset, void* buffer, size_t size) {

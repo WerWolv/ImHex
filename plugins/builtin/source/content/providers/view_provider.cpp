@@ -44,8 +44,8 @@ namespace hex::plugin::builtin {
         return false;
     }
 
-    ViewProvider::SaveResult ViewProvider::save() {
-        return m_provider->save();
+    void ViewProvider::save() {
+        m_provider->save();
     }
 
     [[nodiscard]] prv::Provider::OpenResult ViewProvider::open() {

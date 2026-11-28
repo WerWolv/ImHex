@@ -1,5 +1,9 @@
 #include "ui_test_helpers.hpp"
 
+#include <content/project.hpp>
+#include <content/providers/file_provider.hpp>
+#include <content/providers/memory_file_provider.hpp>
+#include <content/providers/view_provider.hpp>
 #include <content/views/view_pattern_editor.hpp>
 #include <hex/api/content_registry/views.hpp>
 #include <hex/providers/file_backed_provider_data.hpp>
@@ -17,6 +21,59 @@ namespace hex::plugin::builtin {
         const std::vector<u8> Original = { 0x11, 0x22, 0x33 };
         const std::vector<u8> Edited = { 0x11, 0x22, 0xA5 };
         constexpr auto PatternSource = "u8 value @ 0;";
+
+        // Model a successful save that leaves the dirty flag set.
+        class DirtyAfterSaveFile : public ViewProvider {
+        public:
+            bool isSavable() const override { return true; }
+            void write(u64 offset, const void *buffer, size_t size) override {
+                ViewProvider::write(offset, buffer, size);
+                prv::Provider::markDataDirty();
+            }
+            void save() override { saved = true; }
+            bool saved = false;
+        };
+
+        // Model a save that replaces and removes its original provider.
+        class ReplacedFile : public MemoryFileProvider {
+        public:
+            void save() override {
+                if (cancel)
+                    return;
+                ImHexApi::Provider::remove(this, true);
+                removed = true;
+            }
+            bool cancel = false;
+            bool removed = false;
+        };
+
+        // Model a provider whose edits are written directly.
+        class DirectView : public ViewProvider {
+        public:
+            bool isSavable() const override { return false; }
+            void write(u64 offset, const void *buffer, size_t size) override {
+                ViewProvider::write(offset, buffer, size);
+                prv::Provider::markDataDirty();
+            }
+        };
+
+        // Open a memory-backed fixture without invoking a file picker.
+        bool openMemoryFixture(ImGuiTestContext *ctx, const std::shared_ptr<ReplacedFile> &provider) {
+            bool opened = false;
+            TaskManager::doLater([&] {
+                opened = !provider->open().isFailure();
+                if (opened) {
+                    provider->resizeRaw(Original.size());
+                    provider->writeRaw(0, Original.data(), Original.size());
+                    provider->markDataDirty(false);
+                    auto added = std::static_pointer_cast<prv::Provider>(provider);
+                    ImHexApi::Provider::add(std::move(added), true);
+                    EventProviderOpened::post(provider.get());
+                }
+            });
+            ctx->Yield();
+            return opened && ImHexApi::Provider::get() == provider.get();
+        }
 
         // Produce and verify the same unsaved hex edit in each data-only test.
         void editByte(ImGuiTestContext *ctx, prv::Provider &provider) {
@@ -186,7 +243,14 @@ namespace hex::plugin::builtin {
         // Wait for the dropped pattern to bind as a clean backing file.
         auto *pattern = FileBackedProviderDataRegistry::get("hex.builtin.pattern-source");
         IM_CHECK(pattern != nullptr);
-        IM_CHECK(openPattern(ctx, provider, *pattern, patternPath));
+        TaskManager::doLater([patternPath] { EventFileDropped::post(patternPath); });
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        do {
+            ctx->Yield();
+        } while (!ctx->IsError() && std::chrono::steady_clock::now() < deadline &&
+                (pattern->getBinding(provider) != patternPath || TaskManager::getRunningTaskCount() != 0));
+        IM_CHECK(pattern->getBinding(provider) == patternPath);
+        IM_CHECK(TaskManager::getRunningTaskCount() == 0);
         IM_CHECK(!pattern->hasPendingData(provider));
 
         // Leave only a pending pattern edit, not a provider edit.
@@ -224,11 +288,10 @@ namespace hex::plugin::builtin {
         const auto originalPath = files.directory() / "original.bin";
         std::fs::rename(path, originalPath);
         IM_CHECK(std::fs::create_directory(path));
-
         // A failed save must abort the close without discarding the edit.
         closeFile(ctx);
         IM_CHECK(setUnsavedPopupRef(ctx));
-        ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.save.data_only"_lang).c_str());
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
         ctx->Yield(2);
         IM_CHECK(ImHexApi::Provider::get() == provider);
         IM_CHECK(provider->isDataDirty() && hasBytes(*provider, Edited));
@@ -237,11 +300,111 @@ namespace hex::plugin::builtin {
         // Restore the file and verify the same edit can still be saved.
         IM_CHECK(std::fs::remove(path));
         std::fs::rename(originalPath, path);
-        closeFile(ctx);
         IM_CHECK(setUnsavedPopupRef(ctx));
-        ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.save.data_only"_lang).c_str());
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         IM_CHECK(diskHasBytes(path, Edited));
+    };
+
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Save Data Only closes a direct-access file", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const auto path = files.create("direct-access.bin", Original);
+        auto *provider = dynamic_cast<FileProvider *>(openFileByInjectedDrop(ctx, path));
+        IM_CHECK(provider != nullptr);
+        TaskManager::doLater([provider] { provider->convertToDirectAccess(); });
+        ctx->Yield();
+        IM_CHECK(!provider->isSavable());
+        editByte(ctx, *provider);
+
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        IM_CHECK(diskHasBytes(path, Edited));
+    };
+
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Save Data Only closes after a successful save", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const auto path = files.create("save-success.bin", Original);
+        auto *file = openFileByInjectedDrop(ctx, path);
+        IM_CHECK(file != nullptr);
+        auto provider = std::make_shared<DirtyAfterSaveFile>();
+        TaskManager::doLater([&] {
+            provider->setProvider(0, Original.size(), file);
+            auto added = std::static_pointer_cast<prv::Provider>(provider);
+            ImHexApi::Provider::add(std::move(added), true);
+            std::ignore = provider->open();
+            EventProviderOpened::post(provider.get());
+        });
+        ctx->Yield();
+        IM_CHECK(ImHexApi::Provider::get() == provider.get());
+        editByte(ctx, *provider);
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
+        IM_CHECK(provider->saved);
+        IM_CHECK(ImHexApi::Provider::get() == file);
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.discard_binary"_lang).c_str());
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+    };
+
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Save Data Only closes a non-savable provider", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const auto path = files.create("direct-view.bin", Original);
+        auto *file = openFileByInjectedDrop(ctx, path);
+        IM_CHECK(file != nullptr);
+        auto provider = std::make_shared<DirectView>();
+        TaskManager::doLater([&] {
+            provider->setProvider(0, Original.size(), file);
+            auto added = std::static_pointer_cast<prv::Provider>(provider);
+            ImHexApi::Provider::add(std::move(added), true);
+            std::ignore = provider->open();
+            EventProviderOpened::post(provider.get());
+        });
+        ctx->Yield();
+        IM_CHECK(ImHexApi::Provider::get() == provider.get());
+        editByte(ctx, *provider);
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
+        IM_CHECK(ImHexApi::Provider::get() == file);
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.discard_binary"_lang).c_str());
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+    };
+
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Save Data Only handles a replaced provider", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        auto provider = std::make_shared<ReplacedFile>();
+        IM_CHECK(openMemoryFixture(ctx, provider));
+        editByte(ctx, *provider);
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
+        IM_CHECK(provider->removed);
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+    };
+
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Cancel memory file save on close", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        auto provider = std::make_shared<ReplacedFile>();
+        provider->cancel = true;
+        IM_CHECK(openMemoryFixture(ctx, provider));
+        editByte(ctx, *provider);
+        closeFile(ctx);
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
+        IM_CHECK(ImHexApi::Provider::get() == provider.get());
+        IM_CHECK(provider->isDataDirty() && hasBytes(*provider, Edited));
+        IM_CHECK(setUnsavedPopupRef(ctx));
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.discard_binary"_lang).c_str());
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
     };
 
     IMGUI_TEST_SEQUENCE("Unsaved Changes", "Keep edits when Save As fails", ctx) {
@@ -254,13 +417,11 @@ namespace hex::plugin::builtin {
         // Use a directory as the destination to force an open failure without a native dialog.
         const auto destination = files.directory() / "export.bin";
         IM_CHECK(std::fs::create_directory(destination));
-        const auto failure = provider->saveAs(destination);
-        IM_CHECK(!failure.has_value());
-        IM_CHECK(failure.error().find("export.bin") != std::string::npos);
+        provider->saveAs(destination);
         IM_CHECK(provider->isDataDirty() && hasBytes(*provider, Edited));
 
         IM_CHECK(std::fs::remove(destination));
-        IM_CHECK(provider->saveAs(destination).has_value());
+        provider->saveAs(destination);
         IM_CHECK(!provider->isDataDirty());
         IM_CHECK(diskHasBytes(destination, Edited) && diskHasBytes(path, Original));
         closeFile(ctx);
@@ -306,7 +467,8 @@ namespace hex::plugin::builtin {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;
         IM_CHECK(!files.directory().empty());
-        const ProjectCleanup project { files.directory() };
+        const ProjectCleanup project { files.directory() / "project" };
+        IM_CHECK(project::createEmptyProject(project.path).empty());
         IM_CHECK(ProjectManager::load(project.path));
         const auto path = files.create("project-data.bin", Original);
         auto *provider = openFileByInjectedDrop(ctx, path);
