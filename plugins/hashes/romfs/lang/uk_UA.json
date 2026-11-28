@@ -27,5 +27,15 @@
     "hex.hashes.view.hashes.table_add": "(Двічі клацніть, щоб додати новий хеш...)",
     "hex.hashes.hash.common.iv": "Початкове значення",
     "hex.hashes.hash.common.output_size": "Вихідний розмір",
-    "hex.hashes.hash.common.refl_in": "Внутрішнє відображення"
+    "hex.hashes.hash.common.refl_in": "Внутрішнє відображення",
+    "hex.hashes.hash.common.block_size": "Розмір блоку",
+    "hex.hashes.hash.hmac.hash_settings": "Базові налаштування хешування",
+    "hex.hashes.hash.crc": "Циклічний надлишковий код (CRC)",
+    "hex.hashes.hash.snefru": "Snefru",
+    "hex.hashes.hash.haval": "Haval",
+    "hex.hashes.hash.hmac": "HMAC",
+    "hex.hashes.hash.tiger": "Tiger",
+    "hex.hashes.hash.tiger2": "Tiger2",
+    "hex.hashes.hash.blake2b": "Blake2b",
+    "hex.hashes.hash.blake2s": "Blake2s"
 }

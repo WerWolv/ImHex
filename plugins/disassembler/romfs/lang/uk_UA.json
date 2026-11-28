@@ -86,5 +86,7 @@
     "hex.disassembler.view.disassembler.mips.mips64r2": "MIPS64R2",
     "hex.disassembler.view.disassembler.mips.mips64r3": "MIPS64R3",
     "hex.disassembler.view.disassembler.mips.mips64r5": "MIPS64R5",
-    "hex.disassembler.view.disassembler.mips.mips64r6": "MIPS64R6"
+    "hex.disassembler.view.disassembler.mips.mips64r6": "MIPS64R6",
+    "hex.disassembler.view.disassembler.riscv.extensions": "Розширення",
+    "hex.disassembler.view.disassembler.mips.nofloat": "Без чисел із плаваючою комою"
 }
