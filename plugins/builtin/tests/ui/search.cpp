@@ -6,6 +6,7 @@
 #include <hex/ui/view.hpp>
 
 #include <fonts/vscode_icons.hpp>
+#include <imgui_internal.h>
 
 namespace hex::plugin::builtin {
 
@@ -84,7 +85,12 @@ namespace hex::plugin::builtin {
         }
 
         void tab(ImGuiTestContext *ctx, const char *label) {
-            ctx->ItemClick(item(label).c_str());
+            const auto path = item(label);
+            const auto info = ctx->ItemInfo(path.c_str());
+            // Scroll the tab bar, not the settings window which resets its scroll position.
+            if (auto *tabBar = ImGui::TabBarFindByID(info.ParentID))
+                ctx->ScrollToTabItem(tabBar, info.ID);
+            ctx->ItemClick(path.c_str(), 0, ImGuiTestOpFlags_NoScroll);
             ctx->Yield();
         }
 

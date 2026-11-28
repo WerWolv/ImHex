@@ -874,7 +874,7 @@ namespace hex {
 
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     totalVtxDataSize += drawData->CmdLists[n]->VtxBuffer.size() * sizeof(ImDrawVert);
                 }
             }
@@ -888,7 +888,7 @@ namespace hex {
             size_t offset = 0;
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     const auto& vtxBuffer = drawData->CmdLists[n]->VtxBuffer;
                     const std::size_t bufSize = vtxBuffer.size() * sizeof(ImDrawVert);
 

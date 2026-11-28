@@ -8,6 +8,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui_te_utils.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -16,7 +17,9 @@
 
 #if defined(_WIN32)
 #if !defined(_WINDOWS_)
+#if !defined(WIN32_LEAN_AND_MEAN)
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #endif
 #include <shellapi.h>   // ShellExecuteA()
@@ -31,6 +34,7 @@
 #endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#include <TargetConditionals.h>   // TARGET_OS_IPHONE
 #endif
 
 #if defined(__linux) || defined(__linux__) || defined(__MACH__) || defined(__MSL__) || defined(__MINGW32__)
@@ -38,6 +42,17 @@
 #endif
 #include <chrono>       // high_resolution_clock::now()
 #include <thread>       // this_thread::sleep_for()
+
+// Warnings
+#if defined(__clang__)
+#if __has_warning("-Wunknown-warning-option")
+#pragma clang diagnostic ignored "-Wunknown-warning-option"         // warning: unknown warning group 'xxx'                      // not all warnings are known by all Clang versions and they tend to be rename-happy.. so ignoring warnings triggers new warnings on some configuration. Great!
+#endif
+#pragma clang diagnostic ignored "-Wsign-conversion"                // warning: implicit conversion changes signedness
+#elif defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wsign-conversion"                  // warning: conversion to 'xxxx' from 'xxxx' may change the sign of the result
+#pragma GCC diagnostic ignored "-Wunused-result"                    // warning: ignoring return value of 'xxxx' declared with attribute 'warn_unused_result'
+#endif
 
 //-----------------------------------------------------------------------------
 // Hashing Helpers
@@ -212,8 +227,7 @@ ImGuiID ImHashDecoratedPath(const char* str, const char* str_end, ImGuiID seed)
         if (c == '#' && current[0] == '#' && current[1] == '#')
         {
             crc = seed;
-            // Dear ImGui 1.92.6 stopped including the marker in the ID hash.
-#if IMGUI_VERSION_NUM >= 19260
+#if IMGUI_VERSION_NUM >= 19255
             current += 2;
             inhibit_one = new_section = false;
             continue;
@@ -232,7 +246,7 @@ ImGuiID ImHashDecoratedPath(const char* str, const char* str_end, ImGuiID seed)
 //    "//hello/world/child" --> "world/child"
 //    "world/child"         --> "child"
 // This is a helper for code needing to do some parsing of individual nodes in a path.
-// Note: we need the (unsigned char*) stuff in order to keep code similar to ImHashDecoratedPath(). They are not really necessary in this function tho.
+// Note: we use the (unsigned char*) stuff in order to keep code similar to ImHashDecoratedPath(). They are not really necessary in this function tho.
 const char* ImFindNextDecoratedPartInPath(const char* str, const char* str_end)
 {
     const unsigned char* current = (const unsigned char*)str;
@@ -245,9 +259,10 @@ const char* ImFindNextDecoratedPartInPath(const char* str, const char* str_end)
         if (str_end != nullptr && current == (const unsigned char*)str_end)
             break;
 
-        const unsigned char c = *current++;
+        const unsigned char c = *current;
         if (c == 0)
             break;
+        current++;
         if (c == '\\' && !inhibit_one)
         {
             inhibit_one = true;
@@ -260,7 +275,8 @@ const char* ImFindNextDecoratedPartInPath(const char* str, const char* str_end)
 
         inhibit_one = false;
     }
-    return nullptr;
+    IM_ASSERT((const char*)current == str_end || *current == 0);
+    return (const char*)current;
 }
 
 //-----------------------------------------------------------------------------
@@ -595,6 +611,21 @@ int ImStrBase64Encode(const unsigned char* src, char* dst, int length)
     return encoded_len;
 }
 
+void ImStrTrimTrailingZeroesFromFloat(char* buf, char* buf_end)
+{
+    // Trim trailing decimal 0
+    const char* decimal_p = strchr(buf, '.');
+    if (decimal_p == NULL)
+        decimal_p = strchr(buf, ',');
+    if (decimal_p == NULL)
+        return;
+    char* p = buf_end;
+    while (p > decimal_p && (p[-1] == '0' || p[-1] == '.' || p[-1] == ','))
+        p--;
+    if (p >= decimal_p)
+        *p = 0;
+}
+
 //-----------------------------------------------------------------------------
 // Parsing Helpers
 //-----------------------------------------------------------------------------
@@ -699,9 +730,9 @@ uint64_t ImTimeGetInMicroseconds()
     return (uint64_t)ms.count();
 }
 
-void ImTimestampToISO8601(uint64_t timestamp, Str* out_date)
+void ImTimestampToISO8601(uint64_t timestamp_us, Str* out_date)
 {
-    time_t unix_time = (time_t)(timestamp / 1000000); // Convert to seconds.
+    time_t unix_time = (time_t)(timestamp_us / 1000000); // Convert to seconds.
     tm* time = gmtime(&unix_time);
     const char* time_format = "%Y-%m-%dT%H:%M:%S";
 
@@ -868,7 +899,7 @@ const ImBuildInfo* ImBuildGetCompilationInfo()
 #endif
 
         // Date/Time
-        ImBuildParseDateFromCompilerIntoYMD(__DATE__, build_info.Date, IM_ARRAYSIZE(build_info.Date));
+        ImBuildParseDateFromCompilerIntoYMD(__DATE__, build_info.Date, IM_COUNTOF(build_info.Date));
         build_info.Time = __TIME__;
     }
 
@@ -885,7 +916,7 @@ bool ImBuildFindGitBranchName(const char* git_repo_path, Str* branch_name)
     if (char* git_head = (char*)ImFileLoadToMemory(head_path.c_str(), "r", &head_size, 1))
     {
         const char prefix[] = "ref: refs/heads/";       // Branch name is prefixed with this in HEAD file.
-        const int prefix_length = IM_ARRAYSIZE(prefix) - 1;
+        const int prefix_length = IM_COUNTOF(prefix) - 1;
         strtok(git_head, "\r\n");                       // Trim new line
         if (head_size > prefix_length && strncmp(git_head, prefix, prefix_length) == 0)
         {
@@ -974,6 +1005,11 @@ void    ImOsOpenInShell(const char* path)
 #if defined(_WIN32) && !IMGUI_TEST_ENGINE_IS_GAME_CONSOLE
     ImPathFixSeparatorsForCurrentOS(command.c_str());
     ::ShellExecuteA(nullptr, "open", command.c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+    // iOS / tvOS / watchOS / visionOS deprecate system() and App Store review
+    // rejects binaries that call it. No shell-out is available; treat
+    // ImOsOpenInShell as a no-op on those platforms.
+    IM_UNUSED(path);
 #elif !IMGUI_TEST_ENGINE_IS_GAME_CONSOLE
 #if __APPLE__
     const char* open_executable = "open";
@@ -1050,9 +1086,9 @@ bool    ImOsIsDebuggerPresent()
     FILE* fp = fopen("/proc/self/status", "rb");    // Can not use ImFileLoadToMemory because size detection of /proc/self/status would fail.
     if (fp == nullptr)
         return false;
-    fread(buf, 1, IM_ARRAYSIZE(buf), fp);
+    fread(buf, 1, IM_COUNTOF(buf), fp);
     fclose(fp);
-    buf[IM_ARRAYSIZE(buf) - 1] = 0;
+    buf[IM_COUNTOF(buf) - 1] = 0;
     if (char* tracer_pid = strstr(buf, "TracerPid:"))
     {
         tracer_pid += 10;   // Skip label
@@ -1078,6 +1114,7 @@ bool    ImOsIsDebuggerPresent()
 
     size = sizeof(info);
     junk = sysctl(mib, sizeof(mib) / sizeof(*mib), &info, &size, nullptr, 0);
+    IM_UNUSED(junk); // Only used when IM_ASSERT enabled
     IM_ASSERT(junk == 0);
 
     // We're being debugged if the P_TRACED flag is set.
@@ -1137,7 +1174,11 @@ void ImGui::ItemErrorFrame(ImU32 col)
     ImDrawList* drawlist = GetWindowDrawList();
     ImGuiStyle& style = GetStyle();
     // FIXME: GetItemRectMin() / GetItemRectMax() will include label. NavRect is not probably defined :(
+#if IMGUI_VERSION_NUM < 19276
     drawlist->AddRect(g.LastItemData.NavRect.Min, g.LastItemData.NavRect.Max, GetColorU32(col), style.FrameRounding, ImDrawFlags_None, ImMax(1.0f, style.FrameBorderSize));
+#else
+    drawlist->AddRect(g.LastItemData.NavRect.Min, g.LastItemData.NavRect.Max, GetColorU32(col), style.FrameRounding, ImMax(1.0f, style.FrameBorderSize));
+#endif
 }
 
 bool ImGui::InputText(const char* label, Str* str, ImGuiInputTextFlags flags, ImGuiInputTextCallback callback, void* user_data)
@@ -1250,6 +1291,16 @@ const char* ImGui::TabBarGetTabName(ImGuiTabBar* tab_bar, ImGuiTabItem* tab)
 }
 #endif
 
+#if IMGUI_VERSION_NUM < 19298
+ImVec2 ImGui::TabBarGetTabPosImpl(ImGuiTabBar* tab_bar, ImGuiTabItem* tab)
+{
+    if ((tab->Flags & ImGuiTabItemFlags_SectionMask_) == 0)
+        return tab_bar->BarRect.Min + ImVec2(IM_TRUNC(tab->Offset - tab_bar->ScrollingAnim), 0.0f);
+    else
+        return tab_bar->BarRect.Min + ImVec2(tab->Offset, 0.0f);
+}
+#endif
+
 #if IMGUI_VERSION_NUM < 18927
 ImGuiID ImGui::TableGetInstanceID(ImGuiTable* table, int instance_no)
 {
@@ -1283,18 +1334,45 @@ ImGuiID TableGetHeaderID(ImGuiTable* table, int column_n, int instance_no)
     return ImHashData(column_name, strlen(column_name), column_id);
 }
 
-// FIXME: Could be moved to core as an internal function?
-void TableDiscardInstanceAndSettings(ImGuiID table_id)
+void TableDiscardInstance(ImGuiID table_id)
 {
     ImGuiContext& g = *GImGui;
+    IM_UNUSED(g); // Only used when IM_ASSERT enabled
+    if (ImGuiTable* table = ImGui::TableFindByID(table_id))
+    {
+        IM_ASSERT(g.CurrentTable != table);
+        //ImGui::TableSaveSettings(table);
+        ImGui::TableRemove(table);
+    }
+}
+
+void TableDiscardSettings(ImGuiID table_id)
+{
+    ImGuiContext& g = *GImGui;
+    IM_UNUSED(g); // Only used when IM_ASSERT enabled
     IM_ASSERT(g.CurrentTable == nullptr);
     if (ImGuiTableSettings* settings = ImGui::TableSettingsFindByID(table_id))
         settings->ID = 0;
-
     if (ImGuiTable* table = ImGui::TableFindByID(table_id))
-        ImGui::TableRemove(table);
+        table->SettingsOffset = -1;
     // FIXME-TABLE: We should be able to use TableResetSettings() instead of TableRemove()! Maybe less of a clean slate but would be good to check that it does the job
     //ImGui::TableResetSettings(table);
+}
+
+// FIXME: Could be moved to core as an internal function?
+void TableDiscardInstanceAndSettings(ImGuiID table_id)
+{
+    TableDiscardInstance(table_id); // In this order because TableDiscardInstance() does a setting save.
+    TableDiscardSettings(table_id);
+}
+
+void SaveIniSettingsToVector(ImVector<char>* out)
+{
+    size_t ini_size = 0;
+    const char* ini_main = ImGui::SaveIniSettingsToMemory(&ini_size);
+    out->resize((int)ini_size + 1);
+    memcpy(out->Data, ini_main, ini_size + 1);
+    out->resize((int)ini_size);
 }
 
 // Helper to verify ImDrawData integrity of buffer count (broke before e.g. #6716)
