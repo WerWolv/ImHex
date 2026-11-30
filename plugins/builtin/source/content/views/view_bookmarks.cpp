@@ -31,7 +31,8 @@ namespace hex::plugin::builtin {
               .displayIcon = ICON_VS_BOOKMARK,
               .extensions = { { "Bookmarks File", "hexbm" } },
               .encode = &ViewBookmarks::encodeBookmarks,
-              .decode = &ViewBookmarks::decodeBookmarks
+              .decode = &ViewBookmarks::decodeBookmarks,
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
 
         m_bookmarks.setChangedCallback([this](prv::Provider *provider) {

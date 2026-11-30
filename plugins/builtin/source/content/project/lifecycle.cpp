@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include <content/project/internal.hpp>
 
 #include <content/project.hpp>
 
@@ -33,6 +33,9 @@ namespace hex::plugin::builtin::project::impl {
 
         auto &projectState = state();
         if (!std::fs::is_regular_file(filePath / projectSettingsPath())) {
+            // Only the internal scratch session is initialized implicitly.
+            if (!ProjectManager::isTemporaryProject())
+                return false;
             std::error_code metadataError;
             if (ProjectManager::isTemporaryProject() && !std::fs::is_empty(filePath, metadataError))
                 return false;
@@ -64,7 +67,8 @@ namespace hex::plugin::builtin::project::impl {
 
             ProjectManager::setPath(filePath);
             ProjectManager::setFolderProject(true);
-            materializeRegisteredData();
+            if (!materializeRegisteredData())
+                return false;
             return store(std::nullopt, true);
         }
 
@@ -121,7 +125,12 @@ namespace hex::plugin::builtin::project::impl {
             cancelScheduledProjectMetadataSave();
         std::scoped_lock storageLock(projectStorageMutex());
         projectState.storingProject = true;
-        auto resetStoring = SCOPE_GUARD { projectState.storingProject = false; };
+        bool completed = false;
+        auto resetStoring = SCOPE_GUARD {
+            projectState.storingProject = false;
+            if (!completed && updateLocation)
+                scheduleAssociationSave();
+        };
         const bool promotingTemporaryProject = updateLocation &&
             originalPath.lexically_normal() == ProjectManager::getTemporaryProjectPath().lexically_normal() &&
             filePath->lexically_normal() != originalPath.lexically_normal();
@@ -132,21 +141,31 @@ namespace hex::plugin::builtin::project::impl {
         };
         std::vector<std::fs::path> copiedProjectEntries;
         std::vector<RelocatedProviderPath> relocatedProviderPaths;
+        bool promotionMetadataCreated = false;
         const auto cleanupPromotion = [&] {
             for (const auto &entry : copiedProjectEntries) {
                 std::error_code error;
                 std::fs::remove_all(entry, error);
             }
             std::error_code error;
-            std::fs::remove_all(*filePath / ProjectManager::ProjectDirectory, error);
+            if (promotionMetadataCreated)
+                std::fs::remove_all(*filePath / ProjectManager::ProjectDirectory, error);
             if (!destinationExisted)
                 std::fs::remove(*filePath, error);
         };
         if (promotingTemporaryProject) {
+            std::error_code error;
+            if (std::fs::exists(*filePath / ProjectManager::ProjectDirectory, error) || error)
+                return false;
+            // Materialize analysis at its original location first, so a failed
+            // promotion never leaves new bindings pointing into the destination.
+            if (!materializeRegisteredData())
+                return false;
             for (auto *provider : ImHexApi::Provider::getProviders()) {
                 auto *filePicker = dynamic_cast<prv::IProviderFilePicker *>(provider);
                 std::fs::path relativePath;
-                if (filePicker != nullptr && isPathInProject(filePicker->getPickedPath(), originalPath, relativePath) && !filePicker->flushFile()) {
+                if (filePicker != nullptr && !provider->isDataDirty() &&
+                    isPathInProject(filePicker->getPickedPath(), originalPath, relativePath) && !filePicker->flushFile()) {
                     cleanupPromotion();
                     return false;
                 }
@@ -196,6 +215,13 @@ namespace hex::plugin::builtin::project::impl {
             }
         };
 
+        if (promotingTemporaryProject) {
+            std::error_code error;
+            promotionMetadataCreated = std::fs::create_directory(*filePath / ProjectManager::ProjectDirectory, error);
+            if (!promotionMetadataCreated || error)
+                return false;
+        }
+
         if (!originalFolderProject) {
             projectState.projectProviderIds.clear();
             projectState.closedProjectProviderIds.clear();
@@ -206,7 +232,10 @@ namespace hex::plugin::builtin::project::impl {
             }
         }
 
-        materializeRegisteredData();
+        if (!materializeRegisteredData()) {
+            projectState.metadataSaveError = filePath->string();
+            return false;
+        }
 
         ProviderSettings storedSettings;
         bool result = storeProviders(*filePath, originalPath, storedSettings) && storeAssociations(*filePath);
@@ -216,10 +245,13 @@ namespace hex::plugin::builtin::project::impl {
 
         if (!result)
             log::error("Failed to write project storage at {}", filePath->string());
-        if (!result)
+        if (!result) {
+            projectState.metadataSaveError = filePath->string();
             return false;
+        }
 
         if (updateLocation) {
+            projectState.metadataSaveError.clear();
             projectState.projectProviderSettings = std::move(storedSettings);
             projectState.dirtyProviderSettings.clear();
             projectState.removedProviderSettings.clear();
@@ -298,6 +330,7 @@ namespace hex::plugin::builtin::project::impl {
             EventProjectSaved::post();
         }
 
+        completed = result;
         return result;
     }
 
@@ -344,7 +377,7 @@ namespace hex::plugin::builtin::project {
             return "hex.builtin.popup.error.project.create.initialize_failed"_lang;
         }
 
-        if (!impl::load(path))
+        if (!ProjectManager::load(path))
             return "hex.builtin.popup.error.project.create.open_failed"_lang;
 
         return {};

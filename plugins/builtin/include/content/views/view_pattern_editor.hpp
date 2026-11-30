@@ -21,7 +21,7 @@ namespace hex::plugin::builtin {
 
     class PatternSourceCode {
     public:
-        PatternSourceCode();
+        explicit PatternSourceCode(std::function<void(prv::Provider *)> open = {});
 
         const std::string& get(prv::Provider *provider) const;
         void set(prv::Provider *provider, std::string source);

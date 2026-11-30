@@ -71,7 +71,8 @@ namespace hex::plugin::builtin {
                   const auto *data = reinterpret_cast<const char *>(bytes.data());
                   return std::optional<std::optional<EncodingFile>>(
                       std::in_place, std::in_place, EncodingFile::Type::Thingy, std::string(data, bytes.size()));
-              }
+              },
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
         m_customEncodings.setChangedCallback([this](prv::Provider *provider) {
             if (provider != ImHexApi::Provider::get())

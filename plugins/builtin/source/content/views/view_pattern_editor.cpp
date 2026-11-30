@@ -1,4 +1,5 @@
 #include "content/views/view_pattern_editor.hpp"
+#include <hex/api/project_manager.hpp>
 
 #include <fonts/blender_icons.hpp>
 #include <fonts/tabler_icons.hpp>
@@ -215,7 +216,7 @@ namespace hex::plugin::builtin {
     };
 
 
-    PatternSourceCode::PatternSourceCode()
+    PatternSourceCode::PatternSourceCode(std::function<void(prv::Provider *)> open)
         : m_perProviderSource({
               .typeId = "hex.builtin.pattern-source",
               .displayName = "hex.builtin.view.pattern_editor.name"_unlocalized,
@@ -229,8 +230,28 @@ namespace hex::plugin::builtin {
               .decode = [this](std::span<const u8> data) -> std::optional<std::string> {
                   // do this here so it's not called every .get() and .set()
                   return preprocessPattern(std::string(data.begin(), data.end()), m_tabSize);
+              },
+              .open = std::move(open),
+              .import = [](const std::fs::path &path) {
+                  wolv::io::File file(path, wolv::io::File::Mode::Read);
+                  if (!file.isValid())
+                      return false;
+                  auto code = file.readString();
+                  if (!code.starts_with("//+-#:"))
+                      return true;
+                  const auto newline = code.find('\n');
+                  const auto states = code.substr(6, newline == std::string::npos ? std::string::npos : newline - 6);
+                  code.erase(0, newline == std::string::npos ? code.size() : newline + 1);
+                  file.close();
+                  if (!hex::impl::writeFileAtomically(path, std::span(reinterpret_cast<const u8 *>(code.data()), code.size())))
+                      return false;
+                  if (!states.empty()) {
+                      FileAttachedData<"closed_folds", std::string> folds;
+                      folds.get(path) = states;
+                  }
+                  return true;
               }
-          }) { }
+          }) {}
 
     const std::string& PatternSourceCode::get(prv::Provider* provider) const {
         return m_perProviderSource.get(provider);
@@ -273,7 +294,9 @@ namespace hex::plugin::builtin {
         m_tabSize = std::max(0, std::min(32, value));
     }
 
-    ViewPatternEditor::ViewPatternEditor() : View::Window("hex.builtin.view.pattern_editor.name"_unlocalized, ICON_VS_SYMBOL_NAMESPACE) {
+    ViewPatternEditor::ViewPatternEditor()
+        : View::Window("hex.builtin.view.pattern_editor.name"_unlocalized, ICON_VS_SYMBOL_NAMESPACE),
+          m_sourceCode([this](prv::Provider *) { this->bringToFront(); }) {
         m_editorRuntime = std::make_unique<pl::PatternLanguage>();
         ContentRegistry::PatternLanguage::configureRuntime(*m_editorRuntime, nullptr);
 
@@ -1787,6 +1810,11 @@ namespace hex::plugin::builtin {
     }
 
     bool ViewPatternEditor::loadPatternFile(const std::fs::path &path, prv::Provider *provider, bool trackFile) {
+        if (auto *data = FileBackedProviderDataRegistry::get("hex.builtin.pattern-source");
+            data != nullptr && data->hasPendingData(provider) && ProjectManager::hasPath() && !ProjectManager::store()) {
+            ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
+            return false;
+        }
         std::string code;
         if (trackFile) {
             if (!m_sourceCode.bind(provider, path))

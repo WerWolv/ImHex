@@ -42,29 +42,6 @@
 
 namespace hex::plugin::builtin {
 
-    static bool hasPendingFileBackedData(const prv::Provider *provider) {
-        return std::ranges::any_of(FileBackedProviderDataRegistry::getTypes(), [provider](const auto *data) {
-            return data->hasPendingData(provider);
-        });
-    }
-
-    static bool flushProjectFileBackedData() {
-        if (!ProjectManager::isFolderProject())
-            return false;
-
-        bool result = true;
-        for (auto *data : FileBackedProviderDataRegistry::getTypes())
-            result = data->flush() && result;
-        return result;
-    }
-
-    static bool hasUnsavedProviderChanges(bool includeFileBackedData) {
-        return std::ranges::any_of(ImHexApi::Provider::getProviders(), [includeFileBackedData](const auto *provider) {
-            return provider->isDataDirty() || provider->isMetadataDirty() ||
-                (includeFileBackedData && hasPendingFileBackedData(provider));
-        });
-    }
-
     static bool openFileWithProvider(UnlocalizedString providerName, const std::fs::path &path) {
         auto provider = ImHexApi::Provider::createProvider(providerName, true);
         if (auto *fileProvider = dynamic_cast<prv::IProviderFilePicker*>(provider.get()); fileProvider != nullptr) {
@@ -108,68 +85,16 @@ namespace hex::plugin::builtin {
 
         static bool imhexClosing = false;
 
-        // Shared exit popup logic used by both EventWindowClosing and EventCloseButtonPressed.
-        // Collects all dirty providers, shows a table with their data/metadata dirty state,
-        // and offers Save / Discard / Cancel. Save persists metadata to project if any is dirty,
-        // Discard removes all providers and closes the window, Cancel does nothing.
-        static auto showExitPopup = [](GLFWwindow *window, bool includeFileBackedData) {
-            // Build list of providers that have unsaved changes
-            std::vector<ProviderDirtyState> dirtyStates;
-            for (const auto &provider : ImHexApi::Provider::getProviders()) {
-                const bool metadataDirty = provider->isMetadataDirty() ||
-                    (includeFileBackedData && hasPendingFileBackedData(provider));
-                if (provider->isDataDirty() || metadataDirty)
-                    dirtyStates.push_back({ .provider = provider, .dataDirty = provider->isDataDirty(), .metadataDirty = metadataDirty });
-            }
-
-            PopupUnsavedChanges::open(std::move(dirtyStates),
-                [window] {
-                    // Save data: write file data to disk for each dirty provider
-                    if (!saveProviderData()) {
-                        ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
-                        return;
-                    }
-
-                    if (!project::prepareForShutdown()) {
-                        ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
-                        return;
-                    }
-                    imhexClosing = true;
-                    for (const auto &provider : ImHexApi::Provider::getProviders())
-                        ImHexApi::Provider::remove(provider, true);
-                    glfwSetWindowShouldClose(window, GLFW_TRUE);
-                },
-                [window] {
-                    // Save providers data
-                    if (!saveProviderData()) {
-                        ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
-                        return;
-                    }
-
-                    // Save project metadata
-                    if (!(ProjectManager::hasPath() ? saveProject() : saveProjectAs()))
-                        return;
-
-                    // Close
-                    if (!project::prepareForShutdown()) {
-                        ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
-                        return;
-                    }
-                    imhexClosing = true;
-                    for (const auto &provider : ImHexApi::Provider::getProviders())
-                        ImHexApi::Provider::remove(provider, true);
-                    glfwSetWindowShouldClose(window, GLFW_TRUE);
-                },
-                [window] {
-                    // Discard: remove all providers and close without saving
-                    std::ignore = project::prepareForShutdown(false);
-                    imhexClosing = true;
-                    for (const auto &provider : ImHexApi::Provider::getProviders())
-                        ImHexApi::Provider::remove(provider, true);
-                    glfwSetWindowShouldClose(window, GLFW_TRUE);
-                },
-                [] { }
-            );
+        static auto requestExit = [](GLFWwindow *window) {
+            confirmProjectTransition([window] {
+                // Metadata was already saved by confirmProjectTransition. Never
+                // serialize the empty session after removing its providers.
+                std::ignore = project::prepareForShutdown(false);
+                imhexClosing = true;
+                for (auto *provider : ImHexApi::Provider::getProviders())
+                    ImHexApi::Provider::remove(provider, true);
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+            });
         };
 
         EventCrashRecovered::subscribe([](const std::exception &e) {
@@ -184,13 +109,10 @@ namespace hex::plugin::builtin {
         });
 
         EventWindowClosing::subscribe([](GLFWwindow *window) {
-            imhexClosing = false;
-            const bool includeFileBackedData = !ProjectManager::isFolderProject() || !flushProjectFileBackedData();
-            if (hasUnsavedProviderChanges(includeFileBackedData) && !imhexClosing) {
-                glfwSetWindowShouldClose(window, GLFW_FALSE);
-                showExitPopup(window, includeFileBackedData);
-            } else if (TaskManager::getRunningTaskCount() > 0 || TaskManager::getRunningBackgroundTaskCount() > 0) {
-                glfwSetWindowShouldClose(window, GLFW_FALSE);
+            if (imhexClosing)
+                return;
+            glfwSetWindowShouldClose(window, GLFW_FALSE);
+            if (TaskManager::getRunningTaskCount() > 0) {
                 TaskManager::doLater([] {
                     for (auto &task : TaskManager::getRunningTasks())
                         task->interrupt();
@@ -198,55 +120,48 @@ namespace hex::plugin::builtin {
                         ImHexApi::System::closeImHex();
                     });
                 });
+            } else {
+                requestExit(window);
             }
         });
 
         EventCloseButtonPressed::subscribe([]() {
-            if (ImHexApi::Provider::isValid()) {
-                const bool includeFileBackedData = !ProjectManager::isFolderProject() || !flushProjectFileBackedData();
-                if (hasUnsavedProviderChanges(includeFileBackedData)) {
-                    showExitPopup(ImHexApi::System::getMainWindowHandle(), includeFileBackedData);
-                } else if (TaskManager::getRunningTaskCount() > 0 || TaskManager::getRunningBackgroundTaskCount() > 0) {
-                    TaskManager::doLater([] {
-                        for (auto &task : TaskManager::getRunningTasks())
-                            task->interrupt();
-                        PopupTasksWaiting::open([]() {
-                            EventCloseButtonPressed::post();
-                        });
-                    });
-                } else {
-                    if (!project::prepareForShutdown()) {
-                        ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
-                        return;
-                    }
-                    for (const auto &provider : ImHexApi::Provider::getProviders())
-                        ImHexApi::Provider::remove(provider);
-                    glfwSetWindowShouldClose(ImHexApi::System::getMainWindowHandle(), GLFW_TRUE);
-                }
+            if (TaskManager::getRunningTaskCount() > 0) {
+                TaskManager::doLater([] {
+                    for (auto &task : TaskManager::getRunningTasks())
+                        task->interrupt();
+                    PopupTasksWaiting::open([] { EventCloseButtonPressed::post(); });
+                });
             } else {
-                ImHexApi::System::closeImHex();
+                requestExit(ImHexApi::System::getMainWindowHandle());
             }
         });
 
         EventProviderClosing::subscribe([](const prv::Provider *provider, bool *shouldClose) {
-            const bool includeFileBackedData = !ProjectManager::isFolderProject() || !flushProjectFileBackedData();
-            const bool metadataDirty = provider->isMetadataDirty() ||
-                (includeFileBackedData && hasPendingFileBackedData(provider));
-            if (provider->isDataDirty() || metadataDirty) {
+            if (ProjectManager::hasPath() && !saveProject()) {
+                *shouldClose = false;
+                ImHexApi::Provider::impl::resetClosingProviders();
+                return;
+            }
+            if (provider->isDataDirty()) {
                 // Block the close until the user responds to the popup
                 *shouldClose = false;
 
                 // Build dirty state for the popup table (single provider in this case)
-                std::vector<ProviderDirtyState> dirtyStates = {
-                    { .provider = const_cast<prv::Provider*>(provider), .dataDirty = provider->isDataDirty(), .metadataDirty = metadataDirty }
-                };
+                std::vector<prv::Provider *> dirtyStates = { const_cast<prv::Provider*>(provider) };
 
                 PopupUnsavedChanges::open(dirtyStates,
                     [dirtyStates]{
                         // Save data: write file data to disk for each dirty provider
-                        for (const auto &entry : dirtyStates) {
-                            if (entry.dataDirty && entry.provider->isSavable())
-                                entry.provider->save();
+                        for (auto *entry : dirtyStates) {
+                            if (entry->isSavable())
+                                entry->save();
+                            else if (auto *picker = dynamic_cast<prv::IProviderFilePicker *>(entry); picker != nullptr && picker->flushFile())
+                                entry->markDataDirty(false);
+                            if (entry->isDataDirty()) {
+                                ui::ToastError::open("hex.builtin.popup.error.project.save_data"_lang);
+                                return false;
+                            }
                         }
 
                         // Once saved, close requested providers and close the window if it was closing
@@ -255,34 +170,7 @@ namespace hex::plugin::builtin {
 
                         if (imhexClosing)
                             ImHexApi::System::closeImHex(true);
-                    },
-                    [dirtyStates]{
-                        // Save data + project: write file data to disk, then persist metadata
-                        for (const auto &entry : dirtyStates) {
-                            if (entry.dataDirty && entry.provider->isSavable())
-                                entry.provider->save();
-                        }
-
-                        bool saved = true;
-                        bool anyMetadataDirty = false;
-                        for (const auto &entry : dirtyStates) {
-                            if (entry.metadataDirty) anyMetadataDirty = true;
-                        }
-
-                        if (anyMetadataDirty)
-                            saved = ProjectManager::hasPath() ? saveProject() : saveProjectAs();
-
-                        if (saved) {
-                            for (const auto &provider : ImHexApi::Provider::impl::getClosingProviders())
-                                ImHexApi::Provider::remove(provider, true);
-
-                            if (imhexClosing)
-                                ImHexApi::System::closeImHex(true);
-                        } else {
-                            // Save failed — abort the close and reset state
-                            ImHexApi::Provider::impl::resetClosingProviders();
-                            imhexClosing = false;
-                        }
+                        return true;
                     },
                     [] {
                         // Discard: remove all queued providers without saving
@@ -323,19 +211,9 @@ namespace hex::plugin::builtin {
                     openFile(path);
                 }, {}, true);
             } else if (name == "Open Project") {
-                fs::openFileBrowser(fs::DialogMode::Folder, { },
-                    [](const auto &path) {
-                        if (!ProjectManager::load(path)) {
-                            ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(path)));
-                        }
-                    });
+                openProject();
             } else if (name == "Open Folder") {
-                fs::openFileBrowser(fs::DialogMode::Folder, {  },
-                    [](const auto &path) {
-                        if (!ProjectManager::load(path)) {
-                            ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(path)));
-                        }
-                    });
+                openFolder();
             }
         });
 

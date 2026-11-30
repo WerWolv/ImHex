@@ -116,7 +116,7 @@ if (IMHEX_ENABLE_IMGUI_TEST_ENGINE AND NOT EMSCRIPTEN)
             "-DIMHEX_UI_TEST_VERSION=${IMHEX_VERSION}"
             "-DIMHEX_XVFB_RUN=${IMHEX_XVFB_RUN}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run.cmake")
-    set_tests_properties(ui_tests PROPERTIES TIMEOUT 120 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    set_tests_properties(ui_tests PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     add_custom_target(ui_tests
         COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --no-tests=error -R ui_tests
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"

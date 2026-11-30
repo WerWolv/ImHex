@@ -1,9 +1,13 @@
-#include "internal.hpp"
+#include <content/project/internal.hpp>
 
 #include <algorithm>
 
 #include <hex/api/content_registry/provider.hpp>
 #include <hex/api/project_manager.hpp>
+#include <hex/api/task_manager.hpp>
+#include <hex/providers/file_backed_provider_data.hpp>
+#include <toasts/toast_notification.hpp>
+#include <content/project.hpp>
 #include <hex/helpers/fs.hpp>
 #include <hex/helpers/logger.hpp>
 #include <hex/providers/provider.hpp>
@@ -292,6 +296,146 @@ namespace hex::plugin::builtin::project::impl {
         relativePath = canonicalPath.lexically_relative(canonicalRoot);
         return !relativePath.empty() && !relativePath.is_absolute() &&
             std::ranges::none_of(relativePath, [](const auto &part) { return part == ".."; });
+    }
+
+}
+
+namespace hex::plugin::builtin::project {
+
+    std::string exportProject(const std::filesystem::path &destination, bool background) {
+        using namespace impl;
+        if (!ProjectManager::isFolderProject())
+            return "hex.builtin.popup.error.project.export.no_project"_lang;
+        if (ImHexApi::Provider::isDataDirty())
+            return "hex.builtin.popup.error.project.export.unsaved"_lang;
+
+        try {
+            const auto root = std::filesystem::weakly_canonical(ProjectManager::getProjectRoot());
+            const auto target = std::filesystem::weakly_canonical(destination);
+            const auto isInside = [](const auto &path, const auto &base) {
+                const auto relative = path.lexically_relative(base);
+                return !relative.empty() && !relative.is_absolute() &&
+                    std::ranges::none_of(relative, [](const auto &part) { return part == ".."; });
+            };
+            if (isInside(target, root) || isInside(root, target) ||
+                (std::filesystem::exists(target) && !std::filesystem::is_empty(target)))
+                return "hex.builtin.popup.error.project.export.empty_folder"_lang;
+            if (!ProjectManager::store())
+                return "hex.builtin.popup.error.project.save"_lang;
+
+            // Capture metadata on the UI thread. The potentially large file
+            // copies below need no access to providers or mutable project state.
+            std::map<std::filesystem::path, std::filesystem::path> dependencies;
+            std::set<std::filesystem::path> reserved;
+            const auto collect = [&](const std::filesystem::path &input, const std::filesystem::path &directory) {
+                const auto absolute = std::filesystem::weakly_canonical(input.is_absolute() ? input : root / input);
+                if (!std::filesystem::is_regular_file(absolute))
+                    throw std::runtime_error(fmt::format("hex.builtin.popup.error.project.export.missing"_lang, absolute.string()));
+                if (isInside(absolute, root))
+                    return absolute.lexically_relative(root);
+                if (const auto entry = dependencies.find(absolute); entry != dependencies.end())
+                    return entry->second;
+                auto path = directory / absolute.filename();
+                for (u32 suffix = 1; reserved.contains(path) || std::filesystem::exists(root / path); ++suffix)
+                    path = directory / fmt::format("{}-{}{}", absolute.stem().string(), suffix, absolute.extension().string());
+                reserved.insert(path);
+                dependencies[absolute] = path;
+                return path;
+            };
+
+            std::map<std::filesystem::path, std::string> metadata;
+            const auto providerDirectory = std::filesystem::path(ProjectManager::ProjectDirectory) / "providers";
+            metadata[providerDirectory / "providers.json"] =
+                serializeProviderManifest(state().projectProviderIds, state().closedProjectProviderIds);
+            for (const auto id : state().projectProviderIds) {
+                const auto settings = state().projectProviderSettings.find(id);
+                if (settings == state().projectProviderSettings.end())
+                    throw std::runtime_error("Missing data source settings");
+                auto descriptor = nlohmann::json::parse(settings->second);
+                const auto type = UnlocalizedString(descriptor.at("type").get<std::string>());
+                const auto provider = ContentRegistry::Provider::impl::create(type);
+                if (provider == nullptr)
+                    throw std::runtime_error(fmt::format("hex.builtin.popup.error.project.export.unsupported"_lang, type.get()));
+                if (dynamic_cast<prv::IProviderFilePicker *>(provider.get()) != nullptr) {
+                    descriptor["settings"]["path"] = collect(
+                        std::filesystem::path(descriptor["settings"].at("path").get<std::string>()), "sources").generic_string();
+                } else if (type.get() != "hex.builtin.provider.view") {
+                    throw std::runtime_error(fmt::format("hex.builtin.popup.error.project.export.unsupported"_lang, type.get()));
+                }
+                metadata[providerDirectory / fmt::format("{}.json", id)] = descriptor.dump(4);
+            }
+            auto associations = nlohmann::json::parse(serializeAssociations(state().projectProviderIds));
+            for (auto &[id, entries] : associations["associations"].items()) {
+                std::ignore = id;
+                for (auto &[type, value] : entries.items()) {
+                    std::ignore = type;
+                    const auto path = value.is_string() ? value.get<std::string>() : value.at("path").get<std::string>();
+                    value = collect(std::filesystem::path(path), "analysis").generic_string();
+                }
+            }
+            metadata[projectSettingsPath()] = associations.dump(4);
+
+            const auto copy = [root, target, dependencies = std::move(dependencies), metadata = std::move(metadata)]() -> std::string {
+                std::vector<std::filesystem::path> created;
+                const auto cleanup = [&] {
+                    for (auto it = created.rbegin(); it != created.rend(); ++it) {
+                        std::error_code error;
+                        std::filesystem::remove_all(*it, error);
+                    }
+                };
+                try {
+                    // Recheck before touching a destination that may have changed
+                    // while an asynchronous export was waiting to run.
+                    if (std::filesystem::exists(target) && !std::filesystem::is_empty(target))
+                        return "hex.builtin.popup.error.project.export.empty_folder"_lang;
+                    std::filesystem::create_directories(target);
+                    for (std::filesystem::recursive_directory_iterator it(root), end; it != end; ++it) {
+                        const auto relative = it->path().lexically_relative(root);
+                        if (relative == std::filesystem::path(ProjectManager::ProjectDirectory) / "trash") {
+                            it.disable_recursion_pending();
+                            continue;
+                        }
+                        if (it->is_symlink())
+                            throw std::runtime_error(fmt::format("hex.builtin.popup.error.project.export.symlink"_lang, it->path().string()));
+                        if (it->is_directory()) {
+                            if (std::filesystem::create_directory(target / relative))
+                                created.push_back(target / relative);
+                        } else if (it->is_regular_file()) {
+                            created.push_back(target / relative);
+                            std::filesystem::copy_file(it->path(), target / relative);
+                        }
+                    }
+                    for (const auto &[source, relative] : dependencies) {
+                        if (std::filesystem::create_directories((target / relative).parent_path()))
+                            created.push_back((target / relative).parent_path());
+                        created.push_back(target / relative);
+                        std::filesystem::copy_file(source, target / relative);
+                    }
+                    for (const auto &[relative, contents] : metadata) {
+                        if (!writeProjectFile(target, relative, contents))
+                            throw std::runtime_error(fmt::format("hex.builtin.popup.error.project.save_path"_lang, (target / relative).string()));
+                    }
+                    return {};
+                } catch (const std::exception &error) {
+                    cleanup();
+                    return error.what();
+                }
+            };
+            if (!background)
+                return copy();
+            TaskManager::createTask("hex.builtin.task.project.export"_unlocalized, ProgressValue::None(), [copy](Task &) {
+                const auto error = copy();
+                TaskManager::doLater([error] {
+                    if (!error.empty())
+                        ui::ToastError::open(error);
+                    else
+                        ui::ToastInfo::open("hex.builtin.popup.project.export.success"_lang);
+                });
+            });
+            return {};
+        } catch (const std::exception &error) {
+            return error.what();
+        }
     }
 
 }

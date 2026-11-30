@@ -1,4 +1,7 @@
 # Use a separate profile so tests do not depend on a user's ImHex settings.
+# A previous interrupted run may have persisted an unfinished scratch session.
+string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef run_id)
+set(IMHEX_UI_TEST_PROFILE "${IMHEX_UI_TEST_PROFILE}/run-${run_id}")
 file(MAKE_DIRECTORY "${IMHEX_UI_TEST_PROFILE}/config/imhex/config"
                     "${IMHEX_UI_TEST_PROFILE}/data"
                     "${IMHEX_UI_TEST_PROFILE}/cache")
@@ -16,6 +19,9 @@ file(WRITE "${IMHEX_UI_TEST_PROFILE}/config/imhex/config/settings.json"
     "}\n")
 
 set(command "${IMHEX_EXECUTABLE}" --run-ui-tests)
+if(DEFINED IMHEX_UI_TEST_FILTER AND NOT IMHEX_UI_TEST_FILTER STREQUAL "")
+    list(APPEND command "${IMHEX_UI_TEST_FILTER}")
+endif()
 if (IMHEX_XVFB_RUN)
     set(command "${IMHEX_XVFB_RUN}" -a -s "-screen 0 1600x1000x24" ${command})
 endif ()

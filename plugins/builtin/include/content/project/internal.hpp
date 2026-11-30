@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hex/providers/provider.hpp"
+#include <hex/providers/provider.hpp>
 
 #include <hex.hpp>
 
@@ -47,11 +47,17 @@ namespace hex::plugin::builtin::project::impl {
         bool loadingProject = false;
         bool storingProject = false;
         bool skipShutdownStore = false;
+        std::string metadataSaveError;
+        std::set<u32> failedProviderIds;
+        std::vector<u32> lastProviderOrder;
+        std::vector<u32> providerTabOrder;
+        std::optional<u32> lastActiveProvider;
     };
 
     struct ProviderManifest {
         std::vector<u32> providerIds;
         std::vector<u32> closedProviderIds;
+        std::optional<u32> activeProviderId;
     };
 
     struct StoredProviderDisplayInfo {
@@ -81,13 +87,14 @@ namespace hex::plugin::builtin::project::impl {
     void snapshotProviderSettings(prv::Provider *provider);
     prv::Provider *getProviderById(u32 id);
     void bindRegisteredData();
-    void materializeRegisteredData();
+    bool materializeRegisteredData();
     prv::Provider::OpenResult openStoredProjectProvider(u32 id);
     bool isSameFile(const std::fs::path &left, const std::fs::path &right);
     std::optional<u32> findClosedProviderForPath(const std::fs::path &path);
     bool isProviderReplacement(const prv::Provider *provider);
     StoredProviderDisplayInfo getStoredProviderDisplayInfo(u32 id);
     std::optional<ProviderManifest> readProviderManifest(const std::fs::path &root, bool showError);
+    std::string serializeProviderManifest(const std::set<u32> &providerIds, const std::set<u32> &closedProviderIds);
     bool loadProviders(const std::fs::path &root);
     bool storeProviders(const std::fs::path &root, const std::fs::path &sourceRoot, ProviderSettings &storedSettings);
     void removeProviderFromProject(u32 id);

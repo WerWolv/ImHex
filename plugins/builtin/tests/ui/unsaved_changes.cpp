@@ -49,17 +49,16 @@ namespace hex::plugin::builtin {
             return false;
         }
 
-        // Save choices depend on what changed; Cancel and Discard are always available.
-        void checkPrompt(ImGuiTestContext *ctx, bool dataDirty, bool metadataDirty) {
+        // Analysis is autosaved; the close prompt is exclusively about binary edits.
+        void checkPrompt(ImGuiTestContext *ctx) {
             const auto checkButton = [ctx](const char *label, bool enabled) {
                 const auto item = ctx->ItemInfo(fmt::format("**/{}", label).c_str());
                 IM_CHECK(item.ID != 0);
                 IM_CHECK(((item.ItemFlags & ImGuiItemFlags_Disabled) == 0) == enabled);
             };
-            checkButton("hex.ui.common.save.data_only"_lang, dataDirty);
-            checkButton("hex.ui.common.save.project"_lang, metadataDirty);
+            checkButton("hex.builtin.popup.unsaved_changes.save_binary"_lang, true);
             checkButton("hex.ui.common.cancel"_lang, true);
-            checkButton("hex.ui.common.discard"_lang, true);
+            checkButton("hex.builtin.popup.unsaved_changes.discard_binary"_lang, true);
         }
 
         // Read through a separate handle so unsaved provider edits cannot satisfy the check.
@@ -101,7 +100,7 @@ namespace hex::plugin::builtin {
         // Cancel the close from the data-only prompt.
         closeFile(ctx);
         IM_CHECK(setUnsavedPopupRef(ctx));
-        checkPrompt(ctx, true, false);
+        checkPrompt(ctx);
         ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.cancel"_lang).c_str());
         ctx->Yield(2);
 
@@ -125,8 +124,8 @@ namespace hex::plugin::builtin {
         // Discard the edit from the data-only prompt.
         closeFile(ctx);
         IM_CHECK(setUnsavedPopupRef(ctx));
-        checkPrompt(ctx, true, false);
-        ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.discard"_lang).c_str());
+        checkPrompt(ctx);
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.discard_binary"_lang).c_str());
 
         // Verify the file closes without changing the disk bytes.
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
@@ -145,15 +144,15 @@ namespace hex::plugin::builtin {
         // Save only the data from the close prompt.
         closeFile(ctx);
         IM_CHECK(setUnsavedPopupRef(ctx));
-        checkPrompt(ctx, true, false);
-        ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.save.data_only"_lang).c_str());
+        checkPrompt(ctx);
+        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
 
         // Verify the file closes and the edit reaches disk.
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         IM_CHECK(diskHasBytes(path, Edited));
     };
 
-    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Warn before closing when a pattern cannot be saved", ctx) {
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Keep source open when analysis cannot be saved", ctx) {
         // Create separate data and pattern files for this provider.
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;
@@ -188,11 +187,10 @@ namespace hex::plugin::builtin {
         IM_CHECK(!error);
         IM_CHECK(std::fs::create_directory(patternPath));
 
-        // Cancel the close from the project-save prompt.
+        // A failed automatic-analysis consistency point blocks closing. There
+        // must not be a misleading binary-discard prompt for a pattern edit.
         closeFile(ctx);
-        IM_CHECK(setUnsavedPopupRef(ctx));
-        checkPrompt(ctx, false, true);
-        ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.cancel"_lang).c_str());
+        ctx->Yield(3);
 
         // Verify the pattern edit survives and the data file stays unchanged.
         IM_CHECK(getUnsavedPopup(ctx) == nullptr);
