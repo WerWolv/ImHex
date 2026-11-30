@@ -480,6 +480,43 @@ static void ImGui_ImplGlfw_UpdateKeyModifiers(ImGuiIO& io, GLFWwindow* window, i
     io.AddKeyEvent(ImGuiMod_Super, (glfwGetKey(window, GLFW_KEY_LEFT_SUPER)   == GLFW_PRESS) || (glfwGetKey(window, GLFW_KEY_RIGHT_SUPER)   == GLFW_PRESS));
 }
 
+// Wayland sends the key event before the corresponding modifier-state event, so
+// the modifier mask passed to the key callback still describes the previous state.
+static int ImGui_ImplGlfw_FixupWaylandKeyModifiers(GLFWwindow* window, int keycode, int action, int mods)
+{
+    struct ModifierKey
+    {
+        int Mod;
+        int LeftKey;
+        int RightKey;
+    };
+    static const ModifierKey modifier_keys[] =
+    {
+        { GLFW_MOD_CONTROL, GLFW_KEY_LEFT_CONTROL, GLFW_KEY_RIGHT_CONTROL },
+        { GLFW_MOD_SHIFT,   GLFW_KEY_LEFT_SHIFT,   GLFW_KEY_RIGHT_SHIFT },
+        { GLFW_MOD_ALT,     GLFW_KEY_LEFT_ALT,     GLFW_KEY_RIGHT_ALT },
+        { GLFW_MOD_SUPER,   GLFW_KEY_LEFT_SUPER,   GLFW_KEY_RIGHT_SUPER },
+    };
+
+    for (const ModifierKey& modifier : modifier_keys)
+    {
+        if (keycode != modifier.LeftKey && keycode != modifier.RightKey)
+            continue;
+
+        if (action == GLFW_PRESS)
+            mods |= modifier.Mod;
+        else
+        {
+            const int other_key = keycode == modifier.LeftKey ? modifier.RightKey : modifier.LeftKey;
+            if (glfwGetKey(window, other_key) != GLFW_PRESS)
+                mods &= ~modifier.Mod;
+        }
+        break;
+    }
+
+    return mods;
+}
+
 static bool ImGui_ImplGlfw_ShouldChainCallback(ImGui_ImplGlfw_Data* bd, GLFWwindow* window)
 {
     return bd->CallbacksChainForAllWindows ? true : (window == bd->Window);
@@ -560,6 +597,8 @@ void ImGui_ImplGlfw_KeyCallback(GLFWwindow* window, int keycode, int scancode, i
         return;
 
     ImGuiIO& io = ImGui::GetIO(bd->Context);
+    if (bd->IsWayland)
+        mods = ImGui_ImplGlfw_FixupWaylandKeyModifiers(window, keycode, action, mods);
     ImGui_ImplGlfw_UpdateKeyModifiers(io, window, mods, bd->IsWayland);
 
     if (keycode >= 0 && keycode < IM_COUNTOF(bd->KeyOwnerWindows))
