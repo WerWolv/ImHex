@@ -110,5 +110,17 @@
     "hex.ui.pattern_drawer.context.copy_address": "Копіювати адресу",
     "hex.ui.pattern_drawer.context.copy_comment": "Копіювати коментар",
     "hex.ui.pattern_drawer.context.edit_value": "Редагувати значення",
-    "hex.ui.hex_editor.minimap.value_brightness": "Затінювати клітинки залежно від значення"
+    "hex.ui.hex_editor.minimap.value_brightness": "Затінювати клітинки залежно від значення",
+    "hex.ui.common.save": "Зберегти",
+    "hex.ui.common.save.data_only": "Зберегти тільки дані",
+    "hex.ui.common.data": "Дані",
+    "hex.ui.common.data.desc": "Змінені байти файлу",
+    "hex.ui.hex_editor.control_pictures": "Відображати позначки для керувальних кодів",
+    "hex.ui.common.metadata.disabled.tooltip": "Вимкнено, оскільки жодних метаданих (наприклад, шаблонів, закладок) не було змінено.",
+    "hex.ui.pattern_drawer.invalid_value": "Недійсне",
+    "hex.ui.common.metadata": "Дані проєкту",
+    "hex.ui.common.metadata.tooltip": "Дані, що не зберігаються у вигляді окремих файлів, — наприклад, шаблони чи закладки. Під час збереження дані записуються на диск, а метадані — у файл проєкту.",
+    "hex.ui.common.save.project": "Зберегти дані та проєкт",
+    "hex.ui.common.data.tooltip": "Необроблені байти завантаженого файлу. Збереження записує їх на диск.",
+    "hex.ui.common.discard": "Відкинути"
 }
