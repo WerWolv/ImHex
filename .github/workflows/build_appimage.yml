@@ -104,5 +104,7 @@ jobs:
           path: appimage
 
       - name: 🧪 Start ImHex on each distribution
+        env:
+          APT_MIRROR: azure.archive.ubuntu.com
         run: |
           bash dist/AppImage/test/run-all.sh appimage/*.AppImage

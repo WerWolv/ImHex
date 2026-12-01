@@ -10,6 +10,9 @@
 ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
+ARG APT_MIRROR
+RUN [ -z "$APT_MIRROR" ] || [ ! -f /etc/apt/sources.list.d/ubuntu.sources ] || sed -i -e "s|archive.ubuntu.com|${APT_MIRROR}|g" -e "s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources
+
 COPY install-packages.sh /tmp/install-packages.sh
 RUN bash /tmp/install-packages.sh && rm /tmp/install-packages.sh
 

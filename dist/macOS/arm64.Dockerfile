@@ -1,6 +1,9 @@
 # This base image is also known as "crosscompile". See arm64.crosscompile.Dockerfile
 FROM ghcr.io/werwolv/macos-crosscompile:6d89b20ac5ebedb6f680f94637591c94cb36f40b as build
 
+ARG APT_MIRROR
+RUN [ -z "$APT_MIRROR" ] || sed -i -e "s|archive.ubuntu.com|${APT_MIRROR}|g" -e "s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list
+
 ENV MACOSX_DEPLOYMENT_TARGET 11.0
 
 # -- DOWNLOADING STUFF

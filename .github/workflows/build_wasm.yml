@@ -37,7 +37,7 @@ jobs:
 
       - name: 🛠️ Build using docker
         run: |
-          docker buildx build . -f dist/web/Dockerfile --progress=plain --build-arg 'JOBS=4' --output out/nightly --target raw
+          docker buildx build . -f dist/web/Dockerfile --progress=plain --build-arg 'JOBS=4' --build-arg 'APT_MIRROR=azure.archive.ubuntu.com' --output out/nightly --target raw
 
       - name: ⬇️ Download Release artifact
         if: ${{ github.event.repository.fork == false }}

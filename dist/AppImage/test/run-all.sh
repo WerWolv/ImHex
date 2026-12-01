@@ -36,7 +36,7 @@ end_section() {
 echo "==> Building test images for: ${distros[*]}"
 declare -A build_pids
 for distro in "${distros[@]}"; do
-    docker build --build-arg "BASE_IMAGE=${distro}" -t "imhex-appimage-test:$(slug "${distro}")" "${test_dir}" \
+    docker build --build-arg "BASE_IMAGE=${distro}" --build-arg "APT_MIRROR=${APT_MIRROR:-}" -t "imhex-appimage-test:$(slug "${distro}")" "${test_dir}" \
         >"${log_dir}/build-$(slug "${distro}").log" 2>&1 &
     build_pids[${distro}]=$!
 done
