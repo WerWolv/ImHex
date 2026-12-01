@@ -125,13 +125,6 @@ namespace hex::plugin::builtin::ui_test {
         clickMenu(ctx, "hex.builtin.menu.file"_lang, "hex.builtin.menu.file.close"_lang);
     }
 
-    // Request a project close without assuming whether it will prompt.
-    inline void requestProjectClose(ImGuiTestContext *ctx) {
-        ctx->MenuClick(fmt::format("//##MainMenuBar/{}/{}/{}",
-            "hex.builtin.menu.file"_lang, "hex.builtin.menu.file.project"_lang,
-            "hex.builtin.menu.file.project.close"_lang).c_str());
-    }
-
     // Check the length too, so an edit cannot leave trailing bytes unnoticed.
     inline bool hasBytes(prv::Provider &provider, const std::vector<u8> &expected) {
         if (provider.getActualSize() != expected.size())

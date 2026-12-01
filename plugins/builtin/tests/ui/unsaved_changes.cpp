@@ -477,7 +477,9 @@ namespace hex::plugin::builtin {
         editByte(ctx, *provider);
 
         // Cancel Close Project, not Close File.
-        requestProjectClose(ctx);
+        ctx->MenuClick(fmt::format("//##MainMenuBar/{}/{}/{}",
+            "hex.builtin.menu.file"_lang, "hex.builtin.menu.file.project"_lang,
+            "hex.builtin.menu.file.project.close"_lang).c_str());
         IM_CHECK(setUnsavedPopupRef(ctx));
         ctx->ItemClick(fmt::format("**/{}", "hex.ui.common.cancel"_lang).c_str());
         ctx->Yield(2);

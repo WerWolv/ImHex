@@ -30,7 +30,9 @@ namespace hex::plugin::builtin {
                 return false;
 
             // Closing must leave a temporary project with no providers.
-            requestProjectClose(ctx);
+            ctx->MenuClick(fmt::format("//##MainMenuBar/{}/{}/{}",
+                "hex.builtin.menu.file"_lang, "hex.builtin.menu.file.project"_lang,
+                "hex.builtin.menu.file.project.close"_lang).c_str());
             return waitForProjectTasks(ctx) && ProjectManager::isTemporaryProject() &&
                 ImHexApi::Provider::getProviders().empty();
         }
