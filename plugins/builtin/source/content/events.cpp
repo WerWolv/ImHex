@@ -153,7 +153,9 @@ namespace hex::plugin::builtin {
 
                 PopupUnsavedChanges::open(dirtyStates,
                     [dirtyStates]{
+                        // Save data: write file data to disk for each dirty provider
                         for (auto *entry : dirtyStates) {
+                            // TODO add save() failure detection on all possible providers, not just these 2
                             const bool file = dynamic_cast<FileProvider *>(entry) != nullptr;
                             const bool memoryFile = dynamic_cast<MemoryFileProvider *>(entry) != nullptr;
                             if (entry->isSavable())
