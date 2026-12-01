@@ -428,7 +428,7 @@ namespace hex::plugin::builtin {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
     };
 
-    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Restore a pattern after closing and reopening its file", ctx) {
+    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Save pattern edits on close and reopen the pattern file", ctx) {
         // Bind an empty pattern file and type a declaration in the editor.
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;
