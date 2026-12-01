@@ -203,6 +203,7 @@ LDAI_UPDATE_INFORMATION="gh-releases-zsync|WerWolv|ImHex|${release_tag}|imhex-*-
         --exclude-library 'libdbus-1.so*' \
         --exclude-library 'liblzma.so*' \
         --exclude-library 'libgcrypt.so*' \
+        --exclude-library '*.hexpluglib' \
         --desktop-file AppDir/usr/share/applications/imhex.desktop \
         --custom-apprun /imhex/dist/AppImage/AppRun.sh
 
