@@ -716,7 +716,7 @@ function(downloadImHexPatternsFiles dest)
 endfunction()
 
 # Compress debug info. See https://github.com/WerWolv/ImHex/issues/1714 for relevant problem
-macro(setupDebugCompressionFlag)
+macro(setupDebugCompressionFlag target)
     include(CheckCXXCompilerFlag)
     include(CheckLinkerFlag)
 
@@ -737,7 +737,10 @@ macro(setupDebugCompressionFlag)
         endif()
     endif()
 
-    addCommonFlag(${DEBUG_COMPRESSION_FLAG})
+    if (DEBUG_COMPRESSION_FLAG)
+        addCommonFlag("${DEBUG_COMPRESSION_FLAG}" ${target})
+        addLinkerFlag("${DEBUG_COMPRESSION_FLAG}" ${target})
+    endif()
 endmacro()
 
 macro(setupCompilerFlags target)
@@ -842,7 +845,7 @@ macro(setupCompilerFlags target)
     endif ()
 
     if (IMHEX_COMPRESS_DEBUG_INFO)
-        setupDebugCompressionFlag()
+        setupDebugCompressionFlag(${target})
     endif()
 
     # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
