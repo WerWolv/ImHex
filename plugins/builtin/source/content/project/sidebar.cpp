@@ -1031,8 +1031,8 @@ namespace hex::plugin::builtin::project::impl {
                     }
                     if (ImGui::BeginDragDropTarget()) {
                         if (const auto *payload = ImGui::AcceptDragDropPayload("IMHEX_PROJECT_ENTRY"); payload != nullptr) {
-                            const auto relativePath = std::fs::path(static_cast<const char *>(payload->Data));
-                            associateFile(provider, relativePath);
+                            const auto droppedPath = std::fs::path(static_cast<const char *>(payload->Data));
+                            associateFile(provider, droppedPath);
                         }
                         ImGui::EndDragDropTarget();
                     }
