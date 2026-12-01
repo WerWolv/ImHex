@@ -98,7 +98,7 @@ namespace hex::plugin::builtin {
         auto makeAnalysis(std::function<void(prv::Provider *)> open = {}) {
             return FileBackedProviderData<std::string>({
                 .typeId = AnalysisType,
-                .displayName = "hex.test.project-ui-analysis"_unlocalized,
+                .displayName = "hex.ui.common.file"_unlocalized,
                 .displayIcon = ICON_VS_FILE_CODE,
                 .extensions = { { "Test Analysis", "projecttest" } },
                 .encode = [](const std::string &value) { return std::vector<u8>(value.begin(), value.end()); },

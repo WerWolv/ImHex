@@ -72,7 +72,7 @@ namespace {
     auto makeAnalysis() {
         return FileBackedProviderData<std::string>({
             .typeId = "hex.test.project-analysis",
-            .displayName = "hex.test.project-analysis"_unlocalized,
+            .displayName = "hex.ui.common.file"_unlocalized,
             .displayIcon = "",
             .extensions = { { "Test Analysis", "projecttest" } },
             .encode = [](const std::string &value) { return std::vector<u8>(value.begin(), value.end()); },
