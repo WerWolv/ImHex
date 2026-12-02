@@ -10,6 +10,7 @@
 #   2. its main window, titled "ImHex", was created (the splash screen is
 #      titled "Starting ImHex..." and does not count), and
 #   3. ImHex is still running a few seconds later.
+#   4. ImHex can make a verified HTTPS request.
 #
 # Not tested: rendering, input, GPU drivers, real desktop environments.
 set -euo pipefail
@@ -21,6 +22,7 @@ timeout_seconds=${TIMEOUT_SECONDS:-120}
 # Keep all state (home, runtime dir, logs) in a throwaway directory.
 work_dir=$(mktemp -d)
 export HOME="${work_dir}/home"
+export XDG_DATA_HOME="${HOME}/.local/share"
 export XDG_RUNTIME_DIR="${work_dir}/runtime"
 mkdir -m 700 "${HOME}" "${XDG_RUNTIME_DIR}"
 display_log="${work_dir}/display.log"
@@ -135,6 +137,17 @@ case "${display_type}" in
     wayland) start_wayland ;;
     *)       echo "Unknown display type: ${display_type} (expected x11 or wayland)" >&2; exit 2 ;;
 esac
+
+# A 404 for a nonexistent gist proves ImHex reached GitHub over HTTPS.
+log "Checking HTTPS using ImHex's GitHub client"
+gist_id=00000000000000000000000000000000
+timeout 45 "${appimage}" --appimage-extract-and-run --save-editor gist "${gist_id}" >"${imhex_log}" 2>&1 || true
+if ! grep -aFq "Gist with ID '${gist_id}' not found!" "${imhex_log}" "${XDG_DATA_HOME}"/imhex/logs/*.log 2>/dev/null; then
+    print_imhex_log
+    cat "${XDG_DATA_HOME}"/imhex/logs/*.log 2>/dev/null || true
+    echo "FAIL: ImHex did not receive the expected HTTPS response from GitHub" >&2
+    exit 1
+fi
 
 # Extract instead of mounting: FUSE is not available in containers.
 log "Starting ImHex"

@@ -21,7 +21,7 @@ case "${ID}" in
     ubuntu|debian)
         apt-get update
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            dbus-daemon dbus-bin \
+            ca-certificates dbus-daemon dbus-bin \
             libgpg-error0 \
             libgtk-3-0t64 libdecor-0-plugin-1-gtk \
             libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libopengl0 fonts-dejavu-core \
@@ -32,7 +32,7 @@ case "${ID}" in
         ;;
     fedora)
         dnf install -y --setopt=install_weak_deps=False \
-            dbus-daemon \
+            ca-certificates dbus-daemon \
             gtk3 libdecor \
             mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-opengl dejavu-sans-fonts \
             xorg-x11-server-Xvfb xwininfo \
@@ -42,7 +42,7 @@ case "${ID}" in
         ;;
     arch)
         pacman -Syu --noconfirm --needed \
-            dbus \
+            ca-certificates dbus \
             gtk3 libdecor \
             mesa libglvnd ttf-dejavu \
             xorg-server-xvfb xorg-xwininfo \
