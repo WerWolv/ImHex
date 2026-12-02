@@ -3,9 +3,11 @@
 #include <hex/test/tests.hpp>
 
 #include <hex/api/events/events_interaction.hpp>
+#include <hex/api/events/events_lifecycle.hpp>
 #include <hex/api/events/events_provider.hpp>
 #include <hex/api/imhex_api/provider.hpp>
 #include <hex/api/localization_manager.hpp>
+#include <hex/api/project_manager.hpp>
 #include <hex/api/task_manager.hpp>
 #include <hex/providers/provider.hpp>
 
@@ -65,6 +67,27 @@ namespace hex::plugin::builtin::ui_test {
 
     private:
         std::fs::path m_directory;
+    };
+
+    // Restore the temporary project on early failure, before TestFiles removes the fixture.
+    struct ProjectCleanup {
+        std::fs::path path;
+
+        ~ProjectCleanup() {
+            if (ProjectManager::getPath() != path)
+                return;
+
+            TaskManager::doLater([path = path] {
+                if (ProjectManager::getPath() != path)
+                    return;
+
+                ProjectManager::clearPath();
+                EventProjectClosed::post();
+                for (auto *provider : ImHexApi::Provider::getProviders())
+                    ImHexApi::Provider::remove(provider, true);
+                ProjectManager::loadTemporaryProject();
+            });
+        }
     };
 
     // Inject file opening as setup, bypassing the native dialog and actual drag-and-drop.
