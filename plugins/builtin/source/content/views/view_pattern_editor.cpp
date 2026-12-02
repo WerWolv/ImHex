@@ -97,7 +97,7 @@ namespace hex::plugin::builtin {
             }
 
             if (m_download.valid()) {
-                if (m_download.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                if (m_download.wait_for(std::chrono::seconds(0ll)) != std::future_status::ready) {
                     ImGuiExt::TextSpinner("hex.ui.common.loading"_lang);
                     return;
                 }
@@ -313,11 +313,10 @@ namespace hex::plugin::builtin {
             editor.setText(sourceCode);
             editor.setTextChanged(false);
             m_hasUnparsedChanges.get(provider) = true;
+            m_patternInitialized.get(provider) = false;
             if (!path.empty()) {
                 if (editor.getLines().getLanguageDefinition().m_tokenize == nullptr)
                     editor.setLanguageDefinition(ui::TextEditor::LanguageDefinition::PatternLanguage());
-                editor.getLines().setAllCodeFolds(path);
-                editor.getLines().applyCodeFoldStates(path);
             }
         });
 
@@ -994,9 +993,9 @@ namespace hex::plugin::builtin {
 
                 if (downArrowReplace || upArrowReplace || enterPressedReplace) {
                     historyInsert(m_replaceHistory, m_replaceHistorySize, m_replaceHistoryIndex, replaceWord);
-                    findReplaceHandler->m_undoBuffer.clear();
+                    findReplaceHandler->m_undoRecords.clear();
                     bool textReplaced = findReplaceHandler->replace(textEditor, !shift && !upArrowReplace);
-                    textEditor->addUndo(findReplaceHandler->m_undoBuffer);
+                    textEditor->addUndo(findReplaceHandler->m_undoRecords);
                     if (textReplaced) {
                         if (count > 0) {
                             if (position == count)
@@ -1611,7 +1610,7 @@ namespace hex::plugin::builtin {
                     m_runningParsers += 1;
 
                     const auto path = m_sourceCode.getBinding(provider).value_or(std::fs::path());
-                    TaskManager::createBackgroundTask("hex.builtin.task.parsing_pattern", [this, code = std::move(code), path, provider](auto &){
+                    m_parsingTask = TaskManager::createBackgroundTask("hex.builtin.task.parsing_pattern", [this, code = std::move(code), path, provider](auto &){
                         this->parsePattern(code, path, provider);
 
                         if (m_runAutomatically)
@@ -1623,6 +1622,9 @@ namespace hex::plugin::builtin {
             if (provider->isAvailable() && m_triggerAutoEvaluate.exchange(false)) {
                 this->evaluatePattern(textEditor.getText(), provider);
             }
+
+            if (!m_parsingTask.isRunning() && m_runningParsers > 0)
+                m_runningParsers = 0;
 
             if (m_runningHighlighters > 0 && (m_hasUnparsedChanges.get(provider) || m_runningParsers > 0))
                 interrupt();
@@ -1639,10 +1641,18 @@ namespace hex::plugin::builtin {
                 m_runningHighlighters += 1;
                 TaskManager::createBackgroundTask("hex.builtin.task.highlighting_pattern", [this,provider](auto &) { m_identifierHighlighter.get(provider).highlightSourceCode(); });
             } else if (m_changesWereColored && !m_allStepsCompleted) {
-                auto result = m_identifierHighlighter.get(provider).setRequestedIdentifierColors(m_colorizeIdentifiers);
-                if (result == 0)
+                auto result = m_identifierHighlighter.get(provider).setRequestedIdentifierColors();
+                if (result == 0) {
                     m_allStepsCompleted = true;
-                else {
+                    if (m_sourceCode.getBinding(provider).has_value()) {
+                        auto path = m_sourceCode.getBinding(provider)->generic_string();
+                        textEditor.getLines().setAllCodeFolds(path);
+                        if (!m_patternInitialized.get(provider)) {
+                            textEditor.getLines().applyCodeFoldStates(path);
+                            m_patternInitialized.get(provider) = true;
+                        }
+                    }
+                } else {
                     m_changesWereColored = false;
                 }
             }
@@ -1854,7 +1864,12 @@ namespace hex::plugin::builtin {
     }
 
     void ViewPatternEditor::parsePattern(const std::string &code, const std::fs::path &path, prv::Provider *provider) {
-
+        ON_SCOPE_EXIT {
+            m_changesWereColored = false;
+            m_allStepsCompleted = false;
+            if (m_runningParsers != 0)
+                m_runningParsers -= 1;
+        };
         ContentRegistry::PatternLanguage::configureRuntime(*m_editorRuntime, nullptr);
         const auto &ast = m_editorRuntime->parseString(code, wolv::util::toUTF8String(path));
         m_textEditor.get(provider).setLongestLineLength(m_editorRuntime->getInternals().preprocessor->getLongestLineLength());
@@ -1932,11 +1947,6 @@ namespace hex::plugin::builtin {
         } else {
             patternVariables = std::move(oldPatternVariables);
         }
-
-        m_changesWereColored = false;
-        m_allStepsCompleted = false;
-        if (m_runningParsers != 0)
-            m_runningParsers -= 1;
     }
 
     void ViewPatternEditor::evaluatePattern(const std::string &code, prv::Provider *provider) {
@@ -2134,18 +2144,18 @@ namespace hex::plugin::builtin {
         });
 
         ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.semantic_highlighting"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
-            if (value.get<bool>(true) && !m_colorizeIdentifiers) {
-                if (auto provider = ImHexApi::Provider::get(); provider != nullptr)
-                    m_identifierHighlighter.get(provider).getRequiredInputs().applyLinesOfColors();
-             } else if (!value.get<bool>(true) && m_colorizeIdentifiers){
-                if ( auto provider = ImHexApi::Provider::get(); provider != nullptr)
-                    m_identifierHighlighter.get(provider).getRequiredInputs().applyLinesOfColors(false);
-            }
+            if (ImHexApi::Provider::isValid())
+                m_textEditor.get(ImHexApi::Provider::get()).setEnableSemanticHighlighting(value.get<bool>(true));
         });
 
         ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.show_white_spaces"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
             if (ImHexApi::Provider::isValid())
                 m_textEditor.get(ImHexApi::Provider::get()).setShowWhitespaces(value.get<bool>(false));
+        });
+
+        ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.auto_complete_delimiters"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
+            if (ImHexApi::Provider::isValid())
+                m_textEditor.get(ImHexApi::Provider::get()).setAutocompleteDelimiters(value.get<bool>(true));
         });
 
         EventProviderOpened::subscribe(this, [this](prv::Provider *provider) {
@@ -2156,9 +2166,11 @@ namespace hex::plugin::builtin {
             editor.setCursorPosition(ui::TextEditor::Coordinates(0, 0),false,false);
             editor.setTabSize(m_tabSize.get());
             editor.setEnableHighlighting(m_colorizeSyntax);
+            editor.setEnableSemanticHighlighting(m_colorizeIdentifiers);
             editor.setShowWhitespaces(m_showWhiteSpaces);
             editor.setDisableCodeFolds(m_codeFoldsDisabled);
             editor.setAutoIndent(m_autoIndent);
+            editor.setAutocompleteDelimiters(m_autocompleteDelimiters);
 
             auto &consoleEditor = m_consoleEditor.get(provider);
             consoleEditor.setShowWhitespaces(false);
@@ -2187,9 +2199,11 @@ namespace hex::plugin::builtin {
                 textEditor.getLines().setScroll(m_scroll.get(newProvider));
                 textEditor.setTextChanged(false);
                 textEditor.setEnableHighlighting(m_colorizeSyntax);
+                textEditor.setEnableSemanticHighlighting(m_colorizeIdentifiers);
                 textEditor.setShowWhitespaces(m_showWhiteSpaces);
                 textEditor.setDisableCodeFolds(m_codeFoldsDisabled);
                 textEditor.setAutoIndent(m_autoIndent);
+                textEditor.setAutocompleteDelimiters(m_autocompleteDelimiters);
                 textEditor.getLines().requestUseSavedFoldStates();
                 m_hasUnparsedChanges.get(newProvider) = true;
                 m_consoleEditor.get(newProvider).setText(wolv::util::combineStrings(m_console.get(newProvider), "\n"));
@@ -2419,19 +2433,19 @@ namespace hex::plugin::builtin {
 
         ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.edit"_unlocalized }, 1700, this);
 
-        /* Add Breakpoint */
+        /* Toggle Breakpoint */
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.pattern_editor.menu.edit.add_breakpoint"_unlocalized}, ICON_VS_DEBUG_BREAKPOINT_DATA, 1750, Keys::F8 + AllowWhileTyping, [this] {
-            const auto line = m_textEditor.get(ImHexApi::Provider::get()).getCursorPosition().getLine() + 1;
+            const auto lineNumber = m_textEditor.get(ImHexApi::Provider::get()).getCursorPosition().getLine() + 1;
             const auto &runtime = ContentRegistry::PatternLanguage::getRuntime();
 
             auto &evaluator = runtime.getInternals().evaluator;
             ui::TextEditor::Breakpoints breakpoints = m_textEditor.get(ImHexApi::Provider::get()).getBreakpoints();
             evaluator->setBreakpoints(breakpoints);
 
-            if (breakpoints.contains(line))
-                evaluator->removeBreakpoint(line);
+            if (breakpoints.contains(lineNumber))
+                evaluator->removeBreakpoint(lineNumber);
             else
-                evaluator->addBreakpoint(line);
+                evaluator->addBreakpoint(lineNumber);
 
             breakpoints = evaluator->getBreakpoints();
             m_textEditor.get(ImHexApi::Provider::get()).setBreakpoints(breakpoints);

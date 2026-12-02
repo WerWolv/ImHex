@@ -4,22 +4,40 @@
 #include <hex/helpers/logger.hpp>
 
 namespace hex::ui {
-    using Palette = TextEditor::Palette;
-    using Keys = TextEditor::Keys;
-    using Lines = TextEditor::Lines;
-    using LanguageDefinition = TextEditor::LanguageDefinition;
+    using Palette   = TextEditor::Palette;
+    using Ranges    = TextEditor::Ranges;
+    using Lines     = TextEditor::Lines;
+    using Line      = TextEditor::Line;
+    using StringPair = TextEditor::StringPair;
+    using LanguageDefinition     = TextEditor::LanguageDefinition;
+    using CommentDirectiveValues = Line::CommentDirectiveValues;
 
     extern Palette s_paletteBase;
 
     void TextEditor::setEnableHighlighting(bool enable) {
+        m_lines.m_colorizerEnabled = enable;
+    }
 
-        if (enable && !m_lines.m_colorizerEnabled) {
-            m_lines.m_colorizerEnabled = true;
-            m_lines.colorize();
-            m_lines.colorizeInternal(true);
-        } else if (!enable && m_lines.m_colorizerEnabled) {
-            m_lines.m_colorizerEnabled = false;
-            m_lines.colorizeRange(true);
+    void TextEditor::setEnableSemanticHighlighting(bool enable) {
+        m_lines.m_semanticHighlighting = enable;
+    }
+
+    void TextEditor::Line::setNeedsUpdate(bool needsUpdate) {
+        m_colorized = m_colorized && !needsUpdate;
+    }
+
+    TextEditor::PaletteIndex Lines::getColorIndexFromFlags(Flags flags) {
+
+        switch (flags.m_commentDirectiveFlags.m_value) {
+            case (CommentDirectiveValues::GlobalDocComment)     : return PaletteIndex::GlobalDocComment;
+            case (CommentDirectiveValues::BlockDocComment)      : return PaletteIndex::DocBlockComment;
+            case (CommentDirectiveValues::LineDocComment)       : return PaletteIndex::DocComment;
+            case (CommentDirectiveValues::BlockComment)         : return PaletteIndex::BlockComment;
+            case (CommentDirectiveValues::LineComment)          : return PaletteIndex::Comment;
+            case (CommentDirectiveValues::DirectiveDirective)   : return PaletteIndex::Directive;
+            case (CommentDirectiveValues::DirectiveArgument)    : return PaletteIndex::PreprocIdentifier;
+            case (CommentDirectiveValues::DirectiveDeactivated) : return PaletteIndex::PreprocessorDeactivated;
+            default                                             : return PaletteIndex::Default;
         }
     }
 
@@ -37,7 +55,7 @@ namespace hex::ui {
             m_lines.m_unfoldedLines[line].setNeedsUpdate(needsUpdate);
     }
 
-    void TextEditor::setColorizedLine(i64 line, const std::string &tokens, bool colorsChanged, bool colorizeIdentifiers) {
+    void TextEditor::setColorizedLine(i64 line, const std::string &tokens, bool colorsChanged) {
         if (line < m_lines.size()) {
             auto &lineTokens = m_lines.m_unfoldedLines[line].m_colors;
             if (lineTokens.size() != tokens.size()) {
@@ -46,59 +64,42 @@ namespace hex::ui {
             }
             bool needsUpdate = false;
             for (u64 i = 0; i < tokens.size(); ++i) {
-                if (tokens[i] != (char) PaletteIndex::Default && lineTokens[i] != (char) PaletteIndex::PreprocessorDeactivated) {
-                    if (colorizeIdentifiers && tokens[i] != lineTokens[i]) {
-                        lineTokens[i] = tokens[i];
-                        needsUpdate = colorsChanged;
-                    } else if (!colorizeIdentifiers && lineTokens[i] != (char) PaletteIndex::Identifier) {
-                        lineTokens[i] = (char) PaletteIndex::Identifier;
-                        needsUpdate = colorsChanged;
-                    }
+                if (tokens[i] != lineTokens[i]) {
+                    lineTokens[i] = tokens[i];
+                    needsUpdate = colorsChanged;
                 }
             }
             setNeedsUpdate(line, needsUpdate);
         }
     }
 
-    Keys Lines::getDeactivatedBlocks() {
-        colorizeInternal();
-        Keys deactivatedBlocks;
+    Ranges Lines::getDeactivatedBlocks() {
+        Ranges deactivatedBlocks;
         if (isEmpty())
             return deactivatedBlocks;
         for (i32 i = 0; i < size(); ++i) {
-            std::string flags = m_unfoldedLines[i].m_flags;
-            if (flags.empty())
-                continue;
-            auto index = flags.find_first_not_of((char) Line::FlagValues::Deactivated);
-            Range currentBlock;
-            bool foundStart = false;
-            while (index == std::string::npos) {
-                if (!foundStart) {
-                    while (i > 0 && m_unfoldedLines[i-1].m_flags.empty())
-                        i--;
-                    currentBlock.m_start.m_line = i;
-                    currentBlock.m_start.m_column = 0;
-                    foundStart = true;
-                } else {
-                    currentBlock.m_end.m_line = i;
-                    currentBlock.m_end.m_column = flags.size() - 1;
+            Flags flagStart(m_unfoldedLines[i].m_flags[0]);
+            if (!m_unfoldedLines[i].empty() && flagStart.m_commentDirectiveFlags.isDeactivatedDirective()) {
+                i32 j = i + 1;
+                while ( i > 0 && isBlank(i - 1))
+                    i--;
+                bool found = false;
+                for (; j < size(); j++) {
+                    Flags flagEnd(m_unfoldedLines[j].m_flags[0]);
+                    if (!m_unfoldedLines[j].empty() && !flagEnd.m_commentDirectiveFlags.isDeactivatedDirective()) {
+                        deactivatedBlocks.push_back({{i, 0}, {j - 1, 0}});
+                        i = j;
+                        found = true;
+                        break;
+                    }
                 }
-                i++;
-                if (i >= size())
+                if (!found) {
+                    deactivatedBlocks.push_back({{i, 0},{s_largestI32, 0}});
                     break;
-                flags = m_unfoldedLines[i].m_flags;
-                index = flags.find_first_not_of((char) Line::FlagValues::Deactivated);
-            }
-            if (currentBlock.m_start.m_line < currentBlock.m_end.m_line) {
-                deactivatedBlocks.push_back(currentBlock);
+                }
             }
         }
         return deactivatedBlocks;
-
-    }
-
-    void Lines::colorize() {
-        m_updateFlags = true;
     }
 
     void Lines::colorizeRange(bool force) {
@@ -141,77 +142,36 @@ namespace hex::ui {
                 else {
                     auto token_offset = token_begin - first.m_charsIter;
                     current = first + token_offset;
-                    u64 token_length = 0;
-                    Line::Flags flags(0);
-                    flags.m_value = line.m_flags[token_offset];
-                    if (flags.m_value == 0) {
-                        token_length = token_end - token_begin;
+                    Flags flags(line.m_flags[token_offset]);
+                    u64 token_length = token_end - token_begin;
+                    if (flags.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag) {
                         if (token_color == PaletteIndex::Identifier) {
                             id.assign(token_begin, token_end);
 
-                            // todo : almost all language definitions use lower case to specify keywords, so shouldn't this use ::tolower ?
-                            if (!m_languageDefinition.m_caseSensitive)
-                                std::ranges::transform(id, id.begin(), ::toupper);
-                            else if (m_languageDefinition.m_keywords.contains(id))
+                            if (m_languageDefinition.m_keywords.contains(id))
                                 token_color = PaletteIndex::Keyword;
                             else if (m_languageDefinition.m_identifiers.contains(id))
                                 token_color = PaletteIndex::BuiltInType;
                             else if (id == "$")
                                 token_color = PaletteIndex::GlobalVariable;
-                        }
-                    } else {
-                        if ((token_color == PaletteIndex::Identifier || flags.m_bits.preprocessor) && !flags.m_bits.deactivated && !(flags.m_value & inComment)) {
-                            id.assign(token_begin, token_end);
-                            if (m_languageDefinition.m_preprocIdentifiers.contains(id)) {
-                                token_color = PaletteIndex::Directive;
-                                token_begin -= 1;
-                                token_length = token_end - token_begin;
-                                token_offset -= 1;
-                            } else if (flags.m_bits.preprocessor) {
-                                token_color = PaletteIndex::PreprocIdentifier;
-                                token_length = token_end - token_begin;
-                            }
-                        }
-                        if (flags.m_bits.matchedDelimiter) {
-                            token_color = PaletteIndex::WarningText;
-                            token_length = token_end - token_begin;
-                        } else if (flags.m_bits.preprocessor && !flags.m_bits.deactivated) {
-                            token_length = token_end - token_begin;
-                        } else if ((token_color != PaletteIndex::Directive && token_color != PaletteIndex::PreprocIdentifier) || flags.m_bits.deactivated) {
-                            if (flags.m_bits.deactivated && flags.m_bits.preprocessor) {
-                                token_color = PaletteIndex::PreprocessorDeactivated;
-                                token_begin -= 1;
-                                token_offset -= 1;
-                            } else if (id.assign(token_begin, token_end);flags.m_value & inComment && m_languageDefinition.m_preprocIdentifiers.contains(id)) {
-                                token_color = getColorIndexFromFlags(flags);
-                                token_begin -= 1;
-                                token_offset -= 1;
-                            }
-
-                            auto flag = line.m_flags[token_offset];
-                            token_length = line.m_flags.find_first_not_of(flag, token_offset + 1);
-                            if (token_length == std::string::npos)
-                                token_length = line.size() - token_offset;
-                            else
-                                token_length -= token_offset;
-
-                            token_end = token_begin + token_length;
-                            if (!flags.m_bits.preprocessor || flags.m_bits.deactivated)
-                                token_color = getColorIndexFromFlags(flags);
+                        } else if (flags.m_delimiterFlags.isDelimiter()) {
+                            if (flags.m_delimiterFlags.isActive()) {
+                                token_color = PaletteIndex::WarningText;
+                                line.m_colorized = false;
+                            } else
+                                token_color = PaletteIndex::Separator;
                         }
                     }
 
                     if (token_color != PaletteIndex::Identifier || *current.m_colorsIter == static_cast<char>(PaletteIndex::Identifier) ||
                             (token_color == PaletteIndex::Identifier && *current.m_colorsIter == static_cast<char>(PaletteIndex::Default))) {
-                        if (token_offset + token_length >= line.m_colors.size()) {
+                        if (token_offset + token_length > line.m_colors.size()) {
                             auto colors = line.m_colors;
                             line.m_colors.resize(token_offset + token_length, static_cast<char>(PaletteIndex::Default));
                             std::ranges::copy(colors, line.m_colors.begin());
                         }
                         try {
                             char colorToSet = static_cast<char>(token_color);
-                            if (token_color != PaletteIndex::Identifier && !m_colorizerEnabled)
-                                colorToSet = static_cast<char>(PaletteIndex::Default);
                             line.m_colors.replace(token_offset, token_length, token_length, colorToSet);
                         } catch (const std::exception &e) {
                             fmt::print(stderr, "Error replacing color: {}\n", e.what());
@@ -225,260 +185,411 @@ namespace hex::ui {
         }
     }
 
-    void Lines::colorizeInternal(bool force) {
+    void Lines::setFlags(bool force) {
         if (isEmpty())
             return;
 
-        if (m_updateFlags) {
-            auto endLine = size();
-            auto commentStartLine = endLine;
-            auto commentStartIndex = 0;
-            auto withinGlobalDocComment = false;
-            auto withinBlockDocComment = false;
-            auto withinString = false;
-            auto withinBlockComment = false;
-            auto withinNotDef = false;
-            i32 currentLine;
-            auto commentLength = 0;
-            auto matchedBracket = false;
+        auto endLine = size();
+        auto commentStartLine = endLine;
+        auto commentStartIndex = 0;
+        auto withinGlobalDocComment = false;
+        auto withinBlockDocComment = false;
+        auto withinString = false;
+        auto withinBlockComment = false;
+        auto withinNotDef = false;
+        u64 currentIndex;
+        auto commentLength = 0;
+        auto matchedDelimiter = false;
+        auto commentStartProcessed = false;
+        auto closingComment = false;
 
-            std::vector<bool> ifDefs;
-            ifDefs.push_back(true);
-            m_defines.emplace_back("__IMHEX__");
-            for (currentLine = 0; currentLine < endLine; currentLine++) {
-                auto &line = m_unfoldedLines[currentLine];
-                auto lineLength = line.size();
+        std::vector<bool> ifDefs;
+        ifDefs.push_back(true);
+        m_defines.emplace_back("__IMHEX__");
+        Range currentBlock;
+        for (i32 currentLine = 0; currentLine < endLine; currentLine++) {
+            if (!m_unfoldedLines[currentLine].m_colorized && !m_unfoldedLines[currentLine].empty()) {
+                bool foundBlock = false;
+                for (auto &block: m_codeBlocks.m_blocks) {
+                    if (m_codeBlocks.m_delimiterRanges[block].containsLine(currentLine, Include::Both) && block != s_globalScope) {
+                        currentBlock = m_codeBlocks.m_delimiterRanges[block];
+                        foundBlock = true;
+                        break;
+                    }
+                }
+                if (foundBlock) {
+                    currentBlock.m_start.m_line = mod(currentBlock.m_start.m_line, size());
+                    currentBlock.m_end.m_line = mod(currentBlock.m_end.m_line, size());
+                    for (i32 i = currentBlock.m_start.m_line; i <= currentBlock.m_end.m_line; ++i)
+                        m_unfoldedLines[i].m_colorized = false;
+                    currentLine = currentBlock.m_end.m_line;
+                }
+            }
+        }
 
-                if (line.m_flags.size() != lineLength) {
-                    line.m_flags.resize(lineLength, 0);
-                    line.m_colorized = false;
+        for (i32 currentLine = 0; currentLine < endLine; currentLine++) {
+
+            auto &line = m_unfoldedLines[currentLine];
+            auto lineLength = line.size();
+
+            if (line.m_flags.size() != lineLength) {
+                line.m_flags.resize(lineLength, 0);
+                line.m_colorized = false;
+            }
+
+
+            auto withinSingleLineComment = false;
+            auto isDelimiter = false;
+            Flags tempFlags;
+            auto withinSingleLineDocComment = false;
+            auto withinPreproc = false;
+            auto firstChar = true;   // there is no other non-whitespace characters in the line before
+            currentIndex = 0;
+            if (line.m_colorized && !force)
+                continue;
+
+            auto setGlyphFlags = [&]() {
+
+
+                Line::CommentDirectiveValue commentDirectiveFlag;
+                Line::DelimiterValue delimiterFlag;
+                bool withinDefault = true;
+                auto checkColor = [&](bool withinType, CommentDirectiveValues flagValueToAssign) -> bool {
+                    if (withinType) {
+                        commentDirectiveFlag.m_value = flagValueToAssign;
+                        return true;
+                    }
+                    return false;
+                };
+                if (checkColor(withinSingleLineComment, CommentDirectiveValues::LineComment) ||
+                    checkColor(withinSingleLineDocComment, CommentDirectiveValues::LineDocComment) ||
+                    checkColor(withinBlockComment, CommentDirectiveValues::BlockComment) ||
+                    checkColor(withinGlobalDocComment, CommentDirectiveValues::GlobalDocComment) ||
+                    checkColor(withinBlockDocComment, CommentDirectiveValues::BlockDocComment) ||
+                    checkColor(withinNotDef, CommentDirectiveValues::DirectiveDeactivated) ||
+                    checkColor(withinPreproc, CommentDirectiveValues::DirectiveDirective) ||
+                    checkColor(withinDefault, CommentDirectiveValues::NotACommentDirectiveFlag)) {
+                    // already handled in checkColor
                 }
 
+                if (isDelimiter)
+                    delimiterFlag.m_value = tempFlags.m_delimiterFlags.m_value;
+                else
+                    delimiterFlag.m_value = DelimiterValues::NotADelimiterFlag;
 
-                auto withinComment = false;
-                auto withinDocComment = false;
-                auto withinPreproc = false;
-                auto firstChar = true;   // there is no other non-whitespace characters in the line before
+                Flags flags(delimiterFlag, commentDirectiveFlag);
+                auto currentFlag = line.m_flags[currentIndex];
+                if (currentFlag != flags.operator u8()) {
+                    line.m_colorized = false;
+                    line.m_flags[currentIndex] = flags.operator u8();
+                }
 
-                auto setGlyphFlags = [&](i32 index) {
-                    Line::Flags flags(0);
-                    if (withinComment)
-                        flags.m_value = (i32) Line::FlagValues::Line;
-                    else if (withinDocComment)
-                        flags.m_value = (i32) Line::FlagValues::LineDoc;
-                    else if (withinBlockComment)
-                        flags.m_value = (i32) Line::FlagValues::Block;
-                    else if (withinGlobalDocComment)
-                        flags.m_value = (i32) Line::FlagValues::GlobalDoc;
-                    else if (withinBlockDocComment)
-                        flags.m_value = (i32) Line::FlagValues::BlockDoc;
-                    flags.m_bits.deactivated = withinNotDef;
-                    flags.m_bits.matchedDelimiter = matchedBracket;
-                    if (m_unfoldedLines[currentLine].m_flags[index] != flags.m_value) {
-                        m_unfoldedLines[currentLine].m_colorized = false;
-                        m_unfoldedLines[currentLine].m_flags[index] = flags.m_value;
+            };
+
+            while (currentIndex < lineLength) {
+
+                char c = line[currentIndex];
+
+                tempFlags = Flags(line.m_flags[currentIndex]);
+                if ((tempFlags.m_delimiterFlags.isActive())) {
+                    Coordinates toCheck;
+                    if (m_matchedDelimiter.m_nearIsStart)
+                        toCheck = m_matchedDelimiter.m_nearCursor;
+                    else
+                        toCheck = m_matchedDelimiter.m_matched;
+
+                    if (!m_matchedDelimiter.isActive() || toCheck != Coordinates(currentLine, currentIndex)) {
+                        tempFlags.m_delimiterFlags.setActive(false);//removeValue(DelimiterFlagValues::ActiveMask);
+                        line.m_flags[currentIndex] = tempFlags.operator u8();
+                    } else
+                        matchedDelimiter = true;
+                }
+
+                isDelimiter = tempFlags.m_delimiterFlags.isDelimiter();
+
+                if (isspace(c))
+                    line.m_colors[currentIndex] = (char) PaletteIndex::Default;
+
+
+                if (c != m_languageDefinition.m_preprocChar && !isspace(c))
+                    firstChar = false;
+
+                bool isComment = (commentStartLine < currentLine || (commentStartLine == currentLine && commentStartIndex <= (i64) currentIndex));
+
+                // Preprocessor directive handling
+                if (firstChar && c == m_languageDefinition.m_preprocChar && !isComment && !withinSingleLineComment && !withinSingleLineDocComment && !withinString) {
+                    auto preprocIndex = currentIndex + 1;
+                    std::string directive;
+                    while (preprocIndex < lineLength && !isspace(line[preprocIndex])) {
+                        directive += line[preprocIndex];
+                        preprocIndex++;
                     }
-                };
 
-                u64 currentIndex = 0;
-                if (line.empty())
-                    continue;
-                while (currentIndex < lineLength) {
+                    Flags directiveFlags;
+                    if (directive == "endif" && !ifDefs.empty()) {
+                        directiveFlags.m_delimiterFlags.m_value = tempFlags.m_delimiterFlags.m_value;
+                        ifDefs.pop_back();
+                        withinNotDef = !ifDefs.empty() ? !ifDefs.back() : false;
+                    }
 
-                    char c = line[currentIndex];
+                    directiveFlags.m_commentDirectiveFlags.m_value = withinNotDef ? CommentDirectiveValues::DirectiveDeactivated : CommentDirectiveValues::DirectiveDirective;
+                    line.m_flags[currentIndex] = directiveFlags.operator u8();
 
-                    matchedBracket = false;
-                    if (s_separators.contains(c) && m_matchedDelimiter.isActive()) {
-                        if (m_matchedDelimiter.m_nearCursor == lineIndexCoords(currentLine + 1, currentIndex) || m_matchedDelimiter.m_matched == lineIndexCoords(currentLine + 1, currentIndex))
-                            matchedBracket = true;
-                    } else if (s_operators.contains(c) && m_matchedDelimiter.isActive()) {
-                        Coordinates current = lineCoordinates(currentLine, currentIndex);
-                        auto udt = static_cast<char>(PaletteIndex::UserDefinedType);
-                        Coordinates cursor = Invalid;
+                    if (!withinNotDef)
+                        withinPreproc = true;
+                    preprocIndex = currentIndex + 1;
 
-                        if ((c == '<' && m_matchedDelimiter.m_nearCursor == current) || (c == '>' && m_matchedDelimiter.m_matched == current))
-                            cursor = m_matchedDelimiter.m_nearCursor;
-                        else if ((c == '>' && m_matchedDelimiter.m_nearCursor == current) || (c == '<' && m_matchedDelimiter.m_matched == current))
-                            cursor = m_matchedDelimiter.m_matched;
+                    directiveFlags.m_delimiterFlags.m_value = DelimiterValues::NotADelimiterFlag;
 
-                        if (cursor != Invalid) {
-                            if (cursor.m_column == 0 && cursor.m_line > 0) {
-                                cursor.m_line--;
-                                cursor.m_column = m_unfoldedLines[cursor.m_line].m_colors.size() - 1;
-                            } else if (cursor.m_column > 0) {
-                                cursor.m_column--;
-                            }
-                            while (std::isblank(m_unfoldedLines[cursor.m_line].m_colors[cursor.m_column]) && (cursor.m_line != 0 || cursor.m_column != 0)) {
-                                if (cursor.m_column == 0 && cursor.m_line > 0) {
-                                    cursor.m_line--;
-                                    cursor.m_column = m_unfoldedLines[cursor.m_line].m_colors.size() - 1;
-                                } else
-                                    cursor.m_column--;
-                            }
-                            if (m_unfoldedLines[cursor.m_line].m_colors[cursor.m_column] == udt && (cursor.m_line != 0 || cursor.m_column != 0))
-                                matchedBracket = true;
+                    while (preprocIndex < lineLength && !isspace(line[preprocIndex])) {
+                        line.m_flags[preprocIndex] = directiveFlags.operator u8();
+                        preprocIndex++;
+                    }
+
+                    while (preprocIndex < lineLength && isspace(line[preprocIndex]))
+                        preprocIndex++;
+
+
+                    if (directive != "endif") {
+                        std::string identifier;
+                        directiveFlags.m_commentDirectiveFlags.m_value = withinNotDef ? CommentDirectiveValues::DirectiveDeactivated : CommentDirectiveValues::DirectiveArgument;
+                        while (preprocIndex < lineLength && !isspace(line[preprocIndex])) {
+                            line.m_flags[preprocIndex] = directiveFlags.operator u8();
+                            identifier += line[preprocIndex];
+                            preprocIndex++;
+                        }
+                        auto definesBegin = m_defines.begin();
+                        auto definesEnd = m_defines.end();
+                        if (directive == "define") {
+                            if (!identifier.empty() && !withinNotDef && std::find(definesBegin, definesEnd, identifier) == definesEnd)
+                                m_defines.push_back(identifier);
+                        } else if (directive == "undef") {
+                            if (!identifier.empty() && !withinNotDef)
+                                m_defines.erase(std::remove(definesBegin, definesEnd, identifier), definesEnd);
+                        } else if (directive == "ifdef") {
+                            directiveFlags.m_commentDirectiveFlags.m_value = withinNotDef ? CommentDirectiveValues::DirectiveDeactivated : CommentDirectiveValues::DirectiveArgument;
+                            directiveFlags.m_delimiterFlags.m_value = DelimiterValues::StartOpenNotActionable;
+                            line.m_flags[currentIndex] = directiveFlags.operator u8();
+                            if (!withinNotDef) {
+                                bool isConditionMet = std::find(definesBegin, definesEnd, identifier) != definesEnd;
+                                ifDefs.push_back(isConditionMet);
+                            } else
+                                ifDefs.push_back(false);
+                        } else if (directive == "ifndef") {
+                            directiveFlags.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDirective;
+                            directiveFlags.m_delimiterFlags.m_value = DelimiterValues::StartOpenNotActionable;
+                            line.m_flags[currentIndex] = directiveFlags.operator u8();
+                            if (!withinNotDef) {
+                                bool isConditionMet = std::find(definesBegin, definesEnd, identifier) == definesEnd;
+                                ifDefs.push_back(isConditionMet);
+                            } else
+                                ifDefs.push_back(false);
                         }
                     }
 
+                    currentIndex = preprocIndex;
+                    continue;
+                }
 
-                    if (c != m_languageDefinition.m_preprocChar && !isspace(c))
-                        firstChar = false;
-
-                    bool isComment = (commentStartLine < currentLine || (commentStartLine == currentLine && commentStartIndex <= (i64) currentIndex));
-
-                    if (withinString) {
-                        setGlyphFlags(currentIndex);
+                if (c == '\"' && !withinPreproc && !withinNotDef && !isComment && !withinSingleLineComment && !withinSingleLineDocComment) {
+                    line.m_flags[currentIndex] = 0;
+                    while (currentIndex < lineLength) {
+                        currentIndex++;
+                        c = line[currentIndex];
+                        line.m_flags[currentIndex] = 0;
                         if (c == '\\') {
                             currentIndex++;
-                            setGlyphFlags(currentIndex);
-                        } else if (c == '\"')
-                            withinString = false;
-                    } else {
-                        if (firstChar && c == m_languageDefinition.m_preprocChar && !isComment && !withinComment && !withinDocComment && !withinString) {
-                            withinPreproc = true;
-                            std::string directive;
-                            auto start = currentIndex + 1;
-                            while (start < line.size() && !isspace(line[start])) {
-                                directive += line[start];
-                                start++;
-                            }
-
-                            while (start < line.size() && isspace(line[start]))
-                                start++;
-
-                            if (directive == "endif" && !ifDefs.empty()) {
-                                ifDefs.pop_back();
-                                withinNotDef = !ifDefs.back();
-                            } else {
-                                std::string identifier;
-                                while (start < line.size() && !isspace(line[start])) {
-                                    identifier += line[start];
-                                    start++;
-                                }
-                                auto definesBegin = m_defines.begin();
-                                auto definesEnd = m_defines.end();
-                                if (directive == "define") {
-                                    if (!identifier.empty() && !withinNotDef && std::find(definesBegin, definesEnd, identifier) == definesEnd)
-                                        m_defines.push_back(identifier);
-                                } else if (directive == "undef") {
-                                    if (!identifier.empty() && !withinNotDef)
-                                        m_defines.erase(std::remove(definesBegin, definesEnd, identifier), definesEnd);
-                                } else if (directive == "ifdef") {
-                                    if (!withinNotDef) {
-                                        bool isConditionMet = std::find(definesBegin, definesEnd, identifier) != definesEnd;
-                                        ifDefs.push_back(isConditionMet);
-                                    } else
-                                        ifDefs.push_back(false);
-                                } else if (directive == "ifndef") {
-                                    if (!withinNotDef) {
-                                        bool isConditionMet = std::find(definesBegin, definesEnd, identifier) == definesEnd;
-                                        ifDefs.push_back(isConditionMet);
-                                    } else
-                                        ifDefs.push_back(false);
-                                }
-                            }
+                            line.m_flags[currentIndex] = 0;
                         }
-
-                        if (c == '\"' && !withinPreproc && !isComment && !withinComment && !withinDocComment) {
-                            withinString = true;
-                            setGlyphFlags(currentIndex);
-                        } else {
-                            auto pred = [](const char &a, const char &b) { return a == b; };
-
-                            auto compareForth = [&](const std::string &a, const std::string &b) {
-                                return !a.empty() && (currentIndex + a.size() <= b.size()) && equals(a.begin(), a.end(), b.begin() + currentIndex, b.begin() + (currentIndex + a.size()), pred);
-                            };
-
-                            auto compareBack = [&](const std::string &a, const std::string &b) {
-                                return !a.empty() && currentIndex + 1 >= a.size() && equals(a.begin(), a.end(), b.begin() + (currentIndex + 1 - a.size()), b.begin() + (currentIndex + 1), pred);
-                            };
-
-                            if (!isComment && !withinComment && !withinDocComment && !withinPreproc && !withinString) {
-                                bool isLineComment = false;
-                                bool isLineDocComment = false;
-                                bool isBlockDocComment = false;
-                                bool isBlockComment = false;
-                                bool isGlobalDocComment = compareForth(m_languageDefinition.m_globalDocComment, line.m_chars);
-                                if (!isGlobalDocComment) {
-                                    isBlockDocComment = compareForth(m_languageDefinition.m_blockDocComment, line.m_chars);
-                                    if (currentIndex < line.size() - 2 && isBlockDocComment) {
-                                        currentIndex+=2;
-                                        isBlockDocComment = !compareForth(m_languageDefinition.m_commentEnd, line.m_chars);
-                                        currentIndex-=2;
-                                    }
-                                    if (!isBlockDocComment) {
-                                        isBlockComment = compareForth(m_languageDefinition.m_commentStart, line.m_chars);
-                                        if (!isBlockComment) {
-                                            isLineDocComment =  compareForth(m_languageDefinition.m_docComment, line.m_chars);
-                                            if ( !isLineDocComment) {
-                                                isLineComment = compareForth(m_languageDefinition.m_singleLineComment, line.m_chars);
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (isLineComment) {
-                                    withinComment = !isComment;
-                                    commentLength = 2;
-                                } else if (isLineDocComment) {
-                                    withinDocComment = !isComment;
-                                    commentLength = 3;
-                                } else {
-                                    if (isGlobalDocComment || isBlockDocComment || isBlockComment) {
-                                        commentStartLine = currentLine;
-                                        commentStartIndex = currentIndex;
-                                        if (currentIndex < line.size() - 4 && isBlockComment &&
-                                            line.m_chars[currentIndex + 2] == m_languageDefinition.m_commentEnd[0] &&
-                                            line.m_chars[currentIndex + 3] == m_languageDefinition.m_commentEnd[1]) {
-                                            withinBlockComment = true;
-                                            commentLength = 2;
-                                        } else if (isGlobalDocComment) {
-                                            withinGlobalDocComment = true;
-                                            commentLength = 3;
-                                        } else if (isBlockDocComment) {
-                                            withinBlockDocComment = true;
-                                            commentLength = 3;
-                                        } else {
-                                            withinBlockComment = true;
-                                            commentLength = 2;
-                                        }
-                                    }
-                                }
-                                isComment = (commentStartLine < currentLine || (commentStartLine == currentLine && commentStartIndex <= (i64) currentIndex));
-                            }
-                            setGlyphFlags(currentIndex);
-
-                            if (compareBack(m_languageDefinition.m_commentEnd, line.m_chars) && ((commentStartLine != currentLine) || (commentStartIndex + commentLength < (i64) currentIndex))) {
-                                withinBlockComment = false;
-                                withinBlockDocComment = false;
-                                withinGlobalDocComment = false;
-                                commentStartLine = endLine;
-                                commentStartIndex = 0;
-                                commentLength = 0;
-                            }
-                        }
-                    }
-                    if (currentIndex < line.size()) {
-                        Line::Flags flags(0);
-                        flags.m_value = m_unfoldedLines[currentLine].m_flags[currentIndex];
-                        flags.m_bits.preprocessor = withinPreproc;
-                        m_unfoldedLines[currentLine].m_flags[currentIndex] = flags.m_value;
-                    }
-                    auto utf8CharLen = utf8CharLength(c);
-                    if (utf8CharLen > 1) {
-                        Line::Flags flags(0);
-                        flags.m_value = m_unfoldedLines[currentLine].m_flags[currentIndex];
-                        for (i32 j = 1; j < utf8CharLen; j++) {
+                        if (c == '\"') {
+                            line.m_flags[currentIndex] = 0;
                             currentIndex++;
-                            m_unfoldedLines[currentLine].m_flags[currentIndex] = flags.m_value;
+                            break;
                         }
                     }
-                    currentIndex++;
+                    continue;
+                } else {
+                    auto pred = [](const char &a, const char &b) { return a == b; };
+
+                    auto compareForth = [&](const std::string &a, const std::string &b) {
+                        return !a.empty() && (currentIndex + a.size() <= b.size()) && equals(a.begin(), a.end(), b.begin() + currentIndex, b.begin() + (currentIndex + a.size()), pred);
+                    };
+
+                    auto compareBack = [&](const std::string &a, const std::string &b) {
+                        return !a.empty() && currentIndex + 1 >= a.size() && equals(a.begin(), a.end(), b.begin() + (currentIndex + 1 - a.size()), b.begin() + (currentIndex + 1), pred);
+                    };
+
+                    if (!isComment && !withinSingleLineComment && !withinSingleLineDocComment && !withinPreproc && !withinString) {
+                        bool isLineComment = false;
+                        bool isLineDocComment = false;
+                        bool isBlockDocComment = false;
+                        bool isBlockComment = false;
+                        bool isGlobalDocComment = compareForth(m_languageDefinition.m_globalDocComment, line.m_chars);
+                        if (!isGlobalDocComment) {
+                            isBlockDocComment = compareForth(m_languageDefinition.m_blockDocComment, line.m_chars);
+                            if (currentIndex < lineLength - m_languageDefinition.m_blockDocComment.length() && isBlockDocComment) {
+                                currentIndex += m_languageDefinition.m_blockDocComment.length();
+                                isBlockDocComment = !compareForth(m_languageDefinition.m_commentEnd, line.m_chars);
+                                currentIndex -= m_languageDefinition.m_blockDocComment.length();
+                            }
+                            if (!isBlockDocComment) {
+                                isBlockComment = compareForth(m_languageDefinition.m_commentStart, line.m_chars);
+                                if (!isBlockComment) {
+                                    isLineDocComment = compareForth(m_languageDefinition.m_docComment, line.m_chars);
+                                    if (!isLineDocComment) {
+                                        isLineComment = compareForth(m_languageDefinition.m_singleLineComment, line.m_chars);
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLineComment) {
+                            withinSingleLineComment = !isComment;
+                            commentLength = m_languageDefinition.m_singleLineComment.size();
+                        } else if (isLineDocComment) {
+                            withinSingleLineDocComment = !isComment;
+                            commentLength = m_languageDefinition.m_docComment.size();
+                        } else {
+                            if (isGlobalDocComment || isBlockDocComment || isBlockComment) {
+                                commentStartLine = currentLine;
+                                commentStartIndex = currentIndex;
+                                commentStartProcessed = true;
+                                if (currentIndex < lineLength - 4 && isBlockComment &&
+                                    line.m_chars[currentIndex + 2] == m_languageDefinition.m_commentEnd[0] &&
+                                    line.m_chars[currentIndex + 3] == m_languageDefinition.m_commentEnd[1]) {
+                                    withinBlockComment = true;
+                                    commentLength = m_languageDefinition.m_commentStart.size();
+                                } else if (isGlobalDocComment) {
+                                    withinGlobalDocComment = true;
+                                    commentLength = m_languageDefinition.m_globalDocComment.size();
+                                } else if (isBlockDocComment) {
+                                    withinBlockDocComment = true;
+                                    commentLength = m_languageDefinition.m_blockDocComment.size();
+                                } else {
+                                    withinBlockComment = true;
+                                    commentLength = m_languageDefinition.m_commentStart.size();
+                                }
+                            }
+                        }
+                        isComment = (commentStartLine < currentLine || (commentStartLine == currentLine && commentStartIndex <= (i64) currentIndex));
+                    }
+                    setGlyphFlags();
+
+                    if (compareBack(m_languageDefinition.m_commentEnd, line.m_chars) && ((commentStartLine != currentLine) || (commentStartIndex + commentLength < (i64) currentIndex))) {
+                        withinBlockComment = false;
+                        withinBlockDocComment = false;
+                        withinGlobalDocComment = false;
+                        commentStartProcessed = false;
+                        closingComment = true;
+                        commentStartLine = endLine;
+                        commentStartIndex = 0;
+                        commentLength = 0;
+                    } else
+                        closingComment = false;
                 }
-                withinNotDef = !ifDefs.back();
+
+
+                if ((tempFlags.operator u8() == std::to_underlying(CommentDirectiveValues::BlockComment) || tempFlags.operator u8() == std::to_underlying(CommentDirectiveValues::BlockDocComment) ||
+                     tempFlags.operator u8() == std::to_underlying(CommentDirectiveValues::GlobalDocComment)) && !commentStartProcessed && !closingComment) {
+                    auto commentStart = findCommentEdge(lineIndexCoords(currentLine, currentIndex), -1).m_line;
+                    if (commentStart >= 0 && commentStart < endLine) {
+                        m_unfoldedLines[commentStart].m_colorized = false;
+                        currentLine = commentStart - 1;
+                        currentIndex = lineLength;
+                        continue;
+                    }
+                }
+
+                if ((s_delimiters.contains(c) || isDelimiter) && !withinString) {
+                    bool included = isDelimiter;
+                    if (!included && s_delimiterOperators.contains(c)) {
+                        Coordinates current(currentLine, currentIndex);
+                        if (m_codeBlocks.m_starts.contains(current) || m_codeBlocks.m_ends.contains(current)) {
+                            included = true;
+                        } else {
+                            auto results = findLineDelimiterMatches(currentLine);
+                            for (auto &result: results) {
+                                if (result.m_start == (i32) currentIndex || result.m_end == (i32) currentIndex) {
+                                    included = true;
+                                    break;
+                                }
+                            }
+                        }
+                    } else
+                        included = true;
+                    if (included) {
+                        Line::DelimiterValue delimiterFlag;
+                        bool isStart = false;
+                        bool isEnd = false;
+
+
+                        if (s_openDelimiters.contains(c)) {
+                            isStart = true;
+                        } else if (s_closeDelimiters.contains(c)) {
+                            isEnd = true;
+                        } else if (isDelimiter) {
+                            isStart = tempFlags.m_delimiterFlags.isStart();
+                            isEnd = !isStart;
+                        }
+
+                        auto row = lineIndexToRow(currentLine);
+                        if (isStart) {
+                            // when folds are closed row numbers and line numbers are not the same.
+                            delimiterFlag.setStart(true);
+                            delimiterFlag.setOpen(row >= getGlobalRowMax() || rowToLineIndex(row + 1) <= currentLine + 1);
+                            delimiterFlag.setActionable(!withinPreproc);
+                        } else if (isEnd) {
+                            delimiterFlag.setStart(false);
+                            delimiterFlag.setOpen(row <= 0 || rowToLineIndex(row - 1) >= currentLine - 1);
+                            delimiterFlag.setActionable(true);
+                        } else {
+                            delimiterFlag.setStart(isStart);
+                            delimiterFlag.setOpen(tempFlags.m_delimiterFlags.isOpen());
+                            delimiterFlag.setActionable(tempFlags.m_delimiterFlags.isActionable());
+                        }
+
+                        if (matchedDelimiter) {
+                            Coordinates toCheck;
+                            if (m_matchedDelimiter.m_nearIsStart == isStart)
+                                toCheck = m_matchedDelimiter.m_nearCursor;
+                            else
+                                toCheck = m_matchedDelimiter.m_matched;
+                            if (toCheck == Coordinates(currentLine, currentIndex))
+                                delimiterFlag.setActive(true);
+                            else
+                                delimiterFlag.setActive(false);
+                        } else
+                            delimiterFlag.setActive(false);
+
+                        Flags currentFlags(line.m_flags[currentIndex]);
+
+                        if (delimiterFlag != currentFlags.m_delimiterFlags) {
+                            Flags flags(delimiterFlag, currentFlags.m_commentDirectiveFlags);
+                            line.m_flags[currentIndex] = flags.operator u8();
+                        }
+                    }
+                }
+                auto utf8CharLen = utf8CharLength(c);
+                if (utf8CharLen > 1) {
+                    auto flags = line.m_flags[currentIndex];
+                    for (i32 j = 1; j < utf8CharLen; j++) {
+                        currentIndex++;
+                        line.m_flags[currentIndex] = flags;
+                    }
+                }
+                currentIndex++;
             }
-            m_defines.clear();
+            withinNotDef = !ifDefs.empty() ? !ifDefs.back() : false;
+
+            if (tempFlags.m_commentDirectiveFlags.m_value == CommentDirectiveValues::DirectiveDeactivated && !withinNotDef)
+                m_unfoldedLines[currentLine].m_flags[currentIndex] = Flags(0).operator u8();
+
+            if ((withinBlockComment || withinBlockDocComment || withinGlobalDocComment || withinNotDef) && currentLine < endLine - 1) {
+                m_unfoldedLines[currentLine + 1].m_colorized = false;
+            }
         }
+        m_defines.clear();
+
         colorizeRange(force);
     }
 
@@ -488,8 +599,6 @@ namespace hex::ui {
 
         for (auto &r: m_languageDefinition.m_tokenRegexStrings)
             m_regexList.emplace_back(std::regex(r.first, std::regex_constants::optimize), r.second);
-
-        colorize();
     }
 
     const Palette &TextEditor::getPalette() { return s_paletteBase; }
@@ -594,6 +703,16 @@ namespace hex::ui {
         return p;
     }
 
+    StringPair Lines::commentTokens(Line::CommentDirectiveValues flag) {
+        switch (flag) {
+            case Line::CommentDirectiveValues::LineComment:      return {m_languageDefinition.m_singleLineComment, ""                          };
+            case Line::CommentDirectiveValues::LineDocComment:   return {m_languageDefinition.m_docComment, ""                           };
+            case Line::CommentDirectiveValues::BlockComment:     return {m_languageDefinition.m_commentStart, m_languageDefinition.m_commentEnd};
+            case Line::CommentDirectiveValues::BlockDocComment:  return {m_languageDefinition.m_blockDocComment, m_languageDefinition.m_commentEnd};
+            case Line::CommentDirectiveValues::GlobalDocComment: return {m_languageDefinition.m_globalDocComment, m_languageDefinition.m_commentEnd};
+            default:                                 return {"", ""};
+        }
+    }
 
     const ui::TextEditor::LanguageDefinition &LanguageDefinition::PatternLanguage() {
         static bool initialized = false;

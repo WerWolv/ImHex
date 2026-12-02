@@ -628,6 +628,7 @@
     "hex.builtin.setting.plugins": "Plugins",
     "hex.builtin.setting.loaded_plugins": "Plugins to be loaded",
     "hex.builtin.setting.pattern_editor": "Pattern Editor",
+    "hex.builtin.setting.pattern_editor.auto_complete_delimiters": "Auto-complete delimiters",
     "hex.builtin.setting.pattern_editor.formatting": "Save Formatting",
     "hex.builtin.setting.pattern_editor.auto_indent": "Auto-indent",
     "hex.builtin.setting.pattern_editor.disable_folds": "Disable code folds",
