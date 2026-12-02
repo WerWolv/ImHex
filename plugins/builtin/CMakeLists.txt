@@ -154,7 +154,6 @@ add_imhex_plugin(
     LIBRARIES
         ui
         fonts
-        ${JTHREAD_LIBRARIES}
         plcli
         libpl-gen
 )
