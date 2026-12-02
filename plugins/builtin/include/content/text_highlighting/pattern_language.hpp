@@ -67,7 +67,7 @@ namespace hex::plugin::builtin {
         using TokenIdVector         = std::vector<i32>;
         using TokenIdSet            = std::set<i32>;
         using Instances             = std::map<std::string,std::vector<i32>>;
-        using CodeFoldBlocks        = ui::TextEditor::CodeFoldBlocks;
+        using CodeFoldBlocks        = ui::TextEditor::BlockEdgeMap;
 
         struct ParentDefinition;
         struct Definition {
@@ -106,7 +106,7 @@ namespace hex::plugin::builtin {
             void setNamespaces();
             void setImports();
             void setText();
-            void applyLinesOfColors(bool colorizeIdentifiers = true);
+            void applyLinesOfColors();
         };
         /// to define functions and types
         using Definitions = std::map<std::string,ParentDefinition>;
@@ -189,7 +189,7 @@ namespace hex::plugin::builtin {
         /**
         * @brief Create data to pass to text editor
         */
-        i32 setRequestedIdentifierColors(bool colorizeIdentifiers = true);
+        i32 setRequestedIdentifierColors();
 
         /**
         * @brief Set the color of a token

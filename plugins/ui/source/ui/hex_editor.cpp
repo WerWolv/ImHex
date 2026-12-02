@@ -184,6 +184,13 @@ namespace hex::ui {
 
         size_t size = std::min<size_t>(longestSequence, provider->getActualSize() - address);
 
+        if (size == 0)
+            return {
+                .displayValue = ".",
+                .advance = 1,
+                .color = 0xFFFF8000
+            };
+
         std::vector<u8> buffer(size);
         provider->read(address, buffer.data(), size);
 

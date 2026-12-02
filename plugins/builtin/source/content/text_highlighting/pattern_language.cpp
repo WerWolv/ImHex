@@ -135,7 +135,7 @@ namespace hex::plugin::builtin {
         setText();
     }
 
-    void IdentifierHighlighter::RequiredInputs::applyLinesOfColors(bool colorizeIdentifiers) {
+    void IdentifierHighlighter::RequiredInputs::applyLinesOfColors() {
         if (m_identifierHighlighter->getViewPatternEditor() == nullptr)
             return;
         ui::TextEditor *editor = m_identifierHighlighter->getViewPatternEditor()->getTextEditor();
@@ -143,7 +143,7 @@ namespace hex::plugin::builtin {
             return;
         i32 line = 0;
         for (const auto &lineOfColors: linesOfColors) {
-            editor->setColorizedLine(line, lineOfColors, false, colorizeIdentifiers);
+            editor->setColorizedLine(line, lineOfColors, false);
             line++;
         }
     }
@@ -493,7 +493,7 @@ namespace hex::plugin::builtin {
         std::vector<TokenInterval> blocksFound = searchRangeForBlocks(TokenInterval(index1, tokenCount-1));
         if (blocks != nullptr)
             for (auto range: blocksFound)
-                blocks->operator[](name).insert(range);
+                (*blocks)[name].insert(range);
         i32 index2 = getTokenId();
 
         if (index2 > index1 && index2 < tokenCount) {
@@ -504,10 +504,10 @@ namespace hex::plugin::builtin {
             }
             if (blocks != nullptr) {
                 if (addArgumentBlock) {
-                    auto tokenIndex = blocks->operator[](name).begin()->m_start;
-                    blocks->operator[](name).insert(TokenInterval(index1, tokenIndex));
+                    auto tokenIndex = (*blocks)[name].begin()->m_start;
+                    (*blocks)[name].insert(TokenInterval(index1, tokenIndex));
                 }
-                blocks->operator[](name).insert(TokenInterval(index1, index2));
+                (*blocks)[name].insert(TokenInterval(index1, index2));
             }
             return true;
         }
@@ -1805,7 +1805,7 @@ namespace hex::plugin::builtin {
         }
     }
 
-    i32 IdentifierHighlighter::setRequestedIdentifierColors(bool colorizeIdentifiers) {
+    i32 IdentifierHighlighter::setRequestedIdentifierColors() {
         if (m_tokenColors.empty() || m_firstTokenIdOfLine.empty() || m_requiredInputs.fullTokens.size() < 2)
             return 0;
         ui::TextEditor *editor = m_viewPatternEditor->getTextEditor();
@@ -1819,7 +1819,7 @@ namespace hex::plugin::builtin {
         while (m_firstTokenIdOfLine.at(topLine) == -1)
             topLine++;
         auto bottomLine = previousLine(m_firstTokenIdOfLine.size());
-        if (editor->getLines().size() != (i32) (bottomLine - 1))
+        if (editor->getLines().size() != (i32) bottomLine)
             return -1;
 
         m_requiredInputs.linesOfColors.resize(m_lines.size());
@@ -1828,7 +1828,7 @@ namespace hex::plugin::builtin {
         i32 startIndex = 0;
         i32 endIndex = 0;
         for (u32 line = topLine; line < bottomLine; line = nextLine(line)) {
-            if (m_lines[line].size() != (u32) editor->getLines().unfoldedLineBytes(line))
+            if (m_lines[line].size() != editor->getLines().at(line, hex::ui::TextEditor::Lines::LineType::Unfolded).size())
                 return -1;
             if (m_lines[line].empty())
                 continue;
@@ -1858,7 +1858,7 @@ namespace hex::plugin::builtin {
                 }
             }
 
-            editor->setColorizedLine(line, lineOfColors, true, colorizeIdentifiers);
+            editor->setColorizedLine(line, lineOfColors, true);
         }
         return 0;
     }
@@ -1951,11 +1951,11 @@ namespace hex::plugin::builtin {
             return false;
         if (line < (i32) m_lines.size() && length > (i32) m_lines[line].size()-col)
             length -= (i32)( m_lines[line].size()-col);
-        while (line < (i32) m_lines.size() && m_firstTokenIdOfLine[line] == m_firstTokenIdOfLine[line + 1]) {
+        while (line < (i32) m_lines.size() - 1 && m_firstTokenIdOfLine[line] == m_firstTokenIdOfLine[line + 1]) {
             length -= (i32) m_lines[line].size();
             line++;
         }
-        if (line < (i32) m_lines.size())
+        if (line < (i32) m_lines.size() - 1)
             return length <= (i32) m_lines[line].size()-col || m_firstTokenIdOfLine[line + 1] == -1;
         return false;
     }
@@ -2210,7 +2210,7 @@ namespace hex::plugin::builtin {
 
         u32 tokenId = 0;
         u32 lineIndex = m_requiredInputs.fullTokens.at(tokenId).location.line - 1;
-        u32 count = m_requiredInputs.fullTokens.at(tokenCount - 1).location.line + 1;
+        u32 count = m_lines.size();
         m_firstTokenIdOfLine.resize(count, -1);
         m_firstTokenIdOfLine.at(lineIndex) = 0;
         tokenId++;
@@ -2249,8 +2249,8 @@ namespace hex::plugin::builtin {
             currentLine = lineIndex;
         }
 
-        if (tokenCount > 0 && m_firstTokenIdOfLine.back() != (i32) tokenCount - 1)
-            m_firstTokenIdOfLine.push_back(tokenCount - 1);
+        if (tokenCount > 0 && m_firstTokenIdOfLine.at(count - 1) != (i32) tokenCount - 1)
+            m_firstTokenIdOfLine.at(count - 1) = tokenCount - 1;
     }
 
 // Some tokens span many lines and some lines have no tokens. This

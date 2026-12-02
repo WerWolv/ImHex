@@ -26,6 +26,7 @@ set(AVAILABLE_TESTS
         ToggleLineCommentsTreatsARunAsAWhole
         ToggleLineCommentsLeavesBlankLinesAlone
         ToggleLineCommentsNeedsAToken
+        AutoIndent
 
     # Utils
         ExtractBits
@@ -83,10 +84,18 @@ add_executable(${PROJECT_NAME}
         source/logger.cpp
         source/net.cpp
         source/utils.cpp
+        source/auto_indent.cpp
 
         # A test for plugin code needs the plugin's own implementation compiled in too.
         ${CMAKE_SOURCE_DIR}/plugins/builtin/source/content/helpers/decoded_string.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/line_comment.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/code_folder.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/editor.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/highlighter.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/navigate.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/render.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/support.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/utf8.cpp
 )
 
 
