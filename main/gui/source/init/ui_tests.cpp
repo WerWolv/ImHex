@@ -29,6 +29,7 @@ namespace hex::init {
             EventImHexStartupFinished::subscribe(this, [this] {
                 auto *engine = m_engine;
                 ImGuiTestEngine_GetIO(engine).ConfigLogToTTY = true;
+                ImGuiTestEngine_GetIO(engine).ConfigVerboseLevel = ImGuiTestVerboseLevel_Warning;
 
                 ImVector<ImGuiTest *> tests;
                 ImGuiTestEngine_GetTestList(engine, &tests);
