@@ -45,6 +45,7 @@ parts:
       - CXX: /usr/bin/g++-16
     cmake-parameters:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DCRYPTO_BACKEND=nettle
       - -DIMHEX_PATTERNS_PULL_MASTER=ON
       - -DIMHEX_BUNDLE_PLUGIN_SDK=OFF
     cmake-generator: Ninja
@@ -58,7 +59,7 @@ parts:
       - libgl1-mesa-dev
       - libglu1-mesa-dev
       - libmagic-dev
-      - libmbedtls-dev
+      - nettle-dev
       - libfontconfig-dev
       - libfreetype-dev
       - libdbus-1-dev
@@ -92,7 +93,7 @@ parts:
       - libxi6
       - libxext6
       - libmagic1t64
-      - libmbedtls21
+      - libnettle8t64
       - libfontconfig1
       - libfreetype6
       - libdbus-1-3

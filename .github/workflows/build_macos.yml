@@ -61,7 +61,7 @@ jobs:
         HOMEBREW_TESTS: 1
       run: |
         brew install llvm automake
-        sudo -E port install mbedtls3 nlohmann-json ccache freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
+        sudo -E port install nettle nlohmann-json ccache freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
 
     - name: ⬇️ Install .NET
       uses: actions/setup-dotnet@v6
@@ -81,6 +81,7 @@ jobs:
         cmake -G "Ninja"                                                                            \
           -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15                                                       \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}                                                  \
+          -DCRYPTO_BACKEND=nettle                                                                   \
           -DIMHEX_GENERATE_PACKAGE=ON                                                               \
           -DIMHEX_SYSTEM_LIBRARY_PATH="$(brew --prefix llvm)/lib;$(brew --prefix llvm)/lib/unwind;$(brew --prefix llvm)/lib/c++;$(brew --prefix)/lib" \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache                                                        \

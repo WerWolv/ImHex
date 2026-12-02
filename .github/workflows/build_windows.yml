@@ -77,6 +77,7 @@ jobs:
 
         cmake -G "Ninja"                                                          \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}                                \
+          -DCRYPTO_BACKEND=nettle                                                 \
           -DCMAKE_INSTALL_PREFIX="$PWD/install"                                   \
           -DIMHEX_GENERATE_PACKAGE=ON                                             \
           -DIMHEX_USE_DEFAULT_BUILD_SETTINGS=ON                                   \
