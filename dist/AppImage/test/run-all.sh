@@ -66,7 +66,7 @@ for distro in "${distros[@]}"; do
             # Measure each run independently of the order we wait for results.
             SECONDS=0
             status=0
-            docker run --rm --init --network none \
+            docker run --rm --init \
                 --mount "type=bind,src=${appimage},dst=/tmp/ImHex.AppImage,readonly" \
                 "imhex-appimage-test:$(slug "${distro}")" "${display}" /tmp/ImHex.AppImage \
                 >"${test_log}.log" 2>&1 || status=$?
