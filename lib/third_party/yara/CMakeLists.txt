@@ -130,7 +130,7 @@ endif ()
 target_include_directories(
         libyara
         PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/yara> $<BUILD_INTERFACE:${LIBYARA_SOURCE_PATH}/include>
-        PRIVATE ${LIBYARA_SOURCE_PATH}
+        PRIVATE ${LIBYARA_SOURCE_PATH} ${LIBMAGIC_INCLUDE_DIR}
 )
 
 if (UNIX)

@@ -189,7 +189,7 @@ if (NOT IMHEX_EXTERNAL_PLUGIN_BUILD)
         target_link_options(libimhex PUBLIC -sFETCH)
     endif()
 
-    target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${LIBBACKTRACE_INCLUDE_DIRS} ${MAGIC_INCLUDE_DIRS})
+    target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${LIBBACKTRACE_INCLUDE_DIRS} ${LIBMAGIC_INCLUDE_DIR})
     target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MAGIC_LIBRARY_DIRS})
 
     if (CRYPTO_BACKEND STREQUAL "mbedtls")
