@@ -27,8 +27,6 @@ namespace hex::ui {
 
     FindReplaceHandler::FindReplaceHandler() : m_matchCase(false), m_wholeWord(false), m_findRegEx(false), m_optionsChanged(false) {}
 
-    std::string TextEditor::m_path;
-
     TextEditor::TextEditor() {
         m_lines.m_startTime = ImGui::GetTime() * 1000;
         m_lines.m_unfoldedLines.emplace_back();
@@ -356,7 +354,7 @@ namespace hex::ui {
                         u64 spacesToRemove  = index % (u64) m_tabSize;
                         if (spacesToRemove == 0) spacesToRemove = m_tabSize;
 
-                        spacesToRemove = std::min(spacesToRemove, line.size());
+                        spacesToRemove = std::min(spacesToRemove, (u64) line.size());
                         line.erase(line.begin(), spacesToRemove);
                         line.m_colorized = false;
                         modified = true;

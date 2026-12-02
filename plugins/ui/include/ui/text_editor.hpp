@@ -1345,7 +1345,7 @@ namespace hex::ui {
         static i32 stringLeadingSpacesCount(const std::string_view &str, i32 stringIndex = 0);
         Coordinates lineCoordsToIndexCoords(const Coordinates &coordinates);
     private:
-        static  std::string m_path;
+        inline static  std::string m_path;
         float m_lineSpacing = 1.0F;
         Lines m_lines;
         float m_newTopMargin = 0.0F;
