@@ -171,7 +171,7 @@ if (NOT IMHEX_EXTERNAL_PLUGIN_BUILD)
         target_link_libraries(libimhex PUBLIC ${FOUNDATION} ${USERNOTIFICATIONS} ${SECURITY_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
     endif ()
 
-    target_link_libraries(libimhex PRIVATE libpl microtar ${NFD_LIBRARIES} magic)
+    target_link_libraries(libimhex PRIVATE libpl microtar ${NFD_LIBRARIES} ${LIBMAGIC_LIBRARY})
     target_link_libraries(libimhex PUBLIC libwolv libpl_includes libpl-gen ${IMGUI_LIBRARIES} ${JTHREAD_LIBRARIES})
 
     if (IMHEX_ENABLE_IMGUI_TEST_ENGINE)

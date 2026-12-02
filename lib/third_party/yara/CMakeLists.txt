@@ -134,9 +134,9 @@ target_include_directories(
 )
 
 if (UNIX)
-    target_link_libraries(libyara PRIVATE magic ${LIBYARA_CRYPTO_LIBRARY} pthread)
+    target_link_libraries(libyara PRIVATE ${LIBMAGIC_LIBRARY} ${LIBYARA_CRYPTO_LIBRARY} pthread)
 else ()
-    target_link_libraries(libyara PRIVATE magic ${LIBYARA_CRYPTO_LIBRARY})
+    target_link_libraries(libyara PRIVATE ${LIBMAGIC_LIBRARY} ${LIBYARA_CRYPTO_LIBRARY})
 endif ()
 
 include(GNUInstallDirs)
