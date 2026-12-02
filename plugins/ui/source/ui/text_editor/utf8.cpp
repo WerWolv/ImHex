@@ -333,7 +333,7 @@ namespace hex::ui {
 
         auto lineStart = m_unfoldedLines[unfoldedSegment.m_start.m_line];
         float unfoldedSpan1, unfoldedSpan2, unfoldedSpan3;
-        float unprocessedSpan1, unprocessedSpan2, unprocessedSpan3;
+        float unprocessedSpan1 = 0, unprocessedSpan2 = 0, unprocessedSpan3 = 0;
         bool addsBothEnds = true;
         if (unfoldedSegment.isSingleLine()) {
             unprocessedSpan1 = unfoldedSpan1 = unfoldedSegment.m_end.m_column - unfoldedSegment.m_start.m_column - 1;

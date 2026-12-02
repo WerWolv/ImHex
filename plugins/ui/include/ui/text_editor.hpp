@@ -545,7 +545,7 @@ namespace hex::ui {
             LineIterator end();
             Line &operator=(const Line &line);
             Line &operator=(Line &&line) noexcept;
-            [[nodiscard]] u64 size() const;
+            [[nodiscard]] std::string::size_type size() const;
             [[nodiscard]] char front(LinePart part = LinePart::Chars) const;
             [[nodiscard]] std::string frontUtf8(LinePart part = LinePart::Chars) const;
             void push_back(char c);

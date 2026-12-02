@@ -468,6 +468,7 @@ namespace hex::ui {
             m_unfoldedLines.emplace_back();
 
         auto &line = m_unfoldedLines[coord.m_line];
+        line.m_colorized = false;
         auto columnIndex = lineCoordsIndex(coord);
         auto leadingLineSpaces = m_leadingLineSpaces[coord.m_line];
 
@@ -485,7 +486,6 @@ namespace hex::ui {
             insertLine(coord.m_line + 1, toInsert);
         }
         u.m_addedText = "\n" + std::string(m_leadingLineSpaces[coord.m_line + 1], ' ');
-        line.m_colorized = false;
 
         m_textChanged = true;
         refreshSearchResults();
