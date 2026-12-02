@@ -516,6 +516,15 @@ function(configureProject)
     # Enable C and C++ languages
     enable_language(C CXX)
 
+    # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
+    if (NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-g1>")
+        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-gstatement-frontiers>")
+            addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-ginline-points>")
+        endif()
+    endif()
+
     if (XCODE)
         # Support Xcode's multi configuration paradigm by placing built artifacts into separate directories
         set(IMHEX_MAIN_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Configs/$<CONFIG>" PARENT_SCOPE)
@@ -846,19 +855,6 @@ macro(setupCompilerFlags target)
 
     if (IMHEX_COMPRESS_DEBUG_INFO)
         setupDebugCompressionFlag(${target})
-    endif()
-
-    # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
-    if (CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-        if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            addCCXXFlag("-g1" ${target})
-        endif()
-
-        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            # Add flags for debug info in inline functions
-            addCCXXFlag("-gstatement-frontiers" ${target})
-            addCCXXFlag("-ginline-points" ${target})
-        endif()
     endif()
 endmacro()
 
