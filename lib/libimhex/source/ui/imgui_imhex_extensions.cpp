@@ -1017,7 +1017,7 @@ namespace ImGuiExt {
             if (style.TabRounding > 0.0F) {
                 drawList->PathArcToFast(topLeft + ImVec2(style.TabRounding, style.TabRounding), style.TabRounding, 7, 9);
                 drawList->PathArcToFast(topRight + ImVec2(-style.TabRounding, style.TabRounding), style.TabRounding, 9, 11);
-                drawList->PathStroke(overlineColor, ImDrawFlags_None, style.TabBarOverlineSize);
+                drawList->PathStroke(overlineColor, style.TabBarOverlineSize, ImDrawFlags_None);
             } else {
                 drawList->AddLine(topLeft - ImVec2(0.5F, 0.5F), topRight - ImVec2(0.5F, 0.5F), overlineColor, style.TabBarOverlineSize);
             }

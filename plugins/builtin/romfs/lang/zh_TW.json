@@ -350,7 +350,6 @@
     "hex.builtin.popup.error.file_dialog.portal": "",
     "hex.builtin.popup.error.project.load": "無法載入專案：{}",
     "hex.builtin.popup.error.project.load.file_not_found": "找不到專案檔案 {}",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "某些提供者載入失敗：{}",
     "hex.builtin.popup.error.project.save": "無法儲存專案！",
     "hex.builtin.popup.error.read_only": "無法取得寫入權限。檔案已以唯讀模式開啟。",
     "hex.builtin.popup.error.task_exception": "工作 '{}' 擲回了例外狀況：\n\n{}",

@@ -357,7 +357,6 @@
     "hex.builtin.popup.error.file_dialog.portal": "Une erreur s'est produite lors de l'ouverture de l'explorateur de fichiers : {}.\nCela peut être dû à l'absence d'installation correcte d'un backend xdg-desktop-portal sur votre système.\n\nSur KDE, il s'agitxdg-desktop-portal-kde.\nSur Gnome, il s'agit de xdg-desktop-portal-gnome.\nSinon, vous pouvez essayer d'utiliser xdg-desktop-portal-gtk.\n\nRedémarrez votre système après l'installation.\n\nSi l'explorateur de fichiers ne fonctionne toujours pas après cela, essad'ajouter\n\tdbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY\nau script de démarrage ou à la configuration de votre gestionnaire de fenêtres ou compositeur.\n\nSi l'explorateur de fichiers ne fonctionne toujours pas, soumettez un problèmhttps://github.com/WerWolv/ImHex/issues\n\nEn attendant, les fichiers peuvent toujours être ouverts en les glissant sur la fenêtre ImHex !",
     "hex.builtin.popup.error.project.load": "Échec du chargement du projet : {}",
     "hex.builtin.popup.error.project.save": "Échec de la sauvegarde du projet !",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "Certains fournisseurs n'ont pas pu être chargés : {}",
     "hex.builtin.popup.error.project.load.file_not_found": "Fichier de projet {} introuvable",
     "hex.builtin.popup.error.read_only": "Impossible d'obtenir l'accès en écriture. Le fichier a été ouvert en mode lecture seule.",
     "hex.builtin.popup.error.task_exception": "Exception levée dans la tâche '{}' :\n\n{}",

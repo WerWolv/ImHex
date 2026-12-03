@@ -73,9 +73,6 @@ function(addCppCheck target)
     endif()
 
     find_program(cppcheck_exe NAMES cppcheck REQUIRED)
-    if (NOT cppcheck_exe)
-        return()
-    endif()
 
     set(target_build_dir $<TARGET_FILE_DIR:${target}>)
     set(cppcheck_opts
@@ -443,16 +440,6 @@ macro(createPackage)
     endif()
 endmacro()
 
-function(JOIN OUTPUT GLUE)
-    set(_TMP_RESULT "")
-    set(_GLUE "") # effective glue is empty at the beginning
-    foreach(arg ${ARGN})
-        set(_TMP_RESULT "${_TMP_RESULT}${_GLUE}${arg}")
-        set(_GLUE "${GLUE}")
-    endforeach()
-    set(${OUTPUT} "${_TMP_RESULT}" PARENT_SCOPE)
-endfunction()
-
 macro(configureCMake)
     message(STATUS "Configuring ImHex v${IMHEX_VERSION}")
 
@@ -469,7 +456,6 @@ macro(configureCMake)
         message(STATUS "Configuring CMake to use recommended build tools...")
 
         find_program(CCACHE_PATH ccache)
-        find_program(NINJA_PATH ninja)
         find_program(LD_LLD_PATH ld.lld)
         find_program(AR_LLVMLIBS_PATH llvm-ar)
         find_program(RANLIB_LLVMLIBS_PATH llvm-ranlib)
@@ -498,23 +484,22 @@ macro(configureCMake)
 
             if (NOT XCODE AND NOT MSVC)
                 add_link_options("-fuse-ld=lld")
-                add_link_options("-fuse-ld=lld")
             endif()
         else ()
             message(WARNING "lld not found, using default linker!")
-        endif ()
-
-        if (NINJA_PATH)
-            set(CMAKE_GENERATOR Ninja)
-        else ()
-            message(WARNING "ninja not found, using default generator!")
         endif ()
     endif()
 endmacro()
 
 function(configureProject)
-    # Enable C and C++ languages
-    enable_language(C CXX)
+    # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
+    if (NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-g1>")
+        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-gstatement-frontiers>")
+            addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-ginline-points>")
+        endif()
+    endif()
 
     if (XCODE)
         # Support Xcode's multi configuration paradigm by placing built artifacts into separate directories
@@ -716,7 +701,7 @@ function(downloadImHexPatternsFiles dest)
 endfunction()
 
 # Compress debug info. See https://github.com/WerWolv/ImHex/issues/1714 for relevant problem
-macro(setupDebugCompressionFlag)
+macro(setupDebugCompressionFlag target)
     include(CheckCXXCompilerFlag)
     include(CheckLinkerFlag)
 
@@ -737,7 +722,10 @@ macro(setupDebugCompressionFlag)
         endif()
     endif()
 
-    addCommonFlag(${DEBUG_COMPRESSION_FLAG})
+    if (DEBUG_COMPRESSION_FLAG)
+        addCommonFlag("${DEBUG_COMPRESSION_FLAG}" ${target})
+        addLinkerFlag("${DEBUG_COMPRESSION_FLAG}" ${target})
+    endif()
 endmacro()
 
 macro(setupCompilerFlags target)
@@ -842,20 +830,7 @@ macro(setupCompilerFlags target)
     endif ()
 
     if (IMHEX_COMPRESS_DEBUG_INFO)
-        setupDebugCompressionFlag()
-    endif()
-
-    # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
-    if (CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-        if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            addCCXXFlag("-g1" ${target})
-        endif()
-
-        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            # Add flags for debug info in inline functions
-            addCCXXFlag("-gstatement-frontiers" ${target})
-            addCCXXFlag("-ginline-points" ${target})
-        endif()
+        setupDebugCompressionFlag(${target})
     endif()
 endmacro()
 
@@ -976,7 +951,11 @@ macro(addBundledLibraries)
     enableUnityBuild(libpl)
     setupCompilerFlags(libpl)
 
-    find_package(mbedTLS 3.4.0 REQUIRED)
+    if (CRYPTO_BACKEND STREQUAL "mbedtls")
+        find_package(mbedTLS 3.4.0 REQUIRED)
+    else ()
+        find_package(Nettle 3.4 REQUIRED)
+    endif ()
     find_package(Magic 5.39 REQUIRED)
 endmacro()
 
@@ -994,8 +973,6 @@ function(setSDKPaths)
     else()
         set(SDK_PATH "share/imhex/sdk" PARENT_SCOPE)
     endif()
-
-    set(SDK_BUILD_PATH "${CMAKE_BINARY_DIR}/sdk" PARENT_SCOPE)
 endfunction()
 
 function(generateSDKDirectory)

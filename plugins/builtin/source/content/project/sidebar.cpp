@@ -1,7 +1,8 @@
-#include "internal.hpp"
+#include <content/project/internal.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <unordered_set>
 
 #include <hex/api/content_registry/file_type_handler.hpp>
@@ -48,6 +49,22 @@ namespace hex::plugin::builtin::project::impl {
         };
 
         std::optional<InlineEdit> s_inlineEdit;
+        std::set<std::fs::path> s_selectedEntries;
+        std::vector<std::fs::path> s_clipboard;
+        bool s_cutClipboard = false;
+        bool associateFile(prv::Provider *provider, const std::fs::path &relativePath);
+
+        std::fs::path lastTrashedEntry() {
+            std::fs::path result;
+            std::error_code error;
+            const auto directory = ProjectManager::getProjectRoot() / ProjectManager::ProjectDirectory / "trash";
+            for (std::fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
+                if (it->is_directory(error) && std::fs::exists(it->path() / "entry") &&
+                    std::fs::is_regular_file(it->path() / "original.json") && it->path() > result)
+                    result = it->path();
+            }
+            return result;
+        }
 
         FileBackedProviderDataBase *getDataTypeForFile(const std::fs::path &path) {
             auto extension = path.extension().string();
@@ -61,6 +78,48 @@ namespace hex::plugin::builtin::project::impl {
                 }
             }
             return nullptr;
+        }
+
+        bool showAnalysisEditor(FileBackedProviderDataBase *data, prv::Provider *provider) {
+            if (data == nullptr || provider == nullptr)
+                return false;
+            ImHexApi::Provider::setCurrentProvider(provider);
+            return data->openEditor(provider);
+        }
+
+        void openAnalysisFile(const std::fs::path &path) {
+            auto *data = getDataTypeForFile(path);
+            if (data != nullptr) {
+                auto providers = ImHexApi::Provider::getProviders();
+                // Prefer the selected source when a file is shared.
+                const auto *current = ImHexApi::Provider::get();
+                std::stable_sort(providers.begin(), providers.end(), [current](const auto *left, const auto *right) {
+                    return (left == current) > (right == current);
+                });
+                for (auto *provider : providers) {
+                    const auto binding = data->getBinding(provider);
+                    if (binding.has_value() && isSameFile(*binding, path) && showAnalysisEditor(data, provider))
+                        return;
+                }
+                for (const auto &[id, associations] : state().associations) {
+                    const auto entry = associations.find(data->getType().typeId);
+                    if (entry == associations.end())
+                        continue;
+                    const auto candidate = entry->second.is_absolute() ? entry->second : ProjectManager::getProjectRoot() / entry->second;
+                    if (!isSameFile(candidate, path) || getProviderById(id) != nullptr)
+                        continue;
+                    const auto result = openStoredProjectProvider(id);
+                    if (result.isFailure()) {
+                        ui::ToastError::open(std::string(result.getErrorMessage()));
+                        return;
+                    }
+                    if (showAnalysisEditor(data, getProviderById(id)))
+                        return;
+                }
+            }
+            // An unassociated file is a document, not an instruction to replace
+            // the current source's analysis. Applying it is a separate action.
+            fs::openFileExternal(path);
         }
 
         bool isReservedProjectPath(const std::fs::path &path) {
@@ -115,6 +174,8 @@ namespace hex::plugin::builtin::project::impl {
         }
 
         bool moveProjectEntryInternal(const std::fs::path &source, const std::fs::path &destination) {
+            if (TaskManager::getRunningTaskCount() > 0)
+                return false;
             if (!isSafeProjectPath(source) || !isSafeProjectPath(destination) ||
                 isReservedProjectPath(source) || isReservedProjectPath(destination) || source == destination)
                 return false;
@@ -154,12 +215,20 @@ namespace hex::plugin::builtin::project::impl {
                         continue;
 
                     auto *filePicker = dynamic_cast<prv::IProviderFilePicker *>(provider);
-                    if (sourceIsDirectory || filePicker == nullptr || !isSameFile(filePicker->getPickedPath(), sourcePath)) {
+                    if (filePicker == nullptr || !isSameFile(filePicker->getPickedPath(), backedPath)) {
                         ui::ToastError::open("hex.builtin.popup.error.project.entry.backing_file_in_use"_lang);
                         return false;
                     }
-                    if (std::ranges::none_of(providerRelocations, [provider](const auto &entry) { return entry.provider == provider; }))
-                        providerRelocations.push_back({ provider, filePicker, sourcePath, destinationPath });
+                    if (provider->isDataDirty()) {
+                        ui::ToastError::open("hex.builtin.popup.error.project.entry.save_before_move"_lang);
+                        return false;
+                    }
+                    if (std::ranges::none_of(providerRelocations, [provider](const auto &entry) { return entry.provider == provider; })) {
+                        const auto oldPath = filePicker->getPickedPath();
+                        const auto relativePath = std::fs::weakly_canonical(oldPath, error).lexically_relative(canonicalRoot);
+                        providerRelocations.push_back({ provider, filePicker, oldPath,
+                            root / remapProjectPath(relativePath, source, destination) });
+                    }
                 }
             }
             if (containsProviderFile(source) && providerRelocations.empty()) {
@@ -291,46 +360,92 @@ namespace hex::plugin::builtin::project::impl {
         }
 
         bool deleteProjectEntry(const std::fs::path &relativePath) {
+            if (TaskManager::getRunningTaskCount() > 0)
+                return false;
             if (!isSafeProjectPath(relativePath) || isReservedProjectPath(relativePath) || containsProviderFile(relativePath)) {
                 showProjectFileError("hex.builtin.popup.error.project.entry.delete"_unlocalized, "hex.builtin.popup.error.project.entry.delete.details"_unlocalized, relativePath);
                 return false;
             }
 
             const auto path = ProjectManager::getProjectRoot() / relativePath;
+            // Keep recovery data inside the project rather than permanently
+            // deleting it. This works consistently on all supported platforms.
+            if (!ProjectManager::store())
+                return false;
             std::error_code error;
-            if (std::fs::is_directory(path, error))
-                std::fs::remove_all(path, error);
-            else
-                std::fs::remove(path, error);
+            const auto trash = ProjectManager::getProjectRoot() / ProjectManager::ProjectDirectory / "trash";
+            std::fs::create_directories(trash, error);
+            if (error)
+                return false;
+            const auto timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            auto archive = trash / std::to_string(timestamp);
+            for (u32 suffix = 1; !std::fs::create_directory(archive, error) && !error; ++suffix)
+                archive = trash / fmt::format("{}-{}", timestamp, suffix);
+            if (error || !writeProjectFile(archive, "original.json", nlohmann::json({ { "path", relativePath.generic_string() } }).dump()))
+                return false;
+            std::fs::rename(path, archive / "entry", error);
             if (error) {
                 showProjectFileError("hex.builtin.popup.error.project.entry.delete"_unlocalized, "hex.builtin.popup.error.project.entry.delete.details"_unlocalized, relativePath, error);
                 return false;
             }
 
             std::vector<std::pair<prv::Provider *, std::string>> bindings;
-            auto &associations = state().associations;
-            for (auto providerIt = associations.begin(); providerIt != associations.end();) {
-                auto *provider = getProviderById(providerIt->first);
-                auto &entries = providerIt->second;
-                for (auto entry = entries.begin(); entry != entries.end();) {
-                    if (!entry->second.is_absolute() && isSameOrDescendant(entry->second, relativePath)) {
-                        if (provider != nullptr)
-                            bindings.emplace_back(provider, entry->first);
-                        entry = entries.erase(entry);
-                    } else {
-                        ++entry;
-                    }
+            const auto savedAssociations = state().associations;
+            for (const auto &[id, entries] : savedAssociations) {
+                auto *provider = getProviderById(id);
+                if (provider == nullptr)
+                    continue;
+                for (const auto &[typeId, associatedPath] : entries) {
+                    if (!associatedPath.is_absolute() && isSameOrDescendant(associatedPath, relativePath))
+                        bindings.emplace_back(provider, typeId);
                 }
-                if (entries.empty())
-                    providerIt = associations.erase(providerIt);
-                else
-                    ++providerIt;
             }
 
-            for (const auto &[provider, typeId] : bindings)
-                std::ignore = FileBackedProviderDataRegistry::unbind(provider, typeId);
+            for (const auto &[provider, typeId] : bindings) {
+                if (auto *data = FileBackedProviderDataRegistry::get(typeId); data != nullptr)
+                    data->detach(provider);
+            }
+            // Keep missing references repairable/restorable. Editing the detached
+            // value will explicitly materialize a new file instead.
+            state().associations = savedAssociations;
+            s_selectedEntries.erase(relativePath);
             scheduleAssociationSave();
             return true;
+        }
+
+        bool restoreLastDeletedEntryInternal() {
+            if (TaskManager::getRunningTaskCount() > 0)
+                return false;
+            const auto archive = lastTrashedEntry();
+            if (archive.empty())
+                return false;
+            try {
+                const auto original = nlohmann::json::parse(readProjectFile(archive, "original.json"));
+                const auto relativePath = std::fs::path(original.at("path").get<std::string>());
+                if (!isSafeProjectPath(relativePath) || isReservedProjectPath(relativePath))
+                    return false;
+                const auto target = ProjectManager::getProjectRoot() / relativePath;
+                std::error_code error;
+                if (std::fs::exists(target, error) || error) {
+                    ui::ToastError::open("hex.builtin.popup.error.project.restore_exists"_lang);
+                    return false;
+                }
+                std::fs::create_directories(target.parent_path(), error);
+                if (error)
+                    return false;
+                std::fs::rename(archive / "entry", target, error);
+                if (error)
+                    return false;
+                std::fs::remove(archive / "original.json", error);
+                std::fs::remove(archive, error);
+                bindRegisteredData();
+                s_selectedEntries = { relativePath };
+                return true;
+            } catch (const std::exception &error) {
+                ui::ToastError::open(error.what());
+                return false;
+            }
         }
 
         void startCreatingFolder(const std::fs::path &directory) {
@@ -383,16 +498,40 @@ namespace hex::plugin::builtin::project::impl {
                         showProjectFileError("hex.builtin.popup.error.project.entry.create_folder"_unlocalized, "hex.builtin.popup.error.project.entry.create_folder.details"_unlocalized, relativePath, error);
                 } else if (edit.mode == InlineEditMode::CreateFile) {
                     auto *data = FileBackedProviderDataRegistry::get(edit.typeId);
-                    if (data == nullptr || data->getType().extensions.empty())
+                    if (!edit.typeId.empty() && (data == nullptr || data->getType().extensions.empty()))
                         return;
 
                     auto fileName = std::fs::path(edit.name);
                     if (!fileName.has_extension())
-                        fileName += fmt::format(".{}", data->getType().extensions.front().spec);
+                        fileName += data == nullptr ? ".bin" : fmt::format(".{}", data->getType().extensions.front().spec);
                     const auto relativePath = (edit.directory / fileName).lexically_normal();
-                    if (!isSafeProjectPath(relativePath) || isReservedProjectPath(relativePath) ||
-                        !FileBackedProviderDataRegistry::createFile(edit.typeId, ProjectManager::getProjectRoot() / relativePath))
+                    const auto path = ProjectManager::getProjectRoot() / relativePath;
+                    std::error_code error;
+                    if (!isSafeProjectPath(relativePath) || isReservedProjectPath(relativePath) || std::fs::exists(path, error) || error) {
                         showProjectFileError("hex.builtin.popup.error.project.entry.create_file"_unlocalized, "hex.builtin.popup.error.project.entry.create_file.details"_unlocalized, relativePath);
+                        return;
+                    }
+                    const bool created = data != nullptr ? data->createFile(path)
+                        : wolv::io::File(path, wolv::io::File::Mode::Create).writeString(std::string(1, '\0')) == 1;
+                    if (!created) {
+                        showProjectFileError("hex.builtin.popup.error.project.entry.create_file"_unlocalized, "hex.builtin.popup.error.project.entry.create_file.details"_unlocalized, relativePath);
+                        return;
+                    }
+                    s_selectedEntries = { relativePath };
+                    if (data != nullptr) {
+                        if (auto *provider = ImHexApi::Provider::get(); provider != nullptr) {
+                            if (!data->isBound(provider) && !data->hasPendingData(provider)) {
+                                if (data->bind(provider, path))
+                                    showAnalysisEditor(data, provider);
+                            } else {
+                                associateFile(provider, relativePath);
+                            }
+                        } else {
+                            openAnalysisFile(path);
+                        }
+                    } else {
+                        RequestOpenFile::post(path);
+                    }
                 } else {
                     auto fileName = std::fs::path(edit.name);
                     std::error_code error;
@@ -434,6 +573,8 @@ namespace hex::plugin::builtin::project::impl {
 
             if (s_inlineEdit->mode == InlineEditMode::CreateFolder) {
                 drawInlineEditField(ICON_VS_FOLDER);
+            } else if (s_inlineEdit->typeId.empty()) {
+                drawInlineEditField(ICON_VS_FILE_BINARY);
             } else if (auto *data = FileBackedProviderDataRegistry::get(s_inlineEdit->typeId); data != nullptr) {
                 drawInlineEditField(data->getType().displayIcon.c_str());
             }
@@ -444,8 +585,65 @@ namespace hex::plugin::builtin::project::impl {
                 [relativePath] { deleteProjectEntry(relativePath); }, [] { });
         }
 
+        void selectEntry(const std::fs::path &path) {
+            if (!ImGui::IsItemClicked())
+                return;
+            if (!ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeySuper)
+                s_selectedEntries.clear();
+            if (!s_selectedEntries.erase(path))
+                s_selectedEntries.insert(path);
+        }
+
+        void copySelection(bool cut) {
+            s_clipboard.clear();
+            for (const auto &path : s_selectedEntries) {
+                if (std::ranges::none_of(s_selectedEntries, [&](const auto &other) {
+                    return path != other && isSameOrDescendant(path, other);
+                }))
+                    s_clipboard.push_back(path);
+            }
+            s_cutClipboard = cut;
+        }
+
+        void pasteEntries(const std::fs::path &directory) {
+            for (const auto &source : s_clipboard) {
+                const auto root = ProjectManager::getProjectRoot();
+                auto destination = directory / source.filename();
+                if (!isSafeProjectPath(source) || !isSafeProjectPath(destination))
+                    continue;
+                std::error_code error;
+                if (s_cutClipboard) {
+                    moveProjectEntryInternal(source, destination);
+                    continue;
+                }
+                for (u32 suffix = 1; std::fs::exists(root / destination, error) && !error; ++suffix)
+                    destination = directory / fmt::format("{}-copy-{}{}", source.stem().string(), suffix, source.extension().string());
+                if (isSameOrDescendant(destination, source))
+                    continue;
+                if (!error)
+                    std::fs::copy(root / source, root / destination,
+                        std::fs::copy_options::recursive | std::fs::copy_options::skip_symlinks, error);
+                if (error)
+                    showProjectFileError("hex.builtin.popup.error.project.entry.move"_unlocalized,
+                        "hex.builtin.popup.error.project.entry.move.details"_unlocalized, destination, error);
+            }
+            if (s_cutClipboard)
+                s_clipboard.clear();
+        }
+
+        void drawClipboardMenu(const std::fs::path &directory) {
+            if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.copy"_lang, "Ctrl+C", false, !s_selectedEntries.empty()))
+                copySelection(false);
+            if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.cut"_lang, "Ctrl+X", false, !s_selectedEntries.empty()))
+                copySelection(true);
+            if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.paste"_lang, "Ctrl+V", false, !s_clipboard.empty()))
+                TaskManager::doLater([directory] { pasteEntries(directory); });
+        }
+
         void drawCreateProjectEntryMenu(const std::fs::path &directory) {
             if (ImGui::BeginMenuEx("hex.builtin.sidebar.project.menu.new_file"_lang, ICON_VS_NEW_FILE)) {
+                if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.binary_file"_lang, ICON_VS_FILE_BINARY))
+                    startCreatingFile(directory, {});
                 for (auto *data : FileBackedProviderDataRegistry::getTypes()) {
                     if (data->getType().extensions.empty())
                         continue;
@@ -461,6 +659,10 @@ namespace hex::plugin::builtin::project::impl {
         void removeAssociation(prv::Provider *provider, const std::string &handlerPath) {
             if (provider == nullptr)
                 return;
+            if (!ProjectManager::store()) {
+                ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
+                return;
+            }
 
             auto &associations = state().associations;
             auto providerAssociations = associations.find(provider->getID());
@@ -473,7 +675,8 @@ namespace hex::plugin::builtin::project::impl {
             providerAssociations->second.erase(association);
             if (providerAssociations->second.empty())
                 associations.erase(providerAssociations);
-            std::ignore = FileBackedProviderDataRegistry::unbind(provider, handlerPath);
+            if (auto *data = FileBackedProviderDataRegistry::get(handlerPath); data != nullptr)
+                data->detach(provider);
             scheduleAssociationSave();
         }
 
@@ -495,8 +698,25 @@ namespace hex::plugin::builtin::project::impl {
             if (provider == nullptr || data == nullptr || !isSafeProjectPath(relativePath))
                 return false;
 
-            const auto typeId = data->getType().typeId;
-            return data->bind(provider, ProjectManager::getProjectRoot() / relativePath);
+            const auto path = ProjectManager::getProjectRoot() / relativePath;
+            const auto binding = data->getBinding(provider);
+            if (binding.has_value() && isSameFile(*binding, path))
+                return true;
+            const auto apply = [id = provider->getID(), typeId = data->getType().typeId, path] {
+                auto *target = getProviderById(id);
+                auto *type = FileBackedProviderDataRegistry::get(typeId);
+                if (target == nullptr || type == nullptr)
+                    return;
+                // Preserve pending analysis in its existing file before replacing it.
+                if (!ProjectManager::store() || !type->bind(target, path)) {
+                    ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.apply"_lang, path.string()));
+                    return;
+                }
+                ImHexApi::Provider::setCurrentProvider(target);
+                showAnalysisEditor(type, target);
+            };
+            ui::PopupQuestion::open("hex.builtin.popup.project.apply_analysis"_unlocalized, apply, [] {});
+            return true;
         }
 
         void drawProjectEntryDragSource(const std::fs::path &relativePath, const char *icon) {
@@ -536,30 +756,82 @@ namespace hex::plugin::builtin::project::impl {
 
             const auto label = fmt::format("{}  {}", getProjectFileIcon(path), path.filename().string());
             ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_SpanFullWidth |
-                ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+                ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                (s_selectedEntries.contains(relativePath) ? ImGuiTreeNodeFlags_Selected : 0));
             const bool fileHovered = ImGui::IsItemHovered();
+            selectEntry(relativePath);
 
             if (fileHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                auto *provider = ImHexApi::Provider::get();
-                if (provider == nullptr || !associateFile(provider, relativePath))
+                if (getDataTypeForFile(path) != nullptr)
+                    openAnalysisFile(path);
+                else
                     RequestOpenFile::post(path);
             }
 
             drawProjectEntryDragSource(relativePath, getProjectFileIcon(path));
 
             if (fileHovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+            {
+                if (!s_selectedEntries.contains(relativePath))
+                    s_selectedEntries = { relativePath };
                 ImGui::OpenPopup("ProjectFileContextMenu");
+            }
             if (ImGui::BeginPopup("ProjectFileContextMenu")) {
+                if (getDataTypeForFile(path) != nullptr) {
+                    if (ImGui::MenuItemEx("hex.ui.common.open"_lang, ICON_VS_GO_TO_FILE))
+                        openAnalysisFile(path);
+                    if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.edit_external"_lang, ICON_VS_EDIT))
+                        fs::openFileExternal(path);
+                    if (ImGui::BeginMenu("hex.builtin.sidebar.project.menu.apply_to"_lang)) {
+                        for (auto *provider : ImHexApi::Provider::getProviders()) {
+                            ImGui::PushID(provider);
+                            if (ImGui::MenuItem(provider->getName().c_str()))
+                                associateFile(provider, relativePath);
+                            ImGui::PopID();
+                        }
+                        ImGui::EndMenu();
+                    }
+                    ImGui::Separator();
+                }
                 if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.rename"_lang, ICON_VS_EDIT))
                     startRenamingProjectEntry(relativePath);
                 if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.delete"_lang, ICON_VS_TRASH))
                     promptDeleteProjectEntry(relativePath);
+                drawClipboardMenu(relativePath.parent_path());
                 ImGui::Separator();
                 if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.reveal_in_file_manager"_lang, ICON_VS_FOLDER_OPENED))
                     fs::openFolderWithSelectionExternal(path);
                 ImGui::EndPopup();
             }
             ImGui::PopID();
+        }
+
+        void copyIntoProject(const std::fs::path &source, const std::fs::path &directory,
+                             std::function<void(const std::fs::path &)> onCopied) {
+            const auto root = ProjectManager::getProjectRoot();
+            auto path = directory / source.filename();
+            std::error_code error;
+            std::fs::create_directories(root / directory, error);
+            for (u32 suffix = 1; !error && std::fs::exists(root / path, error); ++suffix)
+                path = directory / fmt::format("{}-{}{}", source.stem().string(), suffix, source.extension().string());
+            if (error) {
+                ui::ToastError::open(error.message());
+                return;
+            }
+            TaskManager::createTask("hex.builtin.task.project.copy"_unlocalized, ProgressValue::None(),
+                [source, root, destination = root / path, onCopied = std::move(onCopied)](Task &task) {
+                    task.update();
+                    std::error_code copyError;
+                    std::fs::copy_file(source, destination, copyError);
+                    TaskManager::doLater([root, destination, copyError, onCopied] {
+                        if (ProjectManager::getProjectRoot() != root)
+                            return;
+                        if (copyError)
+                            ui::ToastError::open(copyError.message());
+                        else
+                            onCopied(destination);
+                    });
+                });
         }
 
         void drawProjectDirectory(const std::fs::path &root, const std::fs::path &directory) {
@@ -597,13 +869,18 @@ namespace hex::plugin::builtin::project::impl {
                     } else {
                         const auto label = fmt::format("{}  {}", ICON_VS_FOLDER, entry.path().filename().string());
                         open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DrawLinesToNodes |
-                            ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanFullWidth);
+                            ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanFullWidth |
+                            (s_selectedEntries.contains(relativePath) ? ImGuiTreeNodeFlags_Selected : 0));
+                        selectEntry(relativePath);
                     }
                     if (!renaming) {
                         drawProjectEntryDragSource(relativePath, ICON_VS_FOLDER);
                         drawProjectDirectoryDropTarget(relativePath);
                         if (ImGui::BeginPopupContextItem("##ProjectDirectoryContextMenu")) {
+                            if (!s_selectedEntries.contains(relativePath))
+                                s_selectedEntries = { relativePath };
                             drawCreateProjectEntryMenu(relativePath);
+                            drawClipboardMenu(relativePath);
                             ImGui::Separator();
                             if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.rename"_lang, ICON_VS_EDIT))
                                 startRenamingProjectEntry(relativePath);
@@ -627,19 +904,30 @@ namespace hex::plugin::builtin::project::impl {
 
     void resetSidebarState() {
         s_inlineEdit.reset();
+        s_selectedEntries.clear();
+        s_clipboard.clear();
     }
 
     void drawProjectSidebar() {
         if (!ProjectManager::isFolderProject())
             return;
 
+        ImGui::BeginDisabled(TaskManager::getRunningTaskCount() > 0);
         if (ImGui::BeginChild("##ProjectTree", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
+            auto &projectState = state();
+            bool sidecarSaveFailed = false;
+            for (auto *provider : ImHexApi::Provider::getProviders()) {
+                for (const auto *data : FileBackedProviderDataRegistry::getTypes())
+                    sidecarSaveFailed |= data->getPersistenceState(provider) == FileBackedProviderDataBase::PersistenceState::Error;
+            }
+            const bool saveFailed = !projectState.metadataSaveError.empty() || sidecarSaveFailed;
             const auto providers = ImHexApi::Provider::getProviders();
             const auto projectRoot = ProjectManager::getProjectRoot();
             const auto projectName = ProjectManager::isTemporaryProject()
                 ? std::string("hex.builtin.sidebar.project.temporary"_lang.get())
                 : wolv::util::toUTF8String(projectRoot.filename());
-            const auto projectLabel = fmt::format("{}  {}", ICON_VS_PROJECT, projectName);
+            const auto projectLabel = fmt::format("{}  {} — {}", saveFailed ? ICON_VS_WARNING : ICON_VS_PROJECT,
+                "hex.builtin.sidebar.project.sources"_lang, projectName);
 
             const auto clearButtonLabel = "hex.builtin.sidebar.project.clean"_lang.get();
             const auto clearButtonWidth = ImGui::CalcTextSize(clearButtonLabel).x;
@@ -676,15 +964,22 @@ namespace hex::plugin::builtin::project::impl {
                 ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_FramePadding,
                 "%s", projectLabel.c_str());
 
-            if (!ProjectManager::isTemporaryProject()) {
-                ImGui::SameLine();
-                fonts::Default().pushItalic();
-                ImGui::TextDisabled("%s", wolv::util::toUTF8String(projectRoot).c_str());
-                fonts::Default().pop();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                if (saveFailed)
+                    ImGui::SetTooltip("%s\n\n%s", "hex.builtin.sidebar.project.save_error_hint"_lang.get(),
+                        projectState.metadataSaveError.empty() ? projectRoot.string().c_str() : projectState.metadataSaveError.c_str());
+                else
+                    ImGui::SetTooltip("%s", projectRoot.string().c_str());
+            }
+            if (ImGui::BeginPopupContextItem("##ProjectContextMenu")) {
+                if (saveFailed && ImGui::MenuItemEx("hex.builtin.sidebar.project.retry"_lang, ICON_VS_REFRESH))
+                    TaskManager::doLater([] { ProjectManager::store(); });
+                if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.reveal_in_file_manager"_lang, ICON_VS_FOLDER_OPENED))
+                    fs::openFolderExternal(projectRoot);
+                ImGui::EndPopup();
             }
             ImGui::PopClipRect();
 
-            auto &projectState = state();
             std::unordered_set<u32> providersToRemove;
 
             if (clearRequested || resetRequested) {
@@ -721,11 +1016,52 @@ namespace hex::plugin::builtin::project::impl {
                     if (!hasAssociations)
                         flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 
-                    const auto providerLabel = fmt::format("{}  {}", partOfProject ? provider->getIcon() : ICON_TA_FILE_BROKEN, provider->getName());
+                    const auto *picker = dynamic_cast<prv::IProviderFilePicker *>(provider);
+                    std::fs::path relativePath;
+                    const bool linked = picker != nullptr && !isPathInProject(picker->getPickedPath(), projectRoot, relativePath);
+                    const auto providerLabel = fmt::format("{}  {}", provider->getIcon(), provider->getName());
                     const bool open = ImGui::TreeNodeEx("##Provider", flags, "%s", providerLabel.c_str());
-                    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                        if (!partOfProject)
+                            ImGui::SetTooltip("%s\n%s", picker != nullptr ? picker->getPickedPath().string().c_str() : provider->getName().c_str(),
+                                "hex.builtin.sidebar.project.session_only"_lang.get());
+                        else if (picker != nullptr)
+                            ImGui::SetTooltip("%s", picker->getPickedPath().string().c_str());
+                    }
+                    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+                        s_selectedEntries.clear();
                         ImHexApi::Provider::setCurrentProvider(provider);
+                    }
                     if (ImGui::BeginPopupContextItem("##ProviderContextMenu")) {
+                        if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.copy_into_project"_lang, nullptr, false, linked)) {
+                            TaskManager::doLater([id = provider->getID()] {
+                                auto *target = getProviderById(id);
+                                auto *file = dynamic_cast<prv::IProviderFilePicker *>(target);
+                                if (target == nullptr || file == nullptr)
+                                    return;
+                                if (target->isDataDirty()) {
+                                    ui::ToastError::open("hex.builtin.popup.error.project.entry.save_before_move"_lang);
+                                    return;
+                                }
+                                if (!ProjectManager::store())
+                                    return;
+                                const auto originalPath = file->getPickedPath();
+                                copyIntoProject(originalPath, "sources", [id, originalPath](const auto &path) {
+                                    auto *source = getProviderById(id);
+                                    auto *picker = dynamic_cast<prv::IProviderFilePicker *>(source);
+                                    if (picker == nullptr || picker->getPickedPath() != originalPath || source->isDataDirty()) {
+                                        ui::ToastWarning::open("hex.builtin.popup.project.copy.changed"_lang);
+                                        return;
+                                    }
+                                    if (picker != nullptr && picker->relocateFile(path)) {
+                                        snapshotProviderSettings(source);
+                                        scheduleProviderMetadataSave(id);
+                                    } else {
+                                        ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
+                                    }
+                                });
+                            });
+                        }
                         if (partOfProject) {
                             if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.remove_from_project"_lang, ICON_VS_TRASH))
                                 providersToRemove.emplace(provider->getID());
@@ -742,8 +1078,8 @@ namespace hex::plugin::builtin::project::impl {
                     }
                     if (ImGui::BeginDragDropTarget()) {
                         if (const auto *payload = ImGui::AcceptDragDropPayload("IMHEX_PROJECT_ENTRY"); payload != nullptr) {
-                            const auto relativePath = std::fs::path(static_cast<const char *>(payload->Data));
-                            associateFile(provider, relativePath);
+                            const auto droppedPath = std::fs::path(static_cast<const char *>(payload->Data));
+                            associateFile(provider, droppedPath);
                         }
                         ImGui::EndDragDropTarget();
                     }
@@ -752,12 +1088,69 @@ namespace hex::plugin::builtin::project::impl {
                         std::optional<std::string> associationToRemove;
                         for (const auto &[handlerPath, filePath] : associations->second) {
                             ImGui::PushID(handlerPath.c_str());
-                            const auto label = fmt::format("{}  {}", getProjectFileIcon(filePath), filePath.filename().string());
-                            ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_SpanFullWidth |
-                                ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
-                            if (ImGui::IsItemHovered())
-                                ImGui::SetTooltip("%s", filePath.generic_string().c_str());
+                            const auto absolutePath = filePath.is_absolute() ? filePath : projectRoot / filePath;
+                            std::error_code error;
+                            auto *data = FileBackedProviderDataRegistry::get(handlerPath);
+                            const bool missing = !std::fs::is_regular_file(absolutePath, error);
+                            const bool failed = data != nullptr && data->getPersistenceState(provider) == FileBackedProviderDataBase::PersistenceState::Error;
+                            const bool unavailable = data == nullptr || !data->isBound(provider);
+                            const bool pending = data != nullptr && data->hasPendingData(provider);
+                            const auto label = fmt::format("{}  {}", missing || failed || unavailable ? ICON_TA_FILE_BROKEN : getProjectFileIcon(filePath),
+                                filePath.filename().string());
+                            // Persistence changes must not change the row's identity or layout.
+                            ImGui::TreeNodeEx("##Association", ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_SpanFullWidth |
+                                ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", label.c_str());
+                            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                                const char *status = missing ? "hex.builtin.sidebar.project.missing"_lang.get() :
+                                    failed ? "hex.builtin.sidebar.project.save_failed"_lang.get() :
+                                    unavailable ? "hex.builtin.sidebar.project.source_unavailable"_lang.get() :
+                                    pending ? "hex.builtin.sidebar.project.pending"_lang.get() : "";
+                                ImGui::SetTooltip("%s%s%s", absolutePath.string().c_str(), *status == '\0' ? "" : "\n", status);
+                            }
+                            if (!missing && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                                if (!showAnalysisEditor(data, provider))
+                                    fs::openFileExternal(absolutePath);
+                            }
                             if (ImGui::BeginPopupContextItem()) {
+                                if (ImGui::MenuItem("hex.ui.common.open"_lang, nullptr, false, !missing)) {
+                                    if (!showAnalysisEditor(data, provider))
+                                        fs::openFileExternal(absolutePath);
+                                }
+                                if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.copy_into_project"_lang, nullptr, false, filePath.is_absolute() && !missing)) {
+                                    TaskManager::doLater([id = provider->getID(), typeId = handlerPath, absolutePath] {
+                                        auto *target = getProviderById(id);
+                                        if (target == nullptr || !ProjectManager::store())
+                                            return;
+                                        copyIntoProject(absolutePath, "analysis", [id, typeId, absolutePath](const auto &path) {
+                                            auto *source = getProviderById(id);
+                                            auto *data = FileBackedProviderDataRegistry::get(typeId);
+                                            if (source == nullptr || data == nullptr ||
+                                                data->getBinding(source) != absolutePath || data->hasPendingData(source)) {
+                                                ui::ToastWarning::open("hex.builtin.popup.project.copy.changed"_lang);
+                                                return;
+                                            }
+                                            if (!data->bind(source, path))
+                                                ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
+                                        });
+                                    });
+                                }
+                                if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.edit_external"_lang, nullptr, false, !missing))
+                                    fs::openFileExternal(absolutePath);
+                                if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.reveal_in_file_manager"_lang, nullptr, false, !missing))
+                                    fs::openFolderWithSelectionExternal(absolutePath);
+                                if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.locate"_lang, nullptr, false, data != nullptr)) {
+                                    const auto id = provider->getID();
+                                    const auto typeId = handlerPath;
+                                    const auto filters = data->getType().extensions;
+                                    TaskManager::doLater([id, typeId, filters] {
+                                        fs::openFileBrowser(fs::DialogMode::Open, filters, [id, typeId](const auto &path) {
+                                            if (auto *target = getProviderById(id); target != nullptr) {
+                                                if (!ProjectManager::store() || !FileBackedProviderDataRegistry::bind(target, typeId, path))
+                                                    ui::ToastError::open("hex.builtin.popup.error.project.save"_lang);
+                                            }
+                                        });
+                                    });
+                                }
                                 if (ImGui::MenuItemEx("hex.builtin.sidebar.project.menu.remove_from_provider"_lang, ICON_VS_DEBUG_DISCONNECT))
                                     associationToRemove = handlerPath;
                                 ImGui::EndPopup();
@@ -777,10 +1170,16 @@ namespace hex::plugin::builtin::project::impl {
 
                     ImGui::PushID(id);
                     const auto info = getStoredProviderDisplayInfo(id);
+                    const bool failed = projectState.failedProviderIds.contains(id);
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                     ImGui::TreeNodeEx("##ClosedProvider", ImGuiTreeNodeFlags_DrawLinesToNodes | ImGuiTreeNodeFlags_SpanFullWidth |
-                        ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s  %s", info.icon, info.name.c_str());
+                        ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s  %s",
+                        failed ? ICON_TA_FILE_BROKEN : info.icon, info.name.c_str());
                     ImGui::PopStyleColor();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+                        ImGui::SetTooltip("%s\n%s", info.name.c_str(), failed ?
+                            "hex.builtin.sidebar.project.source_unavailable"_lang.get() :
+                            "hex.builtin.sidebar.project.source_closed"_lang.get());
                     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                         providerToOpen = id;
                     if (ImGui::BeginPopupContextItem("##ClosedProviderContextMenu")) {
@@ -828,14 +1227,48 @@ namespace hex::plugin::builtin::project::impl {
             drawProjectDirectoryDropTarget({});
             if (ImGui::BeginPopupContextItem("##ProjectFilesContextMenu")) {
                 drawCreateProjectEntryMenu({});
+                drawClipboardMenu({});
+                if (ImGui::MenuItem("hex.builtin.sidebar.project.menu.restore_deleted"_lang, nullptr, false, !lastTrashedEntry().empty()))
+                    TaskManager::doLater([] { restoreLastDeletedEntryInternal(); });
                 ImGui::EndPopup();
             }
             if (filesOpen) {
                 drawProjectDirectory(ProjectManager::getProjectRoot(), ProjectManager::getProjectRoot());
                 ImGui::TreePop();
             }
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !s_inlineEdit.has_value() && !ImGui::GetIO().WantTextInput) {
+                const bool control = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeySuper;
+                if (ImGui::IsKeyPressed(ImGuiKey_F2) && s_selectedEntries.size() == 1)
+                    startRenamingProjectEntry(*s_selectedEntries.begin());
+                if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !s_selectedEntries.empty()) {
+                    const auto selected = s_selectedEntries;
+                    ui::PopupQuestion::open("hex.builtin.popup.project.trash_selection"_unlocalized, [selected] {
+                        for (const auto &entry : selected) {
+                            if (std::ranges::none_of(selected, [&](const auto &other) {
+                                return entry != other && isSameOrDescendant(entry, other);
+                            }))
+                                deleteProjectEntry(entry);
+                        }
+                    }, [] {});
+                }
+                if (control && ImGui::IsKeyPressed(ImGuiKey_C))
+                    copySelection(false);
+                if (control && ImGui::IsKeyPressed(ImGuiKey_X))
+                    copySelection(true);
+                if (control && ImGui::IsKeyPressed(ImGuiKey_V) && !s_clipboard.empty()) {
+                    std::fs::path directory;
+                    if (s_selectedEntries.size() == 1) {
+                        directory = *s_selectedEntries.begin();
+                        std::error_code error;
+                        if (!std::fs::is_directory(projectRoot / directory, error))
+                            directory = directory.parent_path();
+                    }
+                    TaskManager::doLater([directory] { pasteEntries(directory); });
+                }
+            }
         }
         ImGui::EndChild();
+        ImGui::EndDisabled();
     }
 
 }
@@ -844,6 +1277,14 @@ namespace hex::plugin::builtin::project {
 
     bool moveProjectEntry(const std::filesystem::path &source, const std::filesystem::path &destination) {
         return impl::moveProjectEntryInternal(source, destination);
+    }
+
+    bool trashProjectEntry(const std::filesystem::path &path) {
+        return impl::deleteProjectEntry(path);
+    }
+
+    bool restoreLastDeletedEntry() {
+        return impl::restoreLastDeletedEntryInternal();
     }
 
 }

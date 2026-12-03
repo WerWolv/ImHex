@@ -874,7 +874,7 @@ namespace hex {
 
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     totalVtxDataSize += drawData->CmdLists[n]->VtxBuffer.size() * sizeof(ImDrawVert);
                 }
             }
@@ -888,7 +888,7 @@ namespace hex {
             size_t offset = 0;
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     const auto& vtxBuffer = drawData->CmdLists[n]->VtxBuffer;
                     const std::size_t bufSize = vtxBuffer.size() * sizeof(ImDrawVert);
 
@@ -925,6 +925,7 @@ namespace hex {
 
         #if defined(IMGUI_TEST_ENGINE)
             ImGuiTestEngine_PostSwap(m_testEngine);
+
         #endif
 
         // Process layout load requests
@@ -1437,6 +1438,10 @@ namespace hex {
     }
 
     void Window::exitImGui() {
+        #if defined(IMGUI_TEST_ENGINE)
+            ImGuiTestEngine_Stop(m_testEngine);
+        #endif
+
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplGlfw_Shutdown();
 
@@ -1444,6 +1449,10 @@ namespace hex {
         ImPlot3D::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
+
+        #if defined(IMGUI_TEST_ENGINE)
+            ImGuiTestEngine_DestroyContext(m_testEngine);
+        #endif
     }
 
 }

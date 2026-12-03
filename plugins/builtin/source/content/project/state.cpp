@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include <content/project/internal.hpp>
 
 #include <hex/api/project_manager.hpp>
 

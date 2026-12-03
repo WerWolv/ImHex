@@ -1541,7 +1541,7 @@ void DrawNode(ImNodesEditorContext& editor, const int node_idx)
                 title_bar_rect.Max,
                 titlebar_background,
                 node.LayoutStyle.CornerRounding,
-                ImDrawFlags_RoundCornersTop);
+                ImDrawFlags_RoundTop);
 
 #endif
         }
@@ -1562,8 +1562,8 @@ void DrawNode(ImNodesEditorContext& editor, const int node_idx)
                 node.Rect.Max,
                 node.ColorStyle.Outline,
                 node.LayoutStyle.CornerRounding,
-                ImDrawFlags_RoundCornersAll,
-                node.LayoutStyle.BorderThickness);
+                node.LayoutStyle.BorderThickness,
+                ImDrawFlags_RoundAll);
 #endif
         }
     }

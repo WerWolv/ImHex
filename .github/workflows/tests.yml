@@ -14,20 +14,17 @@ on:
   workflow_dispatch:
 
 jobs:
-  ci-gate:
-    name: 🛡️ Gatekeep CI
+  tests:
+    name: 🧪 Unit Tests (${{ matrix.crypto_backend }})
     if: >-
       ${{
         !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'WerWolvTranslationBot')
       }}
     runs-on: ubuntu-26.04
-    steps:
-      - run: echo "Running CI"
-
-  tests:
-    needs: ci-gate
-    name: 🧪 Unit Tests
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        crypto_backend: [mbedtls, nettle]
     permissions:
       actions: read
       contents: read
@@ -40,16 +37,21 @@ jobs:
         submodules: recursive
 
     - name: 📜 Setup ccache
-      uses: hendrikmuhs/ccache-action@v1.2.23
+      uses: hendrikmuhs/ccache-action@v1.2.26
       with:
-        key: ${{ runner.os }}-tests-build-${{ github.run_id }}
-        restore-keys: ${{ runner.os }}-tests-build
+        key: ${{ runner.os }}-tests-${{ matrix.crypto_backend }}-build-${{ github.run_id }}
+        restore-keys: ${{ runner.os }}-tests-${{ matrix.crypto_backend }}-build
         max-size: 50M
+        save: ${{ github.event_name != 'pull_request' }}
 
     - name: ⬇️ Install dependencies
       run: |
         sudo apt update
         sudo bash dist/get_deps_debian.sh
+        sudo apt install -y xvfb xauth
+        if [ "${{ matrix.crypto_backend }}" = "nettle" ]; then
+          sudo apt install -y nettle-dev
+        fi
 
     - name: 🛠️ Build
       run: |
@@ -60,6 +62,8 @@ jobs:
           -DCMAKE_BUILD_TYPE=Debug                                                                                 \
           -DIMHEX_ENABLE_UNIT_TESTS=ON                                                                             \
           -DIMHEX_ENABLE_PLUGIN_TESTS=ON                                                                           \
+          -DIMHEX_ENABLE_IMGUI_TEST_ENGINE=ON                                                                       \
+          -DCRYPTO_BACKEND=${{ matrix.crypto_backend }}                                                            \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache                                                                       \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache                                                                     \
           -DCMAKE_C_FLAGS="-fuse-ld=lld -fsanitize=address,leak,undefined -fno-sanitize-recover=all --coverage"    \
@@ -78,7 +82,11 @@ jobs:
     - name: 🧪 Perform Unit Tests
       run: |
         cd build
-        ctest --output-on-failure
+        ctest --output-on-failure -E '^ui_tests$'
+
+    - name: 🧪 Perform UI Tests
+      run: |
+        ctest --test-dir build --output-on-failure --no-tests=error -R '^ui_tests$'
 
     # Generate report from all gcov .gcda files
     #- name: 🧪 Generate coverage report

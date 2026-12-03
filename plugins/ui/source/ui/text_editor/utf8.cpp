@@ -5,6 +5,7 @@
 #include <fonts/fonts.hpp>
 #endif
 #include <algorithm>
+#include <hex/helpers/logger.hpp>
 
 namespace hex::ui {
 
@@ -16,11 +17,11 @@ namespace hex::ui {
 
     Line Line::trim(TrimMode trimMode) {
         if (m_chars.empty())
-            return m_emptyLine;
+            return s_emptyLine;
         std::string trimmed = wolv::util::trim(m_chars);
         auto idx = m_chars.find(trimmed);
         if (idx == std::string::npos)
-            return m_emptyLine;
+            return s_emptyLine;
         if (trimMode == TrimMode::TrimNone)
             return *this;
         else if (trimMode == TrimMode::TrimEnd)
@@ -31,36 +32,68 @@ namespace hex::ui {
             return subLine(idx, trimmed.size());
     }
 
-    i32 Line::columnIndex(i32 column) const {
+    i32 Line::columnIndex(i32 lineColumn) const {
+        return TextEditor::stringByteCount(m_chars, lineColumn);
+    }
 
-        i32 idx = 0;
-        for (i32 col = 0;  idx < (i32) size() && col < column; ++col)
-            idx += TextEditor::utf8CharLength(m_chars[idx]);
+    i32 Line::indexColumn(i32 stringIndex) const {
+        return TextEditor::stringCharacterCount(m_chars, stringIndex);
+    }
 
-        return idx;
+    i32 Line::leadingSpacesCount(i32 index) {
+        if (!size() || (Flags(m_flags[0]).m_commentDirectiveFlags.m_value == CommentDirectiveValues::DirectiveDeactivated))
+            return 0;
+        return TextEditor::stringLeadingSpacesCount(m_chars, index);
+    }
+
+    i32 TextEditor::stringByteCount(const std::string_view &str, i32 lineColumn) {
+        if (lineColumn < 0)
+            return str.size();
+        i32 limit = str.size();
+        if (!limit || !lineColumn) return 0;
+
+        i32 index;
+        i32 count;
+        for (index = 0, count = 0; index < limit && count < lineColumn; index += TextEditor::utf8CharLength(str[index]), count++);
+
+        return index;
+    }
+
+    i32 TextEditor::stringCharacterCount(const std::string_view &str, i32 stringIndex) {
+        i32 limit;
+        if (stringIndex < 0)
+            limit = str.size();
+        else
+            limit = std::min(stringIndex, (i32) str.size());
+
+        limit = std::max(0, limit);
+        if (!limit) return 0;
+
+        i32 index;
+        i32 count;
+        for (index = 0, count = 0; index < limit; index += TextEditor::utf8CharLength(str[index]), count++);
+
+        return count;
+    }
+
+    i32 TextEditor::stringLeadingSpacesCount(const std::string_view &str, i32 stringIndex) {
+        auto idx = str.find_first_not_of(' ',stringIndex);
+        if (idx == std::string::npos)
+            return str.size() - stringIndex;
+        return idx - stringIndex;
     }
 
     i32 Line::maxColumn() {
-        if (m_lineMaxColumn > 0)
+        if (m_lineMaxColumn > 0 && m_lineMaxColumn <= (i32) size())
             return m_lineMaxColumn;
         m_lineMaxColumn = indexColumn((i32) size());
         return m_lineMaxColumn;
     }
 
     i32 Line::maxColumn() const {
-        if (m_lineMaxColumn > 0)
+        if (m_lineMaxColumn > 0 && m_lineMaxColumn <= (i32) size())
             return m_lineMaxColumn;
         return indexColumn((i32) size());
-    }
-
-    i32 Line::indexColumn(i32 stringIndex) const {
-        i32 limit = std::max(0, std::min(stringIndex, (i32) size()));
-
-        i32 col = 0;
-        for (i32 idx = 0; idx < limit; col++)
-            idx += TextEditor::utf8CharLength(m_chars[idx]);
-
-        return col;
     }
 
     i32 Line::stringTextSize(const std::string &str) const {
@@ -122,27 +155,11 @@ namespace hex::ui {
         return 1;
     }
 
-    i32 TextEditor::stringCharacterCount(const std::string &str) {
-        if (str.empty())
-            return 0;
-        i32 count = 0;
-        for (u32 idx = 0; idx < str.size(); count++)
-            idx += TextEditor::utf8CharLength(str[idx]);
-        return count;
-    }
-
-    i32 TextEditor::lineIndexColumn(i32 lineIndex, i32 stringIndex) {
-        if (lineIndex >= (i64) m_lines.size() || lineIndex < 0)
-            return 0;
-        Line &line = m_lines[lineIndex];
-        return line.indexColumn(stringIndex);
-    }
-
     i32 Lines::lineMaxColumn(i32 lineIndex) {
         if (lineIndex >= (i64) size() || lineIndex < 0)
             return 0;
 
-        return operator[](lineIndex).maxColumn();
+        return (*this)[lineIndex].maxColumn();
     }
 
     // "Borrowed" from ImGui source
@@ -186,7 +203,7 @@ namespace hex::ui {
     }
 
     Coordinates TextEditor::screenPosCoordinates(const ImVec2 &position) {
-        auto boxSize = m_lines.m_charAdvance.x + (((u32)m_lines.m_charAdvance.x % 2) ? 2.0f : 1.0f);
+        auto boxSize = m_lines.m_charAdvance.x + (((u32)m_lines.m_charAdvance.x % 2) ? 4.0f : 3.0f);
         if (m_lines.isEmpty())
             return lineCoordinates(0, 0);
         auto lineSize = m_lines.size();
@@ -211,7 +228,7 @@ namespace hex::ui {
 
 
         result.m_line = lineIndex;
-        if (m_lines.m_codeFoldKeyLineMap.contains(lineIndex) || m_lines.m_codeFoldValueLineMap.contains(lineIndex)) {
+        if (m_lines.m_codeBlocks.m_startsLineMap.contains(lineIndex) || m_lines.m_codeBlocks.m_endsLineMap.contains(lineIndex)) {
             if (local.x < (boxSize - 1)/2)
                 return Invalid;
 
@@ -253,276 +270,270 @@ namespace hex::ui {
         if (coordinates.m_line >= (i64) size())
             return -1;
 
-        auto &line = operator[](coordinates.m_line);
+        auto &line = (*this)[coordinates.m_line];
         return line.columnIndex(coordinates.m_column);
     }
 
     Coordinates Lines::lineIndexCoords(i32 lineNumber, i32 stringIndex) {
         if (lineNumber < 1 || lineNumber > size())
             return lineCoordinates( 0, 0);
-        auto &line = operator[](lineNumber - 1);
+        auto &line = (*this)[lineNumber - 1];
         return lineCoordinates(lineNumber - 1, line.indexColumn(stringIndex));
     }
 
-    Segments Lines::unfoldedEllipsisCoordinates(Range delimiterCoordinates) {
+    Coordinates TextEditor::nextCoordinate(TextEditor::Coordinates coordinate) {
+        auto result = Coordinates(coordinate.m_line,0);
+        if (m_lines.m_unfoldedLines[coordinate.m_line].isEndOfLine(coordinate.m_column))
+            result.m_line += 1;
+        else
+            result.m_column += coordinate.m_column + 1;
+        return result;
+    }
 
-        auto lineStart = m_unfoldedLines[delimiterCoordinates.m_start.m_line];
-        auto row = lineIndexToRow(delimiterCoordinates.m_start.m_line);
+    bool TextEditor::testFoldMaps(Range toTest) {
+        bool result = true;
+
+        for (auto data = toTest.getStart(); data <= toTest.getEnd(); data = nextCoordinate(data)) {
+            auto folded = m_lines.unfoldedToFoldedCoords(data);
+            auto unfolded = m_lines.foldedToUnfoldedCoords(folded);
+
+            if(data != unfolded) {
+                log::info("test failed at: data = {} {}, folded = {} {}, unfolded = {} {}", data.m_line, data.m_column, folded.m_line, folded.m_column, unfolded.m_line, unfolded.m_column);
+                result = false;
+            }
+        }
+        return result;
+    }
+
+    Coordinates Lines::stringIndexCoords(i32 strIndex, const std::string &input) {
+        if (strIndex < 0 || strIndex > (i32) input.size())
+            return  {0, 0};
+        std::string str = input.substr(0, strIndex);
+        i32 line = std::count(str.begin(), str.end(), '\n');
+        auto index = str.find_last_of('\n');
+        str = str.substr(index + 1);
+        auto col = stringCharacterCount(str);
+
+        return {line, col};
+    }
+
+    i32 Lines::stringCoordsIndex(const Coordinates &coords, const std::string &input) {
+        i32 result = 0;
+        StringVector lines = wolv::util::splitString(input, "\n", true);
+        if (coords.m_line < 0 || coords.m_line >= (i32) lines.size())
+            return -1;
+        for (i32 lineIndex = 0; lineIndex < coords.m_line; lineIndex++)
+            result += lines[lineIndex].size() + 1;
+
+        result += stringByteCount(lines[coords.m_line], coords.m_column);
+        return result;
+    }
+
+    Segments Lines::unfoldedEllipsisCoordinates(Range unfoldedSegment, Range blockCoordinates) {
+
+        auto lineStart = m_unfoldedLines[unfoldedSegment.m_start.m_line];
         float unfoldedSpan1, unfoldedSpan2, unfoldedSpan3;
-        float unprocessedSpan1, unprocessedSpan2, unprocessedSpan3;
+        float unprocessedSpan1 = 0, unprocessedSpan2 = 0, unprocessedSpan3 = 0;
         bool addsBothEnds = true;
-        if (delimiterCoordinates.m_start.m_line == delimiterCoordinates.m_end.m_line) {
-            unprocessedSpan1 = unfoldedSpan1 = delimiterCoordinates.m_end.m_column - delimiterCoordinates.m_start.m_column - 1;
+        if (unfoldedSegment.isSingleLine()) {
+            unprocessedSpan1 = unfoldedSpan1 = unfoldedSegment.m_end.m_column - unfoldedSegment.m_start.m_column - 1;
             unprocessedSpan3 = unfoldedSpan3 = 0.0f;
             unprocessedSpan2 = unfoldedSpan2 = 0.0f;
-        } else if (!m_foldedLines[row].addsFullFirstLineToFold() && !m_foldedLines[row].addsLastLineToFold())  {
+        } else if (m_codeBlocks.m_actionable.contains(blockCoordinates) && !m_codeBlocks.m_actionable[blockCoordinates]) {
             addsBothEnds = false;
-            unfoldedSpan1 = std::max(lineMaxColumn(delimiterCoordinates.m_start.m_line) - 1, 0);
-            unprocessedSpan1 = unfoldedSpan1;
-            unfoldedSpan3 = std::max(lineMaxColumn(delimiterCoordinates.m_end.m_line) - 1, 0);
-            unprocessedSpan3 = unfoldedSpan3;
+            unfoldedSpan1 = std::max(m_unfoldedLines[unfoldedSegment.m_start.m_line].maxColumn(), 0);
+            unfoldedSpan3 = std::max(m_unfoldedLines[unfoldedSegment.m_end.m_line].maxColumn(), 0);
             unfoldedSpan2 = 0;
-            for (i32 j = delimiterCoordinates.m_start.m_line + 1; j < delimiterCoordinates.m_end.m_line; j++)
-                unfoldedSpan2 += lineMaxColumn(j);
+            for (i32 j = unfoldedSegment.m_start.m_line + 1; j < unfoldedSegment.m_end.m_line; j++)
+                unfoldedSpan2 += m_unfoldedLines[j].maxColumn();
 
-            unprocessedSpan2 = unfoldedSpan2;
         } else {
-            unprocessedSpan1 = unfoldedSpan1 = std::max(lineStart.maxColumn() - delimiterCoordinates.m_start.m_column - 2, 0);
-            unprocessedSpan3 = unfoldedSpan3 = std::max(delimiterCoordinates.m_end.m_column - 1, 0);
+            unprocessedSpan1 = unfoldedSpan1 = std::max(lineStart.maxColumn() - unfoldedSegment.m_start.m_column - 1, 0);
+            unprocessedSpan3 = unfoldedSpan3 = std::max(unfoldedSegment.m_end.m_column - 2, 0);
             unfoldedSpan2 = 0;
-            for (i32 j = delimiterCoordinates.m_start.m_line + 1; j < delimiterCoordinates.m_end.m_line; j++)
-                unfoldedSpan2 += lineMaxColumn(j);
+            for (i32 j = unfoldedSegment.m_start.m_line + 1; j < unfoldedSegment.m_end.m_line; j++)
+                unfoldedSpan2 += m_unfoldedLines[j].maxColumn();
 
             unprocessedSpan2 = unfoldedSpan2;
         }
 
         auto totalUnfoldedSpan = unfoldedSpan1 + unfoldedSpan2 + unfoldedSpan3;
-        if (totalUnfoldedSpan < 2.0f) {
-            Segments unfoldedEllipsisCoordinates(2);
-            unfoldedEllipsisCoordinates[0] = lineCoordinates( delimiterCoordinates.m_start.m_line, delimiterCoordinates.m_start.m_column + 1);
-            unfoldedEllipsisCoordinates[1] = delimiterCoordinates.m_end;
-            return unfoldedEllipsisCoordinates;
-        }
-
-        float spanFragment = totalUnfoldedSpan / 2.0f;
-
         Segments unfoldedEllipsisCoordinates(4);
-        if (addsBothEnds) {
-            unfoldedEllipsisCoordinates[0] = lineCoordinates(delimiterCoordinates.m_start.m_line, delimiterCoordinates.m_start.m_column + 1);
-            unfoldedEllipsisCoordinates[3] = delimiterCoordinates.m_end;
-        } else {
-            unfoldedEllipsisCoordinates[0] = delimiterCoordinates.m_start;
-            unfoldedEllipsisCoordinates[1] = lineCoordinates(delimiterCoordinates.m_start.m_line, delimiterCoordinates.m_start.m_column + 1);
-            unfoldedEllipsisCoordinates[2] = delimiterCoordinates.m_end;
-            unfoldedEllipsisCoordinates[3] = lineCoordinates(delimiterCoordinates.m_end.m_line, delimiterCoordinates.m_end.m_column + 1);
+        unfoldedEllipsisCoordinates[0] = unfoldedSegment.m_start + Coordinates(0, 1);
+        unfoldedEllipsisCoordinates[3] = unfoldedSegment.m_end;
+        if (totalUnfoldedSpan < 3.0f) {
+            unfoldedEllipsisCoordinates[1] =  unfoldedEllipsisCoordinates[3];
+            unfoldedEllipsisCoordinates[2] = unfoldedEllipsisCoordinates[0];
+
             return unfoldedEllipsisCoordinates;
         }
 
+        float spanFragment = totalUnfoldedSpan / 3.0f;
 
-        i32 i = 1;
-        while ((unprocessedSpan1 > spanFragment || std::fabs(unprocessedSpan1-spanFragment) < 0.001) && i < 3) {
-            unfoldedEllipsisCoordinates[i] = lineCoordinates( unfoldedEllipsisCoordinates[0].m_line, 1 + unfoldedEllipsisCoordinates[0].m_column + std::round(i * spanFragment));
-            unprocessedSpan1 -= spanFragment;
-            i++;
-        }
-        auto leftOver = unprocessedSpan1;
-        unprocessedSpan2 += leftOver;
-        if ((unprocessedSpan2 > spanFragment || std::fabs(unprocessedSpan2 - spanFragment) < 0.001) && i < 3) {
-            float lineLength = 0.0f;
-            for (i32 j = delimiterCoordinates.m_start.m_line + 1; j < delimiterCoordinates.m_end.m_line; j++) {
-                auto currentLineLength = (float) lineMaxColumn(j);
-                lineLength += currentLineLength + leftOver;
-                leftOver = 0.0f;
-                while ((lineLength > spanFragment || std::fabs(lineLength-spanFragment) < 0.001) && i < 3) {
-                    unfoldedEllipsisCoordinates[i] = lineCoordinates( j, std::round(currentLineLength - lineLength + spanFragment));
-                    unprocessedSpan2 -= spanFragment;
-                    lineLength -= spanFragment;
-                    i++;
+        if (!addsBothEnds) {
+            auto line = lineStart;
+            u32 currentIndex = 0;
+            while (currentIndex < 2) {
+                if (line.maxColumn() == unfoldedEllipsisCoordinates[currentIndex].m_column) {
+                    auto nextLine = unfoldedEllipsisCoordinates[currentIndex].m_line + 1;
+                    if (nextLine == unfoldedSegment.m_end.m_line)
+                        break;
+                    unfoldedEllipsisCoordinates[currentIndex + 1] = Coordinates(nextLine, 0);
+                    line = m_unfoldedLines[nextLine];
+                } else {
+                    unfoldedEllipsisCoordinates[currentIndex + 1] = unfoldedEllipsisCoordinates[currentIndex] + Coordinates(0, 1);
+                }
+                currentIndex++;
+            }
+        } else {
+
+            i32 i = 1;
+            while ((unprocessedSpan1 > spanFragment || std::fabs(unprocessedSpan1 - spanFragment) < 0.001) && i < 3) {
+                unfoldedEllipsisCoordinates[i] = lineCoordinates(unfoldedEllipsisCoordinates[1].m_line, 1 + unfoldedEllipsisCoordinates[1].m_column + std::round(i * spanFragment));
+                unprocessedSpan1 -= spanFragment;
+                i++;
+            }
+            auto leftOver = unprocessedSpan1;
+            unprocessedSpan2 += leftOver;
+            if ((unprocessedSpan2 > spanFragment || std::fabs(unprocessedSpan2 - spanFragment) < 0.001) && i < 3) {
+                float lineLength = 0.0f;
+                for (i32 j = unfoldedSegment.m_start.m_line + 1; j < unfoldedSegment.m_end.m_line; j++) {
+                    auto currentLineLength = (float) m_unfoldedLines[j].maxColumn();
+                    lineLength += currentLineLength + leftOver;
+                    leftOver = 0.0f;
+                    while ((lineLength > spanFragment || std::fabs(lineLength - spanFragment) < 0.001) && i < 3) {
+                        unfoldedEllipsisCoordinates[i] = lineCoordinates(j, std::round(currentLineLength - lineLength + spanFragment));
+                        unprocessedSpan2 -= spanFragment;
+                        lineLength -= spanFragment;
+                        i++;
+                    }
                 }
             }
+            unprocessedSpan3 += unprocessedSpan2;
+            leftOver = unprocessedSpan2;
+            auto firstI = i;
+            while ((unprocessedSpan3 >= spanFragment || std::fabs(unprocessedSpan3 - spanFragment) < 0.001) && i < 3) {
+                unfoldedEllipsisCoordinates[i] = lineCoordinates(unfoldedEllipsisCoordinates[3].m_line, std::round((i - firstI + 1) * (spanFragment - leftOver)));
+                unprocessedSpan3 -= spanFragment;
+                i++;
+            }
         }
-        unprocessedSpan3 += unprocessedSpan2;
-        leftOver = unprocessedSpan2;
-        auto firstI = i;
-        while ((unprocessedSpan3 >= spanFragment || std::fabs(unprocessedSpan3-spanFragment) < 0.001) && i < 3) {
-            unfoldedEllipsisCoordinates[i] = lineCoordinates( unfoldedEllipsisCoordinates[3].m_line, std::round((i - firstI + 1) * (spanFragment - leftOver)));
-            unprocessedSpan3 -= spanFragment;
-            i++;
+
+        if (unfoldedEllipsisCoordinates[1] <= unfoldedEllipsisCoordinates[0] || unfoldedEllipsisCoordinates[2] <= unfoldedEllipsisCoordinates[1]) {
+            unfoldedEllipsisCoordinates[1] = unfoldedEllipsisCoordinates[3];
+            unfoldedEllipsisCoordinates[2] = unfoldedEllipsisCoordinates[0];
         }
 
         return unfoldedEllipsisCoordinates;
     }
 
     Coordinates Lines::foldedToUnfoldedCoords(const Coordinates &coords) {
-        auto row = lineIndexToRow(coords.m_line);
+        auto lineCoords = lineCoordinates(coords);
+        auto row = lineIndexToRow(lineCoords.m_line);
         if (row == -1.0 || !m_foldedLines.contains(row))
             return coords;
         FoldedLine foldedLine = m_foldedLines[row];
         auto foldedSegments = foldedLine.m_foldedSegments;
-        i32 foundIndex = -1;
-        i32 loopLimit = (i32) 2 *  foldedLine.m_keys.size();
-        if (loopLimit == 0)
+        auto unfoldedSegments = foldedLine.m_unfoldedSegments;
+        u32 idx;
+        auto blocksSize = foldedLine.m_blocks.size();
+        if (blocksSize == 0)
             return coords;
-        Range::EndsInclusive endsInclusive = Range::EndsInclusive::Start;
-        for (i32 i = 0; i <= loopLimit; i++) {
-            if (Range(foldedSegments[i], foldedSegments[i + 1]).contains(coords, endsInclusive)) {
-                foundIndex = i;
+        Range unfoldedSegmentRange;
+        Range unfoldedRange;
+        Range foldedRange;
+        Include endsInclusive = Include::Both;
+        for (idx = 0; idx <= 2 * blocksSize; idx++) {
+            foldedRange = Range(foldedSegments[idx], foldedSegments[idx + 1]);
+            unfoldedRange = Range(unfoldedSegments[idx], unfoldedSegments[idx + 1]);
+            if (foldedRange.contains(lineCoords, endsInclusive)) {
+                auto firstIdx = idx;
+                if (idx == 2 * blocksSize)
+                    firstIdx = idx - 1;
+                else if (idx % 2 == 0)
+                    firstIdx = idx + 1;
+                unfoldedSegmentRange = Range(unfoldedSegments[firstIdx], unfoldedSegments[firstIdx + 1]);
                 break;
             }
-
-            if ((i + 1) % 2)
-                endsInclusive = Range::EndsInclusive::Both;
-            else if ((i + 1) == loopLimit)
-                endsInclusive = Range::EndsInclusive::End;
-            else
-                endsInclusive = Range::EndsInclusive::None;
-
+            endsInclusive = Include::End;
         }
-        if (foundIndex < 0)
+        if (idx > 2 * blocksSize)
             return coords;
 
-        Range key = foldedLine.m_keys[(foundIndex / 2)-(foundIndex == loopLimit)];
+        if (idx % 2) {
+            Segments unfoldedEllipsisCoordinates = this->unfoldedEllipsisCoordinates(unfoldedSegmentRange, foldedLine.m_blocks[idx >> 1]);
 
-        if (foundIndex % 2) {
+            idx = idx >> 1;
+            if (idx >= foldedLine.m_ellipsisIndices.size())
+                return coords;
+            auto ellipsisColumn = foldedLine.m_ellipsisIndices[idx];
+            i32 index = std::clamp(lineCoords.m_column - ellipsisColumn, 0, (i32) unfoldedEllipsisCoordinates.size() - 1);
 
-            Range delimiterRange = foldedLine.findDelimiterCoordinates(key);
-            Segments unfoldedEllipsisCoordinates = this->unfoldedEllipsisCoordinates(delimiterRange);
-
-            if (unfoldedEllipsisCoordinates.size() > 2)
-                return unfoldedEllipsisCoordinates[coords.m_column - foldedLine.m_ellipsisIndices[foundIndex / 2]];
-            else {
-                auto ellipsisColumn = foldedLine.m_ellipsisIndices[foundIndex / 2];
-                if (coords.m_column == ellipsisColumn || coords.m_column == ellipsisColumn + 2)
-                    return unfoldedEllipsisCoordinates[0];
-                else
-                    return unfoldedEllipsisCoordinates[1];
-            }
-        } else {
-            auto unfoldedSegmentStart = foldedLine.m_unfoldedSegments[foundIndex];
-            auto foldedSegmentStart = foldedLine.m_foldedSegments[foundIndex];
-            if (foundIndex == 0) {
-                if (lineNeedsDelimiter(key.m_start.m_line)) {
-                    auto delimiterCoordinates = foldedLine.findDelimiterCoordinates(key);
-                    if (coords.m_column > lineMaxColumn(key.m_start.m_line))
-                        return delimiterCoordinates.m_start;
-                    else
-                        return lineCoordinates( unfoldedSegmentStart.m_line, coords.m_column);
-                }
-                return lineCoordinates( unfoldedSegmentStart.m_line, coords.m_column);
-            } else
-                return lineCoordinates( unfoldedSegmentStart.m_line, coords.m_column - foldedSegmentStart.m_column + unfoldedSegmentStart.m_column);
-        }
+            return unfoldedEllipsisCoordinates[index];
+        } else if (lineCoords == foldedRange.m_end)
+            return unfoldedRange.m_end;
+        return lineCoordinates(unfoldedRange.m_start.m_line, lineCoords.m_column - (foldedRange.m_start.m_column) + unfoldedRange.m_start.m_column);
      }
 
-     Coordinates TextEditor::nextCoordinate(TextEditor::Coordinates coordinate) {
-        auto line = m_lines[coordinate.m_line];
-        if (line.isEndOfLine(coordinate.m_column))
-            return {coordinate.m_line + 1, 0};
-        else
-            return {coordinate.m_line,coordinate.m_column + 1};
-    }
-     bool TextEditor::testfoldMaps(Range toTest) {
-        bool result = true;
-        for (auto test = toTest.getStart(); test <= toTest.getEnd(); test = nextCoordinate(test)) {
-            auto data = test;
-            auto folded = m_lines.unfoldedToFoldedCoords(data);
-            auto unfolded = m_lines.foldedToUnfoldedCoords(folded);
-
-            result = result &&  (data == unfolded);
-        }
-         return result;
-    }
-
     Coordinates Lines::unfoldedToFoldedCoords(const Coordinates &coords) {
-        auto row = lineIndexToRow(coords.m_line);
+        auto lineCoords = lineCoordinates(coords);
+        auto row = lineIndexToRow(lineCoords.m_line);
         Coordinates result;
         if (row == -1 || !m_foldedLines.contains(row))
             return coords;
 
         FoldedLine foldedLine = m_foldedLines[row];
+        auto foldedSegments = foldedLine.m_foldedSegments;
+        auto unfoldedSegments = foldedLine.m_unfoldedSegments;
         result.m_line = foldedLine.m_full.m_start.m_line;
+        u32 idx;
+        auto blocksSize = foldedLine.m_blocks.size();
 
-        i32 foundIndex = -1;
-        i32 loopLimit = (i32) 2 * foldedLine.m_keys.size();
-
-        if (loopLimit == 0)
+        if (blocksSize == 0)
             return coords;
-        Range::EndsInclusive endsInclusive = Range::EndsInclusive::Start;
-        for (i32 i = 0; i <= loopLimit; i++) {
-            Range range = Range(foldedLine.m_unfoldedSegments[i], foldedLine.m_unfoldedSegments[i + 1]);
+        Range unfoldedSegmentRange;
+        Range unfoldedRange;
+        Range foldedRange;
+        Include endsInclusive = Include::Both;
+        for (idx = 0; idx <= 2 * blocksSize; idx++) {
+            unfoldedRange = Range(unfoldedSegments[idx], unfoldedSegments[idx + 1]);
+            foldedRange = Range(foldedSegments[idx], foldedSegments[idx + 1]);
 
-            if (range.contains(coords, endsInclusive)) {
-                foundIndex = i;
+            if (unfoldedRange.contains(lineCoords, endsInclusive)) {
+                auto firstIdx = idx;
+                if (idx == 2 * blocksSize)
+                    firstIdx = idx - 1;
+                else if (idx % 2 == 0)
+                    firstIdx = idx + 1;
+                unfoldedSegmentRange = Range(unfoldedSegments[firstIdx], unfoldedSegments[firstIdx + 1]);
                 break;
             }
-            if ((i + 1) % 2)
-                endsInclusive = Range::EndsInclusive::Both;
-            else if ((i + 1) == loopLimit)
-                endsInclusive = Range::EndsInclusive::End;
-            else
-                endsInclusive = Range::EndsInclusive::None;
+            endsInclusive = Include::End;
         }
-        if (foundIndex < 0)
+        if (idx > 2 * blocksSize)
             return coords;
 
-        Range key = foldedLine.m_keys[(foundIndex / 2) - (foundIndex == loopLimit)];
+        if (idx % 2) {
+            result.m_column = foldedLine.m_ellipsisIndices[idx / 2];
+            Segments unfoldedEllipsisCoordinates = this->unfoldedEllipsisCoordinates(unfoldedSegmentRange, foldedLine.m_blocks[idx / 2]);
 
-        if (foundIndex % 2) {
-            result.m_column = foldedLine.m_ellipsisIndices[foundIndex / 2];
-            Range delimiterRange = foldedLine.findDelimiterCoordinates(key);
-            Segments unfoldedEllipsisCoordinates = this->unfoldedEllipsisCoordinates(delimiterRange);
+            if (!Range(unfoldedEllipsisCoordinates[0], unfoldedEllipsisCoordinates[1]).contains(lineCoords, Include::Start)) {
 
-            if (unfoldedEllipsisCoordinates.size() > 2) {
-                if (coords == unfoldedEllipsisCoordinates[0])
-                    return result;
-                if (coords == unfoldedEllipsisCoordinates[3]) {
+                if (unfoldedEllipsisCoordinates[2] > unfoldedEllipsisCoordinates[1]) {
+                    if (Range(unfoldedEllipsisCoordinates[1], unfoldedEllipsisCoordinates[2]).contains(lineCoords, Include::Start))
+                        result.m_column += 1;
+                    else if (Range(unfoldedEllipsisCoordinates[2], unfoldedEllipsisCoordinates[3]).contains(lineCoords, Include::Start))
+                        result.m_column += 2;
+                }
+                if (lineCoords >= unfoldedEllipsisCoordinates[3])
                     result.m_column += 3;
-                    return result;
-                }
-                if (Range(unfoldedEllipsisCoordinates[0], unfoldedEllipsisCoordinates[1]).contains(coords, Range::EndsInclusive::End)) {
-                    result.m_column += 1;
-                    return result;
-                }
-                if (Range(unfoldedEllipsisCoordinates[1], unfoldedEllipsisCoordinates[2]).contains(coords, Range::EndsInclusive::End)) {
-                    result.m_column += 2;
-                    return result;
-                }
-                return coords;
-            } else {
-                if (coords > unfoldedEllipsisCoordinates[0])
-                    result.m_column += 3;
-                return result;
             }
         } else {
-            if (foundIndex == 0) {
-                if (foldedLine.firstLineNeedsDelimiter()) {
-                    auto lineIndex = foldedLine.m_full.m_start.m_line;
-                    if (coords > lineCoordinates(lineIndex, lineMaxColumn(lineIndex)))
-                        result.m_column = foldedLine.m_ellipsisIndices[0] - 1;
-                    else
-                        result.m_column = coords.m_column;
-                    return result;
-                }
-
-                result.m_column = coords.m_column;
-                return result;
-            } else
-                result.m_column = coords.m_column - foldedLine.m_unfoldedSegments[foundIndex].m_column + foldedLine.m_foldedSegments[foundIndex].m_column;
-
-            return result;
+            if (lineCoords == unfoldedRange.m_end)
+                result = foldedRange.m_end;
+            else
+                result.m_column = lineCoords.m_column - unfoldedRange.m_start.m_column + foldedRange.m_start.m_column;
         }
-    }
-
-    Coordinates Lines::stringIndexCoords(i32 strIndex, const std::string &input) {
-        if (strIndex < 0 || strIndex > (i32) input.size())
-            return {0,0};
-        std::string str = input.substr(0, strIndex);
-        i32 line = std::count(str.begin(), str.end(), '\n');
-        auto index = str.find_last_of('\n');
-        if (index != std::string::npos)
-            str = str.substr(index + 1);
-        auto col = stringCharacterCount(str);
-
-        return {line, col};
+        return result;
     }
 }

@@ -329,7 +329,6 @@
     "hex.builtin.popup.docs_question.thinking": "Обдумування...",
     "hex.builtin.popup.error.project.load": "Не вдалося відкрити проект: {}",
     "hex.builtin.popup.error.project.save": "Не вдалося зберегти проект!",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "Не вдалося завантажити деяких постачальників даних: {}",
     "hex.builtin.popup.error.project.load.file_not_found": "Файл проекту {} не знайдено",
     "hex.builtin.popup.error.read_only": "Не вдалося отримати доступ для запису. Файл відкрито в режимі тільки для читання.",
     "hex.builtin.popup.error.task_exception": "Процес повернув помилку '{}':\n\n{}",

@@ -9,6 +9,7 @@ namespace hex::ui {
     using Line              = TextEditor::Line;
     using Lines             = TextEditor::Lines;
     using MatchedDelimiter  = TextEditor::MatchedDelimiter;
+    using Direction         = MatchedDelimiter::Direction;
 
 
     static bool isWordChar(char c) {
@@ -37,13 +38,13 @@ namespace hex::ui {
         m_lines.moveToMatchedDelimiter(select);
     }
 
-    Coordinates Lines::rfind( const std::string &text, const Coordinates &from) {
+    Coordinates Lines::rfind( const std::string &text, const Coordinates &from, Line::LinePart part) {
         Coordinates result = Invalid;
         if (text.empty() || isEmpty() || from.m_line >= size() || from.m_line < 0)
             return result;
         for (i32 i = from.m_line; i >= 0; --i) {
             auto &line = m_unfoldedLines[i];
-            auto index = line.m_chars.rfind(text, (i == from.m_line) ? from.m_column : std::string::npos);
+            auto index = line.part(part).rfind(text, (i == from.m_line) ? from.m_column : std::string::npos);
             if (index != std::string::npos) {
                 result = Coordinates( i, line.indexColumn(index));
                 break;
@@ -52,14 +53,44 @@ namespace hex::ui {
         return result;
     }
 
+    Coordinates Lines::find_last_of( const std::string &text, const Coordinates &from, Line::LinePart part) {
+        Coordinates result = Invalid;
+        if (text.empty() || isEmpty() || from.m_line >= size() || from.m_line < 0)
+            return result;
+        for (i32 i = from.m_line; i >= 0; --i) {
+            auto &line = m_unfoldedLines[i];
+            auto index = line.part(part).find_last_of(text, (i == from.m_line) ? from.m_column : std::string::npos);
+            if (index != std::string::npos) {
+                result = Coordinates( i, line.indexColumn(index));
+                break;
+            }
+        }
+        return result;
+    }
 
-    Coordinates Lines::find(const std::string &text, const Coordinates &from) {
+    Coordinates Lines::find(const std::string &text, const Coordinates &from, Line::LinePart part) {
         Coordinates result = Invalid;
         if (text.empty() || isEmpty() || from.m_line >= size() || from.m_line < 0)
             return result;
         for (i32 i = from.m_line; i < size(); ++i) {
             auto &line = m_unfoldedLines[i];
-            auto index = line.m_chars.find(text, (i == from.m_line) ? from.m_column : 0);
+            auto index = line.part(part).find(text, (i == from.m_line) ? from.m_column : 0);
+            if (index != std::string::npos) {
+                result = Coordinates( i, line.indexColumn(index));
+                break;
+            }
+        }
+
+        return result;
+    }
+
+    Coordinates Lines::find_first_of(const std::string &text, const Coordinates &from, Line::LinePart part) {
+        Coordinates result = Invalid;
+        if (text.empty() || isEmpty() || from.m_line >= size() || from.m_line < 0)
+            return result;
+        for (i32 i = from.m_line; i < size(); ++i) {
+            auto &line = m_unfoldedLines[i];
+            auto index = line.part(part).find_first_of(text, (i == from.m_line) ? from.m_column : 0);
             if (index != std::string::npos) {
                 result = Coordinates( i, line.indexColumn(index));
                 break;
@@ -72,6 +103,11 @@ namespace hex::ui {
     void Lines::resetInteractiveSelection() {
         m_interactiveSelection.m_start = m_interactiveSelection.m_end = m_state.m_cursorPosition;
     }
+
+    void Lines::resetSelection() {
+        m_state.m_selection.m_start = m_state.m_selection.m_end = m_state.m_cursorPosition;
+    }
+
 
     void Lines::selectUsingStart(bool select, const Coordinates &oldPos) {
         if (select) {
@@ -104,9 +140,10 @@ namespace hex::ui {
 
     void Lines::moveToMatchedDelimiter(bool select) {
         resetCursorBlinkTime();
-        if (m_matchedDelimiter.coordinatesNearDelimiter(this, m_state.m_cursorPosition)) {
+        if (m_matchedDelimiter.cursorNearDelimiter(this)) {
             auto oldPos = m_matchedDelimiter.m_nearCursor;
-            if (operator[](oldPos.m_line).m_colors[oldPos.m_column] == (char) PaletteIndex::WarningText) {
+            Flags flags((*this)[oldPos.m_line].m_flags[oldPos.m_column]);
+            if (flags.m_delimiterFlags.isDelimiter()) {
                 m_matchedDelimiter.findMatchingDelimiter(this);
                 auto newPos = m_matchedDelimiter.m_matched;
                 if (newPos != Invalid) {
@@ -145,9 +182,11 @@ namespace hex::ui {
         }
         auto pageSize = std::floor(m_numberOfLinesDisplayed);
         auto row = lineIndexToRow(m_state.m_cursorPosition.m_line);
+        Coordinates position = m_state.m_cursorPosition;
         if (isMultiLineRow(row)) {
-            auto position = unfoldedToFoldedCoords(m_state.m_cursorPosition);
-            m_state.m_cursorPosition.m_column = position.m_column;
+            position = unfoldedToFoldedCoords(m_state.m_cursorPosition);
+            m_state.m_cursorPosition.m_column = std::max(m_state.m_cursorPosition.m_column, position.m_column);
+            position.m_column = m_state.m_cursorPosition.m_column;
         }
         if (row < amount) {
             row = 0;
@@ -163,8 +202,14 @@ namespace hex::ui {
             }
         }
         if (isMultiLineRow(row)) {
-            auto position = foldedToUnfoldedCoords(Coordinates( rowToLineIndex(row), m_state.m_cursorPosition.m_column));
-            m_state.m_cursorPosition = position;
+            auto lineLength = m_foldedLines[row].m_foldedLine.maxColumn();
+            if (position.m_column < lineLength) {
+                position = foldedToUnfoldedCoords(Coordinates(rowToLineIndex(row), position.m_column));
+                m_state.m_cursorPosition = position;
+            } else {
+                position = foldedToUnfoldedCoords(Coordinates(rowToLineIndex(row), position.m_column));
+                m_state.m_cursorPosition.m_line = position.m_line;
+            }
         } else {
             row = std::clamp(row, 0.0f, getGlobalRowMax());
             m_state.m_cursorPosition.m_line = rowToLineIndex(row);
@@ -204,9 +249,12 @@ namespace hex::ui {
             return;
         }
 
+        row = lineIndexToRow(m_state.m_cursorPosition.m_line);
+        Coordinates position = m_state.m_cursorPosition;
         if (isMultiLineRow(row)) {
-            auto position = unfoldedToFoldedCoords(oldPos);
-            m_state.m_cursorPosition.m_column = position.m_column;
+            position = unfoldedToFoldedCoords(m_state.m_cursorPosition);
+            m_state.m_cursorPosition.m_column = std::max(m_state.m_cursorPosition.m_column, position.m_column);
+            position.m_column = m_state.m_cursorPosition.m_column;
         }
         if (row + amount > getGlobalRowMax()) {
             row = getGlobalRowMax();
@@ -223,8 +271,14 @@ namespace hex::ui {
                 ensureCursorVisible();
         }
         if (isMultiLineRow(row)) {
-            auto position = foldedToUnfoldedCoords(Coordinates( rowToLineIndex(row), m_state.m_cursorPosition.m_column));
-            m_state.m_cursorPosition = position;
+            auto lineLength = m_foldedLines[row].m_foldedLine.maxColumn();
+            if (position.m_column < lineLength) {
+                position = foldedToUnfoldedCoords(Coordinates(rowToLineIndex(row), position.m_column));
+                m_state.m_cursorPosition = position;
+            } else {
+                position = foldedToUnfoldedCoords(Coordinates(rowToLineIndex(row), position.m_column));
+                m_state.m_cursorPosition.m_line = position.m_line;
+            }
         } else {
             row = std::clamp(row, 0.0f, getGlobalRowMax());
             m_state.m_cursorPosition.m_line = rowToLineIndex(row);
@@ -296,7 +350,7 @@ namespace hex::ui {
             return;
 
         auto lindex = foldedPos.m_line;
-        auto line = operator[](lindex);
+        auto line = (*this)[lindex];
         auto lineMaxColumn = line.maxColumn();
         auto column = std::min(foldedPos.m_column, lineMaxColumn);
         auto row = lineIndexToRow(lindex);
@@ -350,55 +404,20 @@ namespace hex::ui {
     }
 
     void Lines::moveHome(bool select) {
-        auto oldPos = m_state.m_cursorPosition;
-        Coordinates foldedPos = oldPos;
-        auto row = lineIndexToRow(oldPos.m_line);
-        Line line;
-
-        if (isMultiLineRow(row)) {
-            line = m_foldedLines[row].m_foldedLine;
-            foldedPos = unfoldedToFoldedCoords(oldPos);
-        } else
-            line = m_unfoldedLines[oldPos.m_line];
-
-        auto prefix = line.substr(0, foldedPos.m_column);
-        auto postfix = line.substr(foldedPos.m_column);
-        if (prefix.empty() && postfix.empty())
-            return;
         i32 home;
-        if (!prefix.empty()) {
-            auto idx = prefix.find_first_not_of(' ');
-            if (idx == std::string::npos) {
-                auto postIdx = postfix.find_first_of(' ');
-                if (postIdx == std::string::npos || postIdx == 0)
-                    home = 0;
-                else {
-                    postIdx = postfix.find_first_not_of(' ');
-                    if (postIdx == std::string::npos)
-                        home = lineMaxColumn(oldPos.m_line);
-                    else if (postIdx == 0)
-                        home = 0;
-                    else
-                        home = oldPos.m_column + postIdx;
-                }
-            } else
-                home = idx;
-        } else {
-            auto postIdx = postfix.find_first_of(' ');
-            if (postIdx == std::string::npos)
-                home = 0;
-            else {
-                postIdx = postfix.find_first_not_of(' ');
-                if (postIdx == std::string::npos)
-                    home = lineMaxColumn(foldedPos.m_line);
-                else
-                    home = foldedPos.m_column + postIdx;
-            }
-        }
-        if (isMultiLineRow(row)) {
-            setCursorPosition(foldedToUnfoldedCoords(Coordinates(foldedPos.m_line, home)));
-        } else
-            setCursorPosition(Coordinates(m_state.m_cursorPosition.m_line, home));
+        auto oldPos = unfoldedToFoldedCoords(m_state.m_cursorPosition);
+        auto row = lineIndexToRow(oldPos.m_line);
+        auto lineIndex = oldPos.m_line;
+        if (isMultiLineRow(row))
+            lineIndex = m_foldedLines[row].m_full.m_start.m_line;
+        auto leadingSpaces = m_leadingLineSpaces[lineIndex];
+        auto columnIndex = std::min(oldPos.m_column, lineMaxColumn(lineIndex));
+        if (leadingSpaces > 0 && (columnIndex > leadingSpaces || columnIndex == 0))
+            home = leadingSpaces;
+        else
+            home = 0;
+
+        setCursorPosition(Coordinates(lineIndex, home));
 
         if (m_state.m_cursorPosition != oldPos)
             selectUsingEnd(select, oldPos);
@@ -497,31 +516,18 @@ namespace hex::ui {
         setSelection(m_interactiveSelection);
     }
 
-    bool Coordinates::isValid(Lines &lines) {
-
-        auto maxLine = lines.size();
-        if (std::abs(m_line) > maxLine)
-            return false;
-        auto maxColumn = lines.lineMaxColumn(m_line);
-        return std::abs(m_column) <= maxColumn;
-    }
-
     Coordinates Coordinates::sanitize(Lines &lines) {
 
         i32 lineCount = lines.size();
-        if (m_line < 0) {
-            m_line = std::clamp(m_line, -lineCount, -1);
-            m_line = lineCount + m_line;
-        } else
-            m_line = std::clamp(m_line, 0, lineCount - 1);
+        if (lineCount == 0) {
+            m_line = 0;
+            m_column = 0;
+            return *this;
+        }
+        m_line = mod(m_line, lineCount);
 
-
-        auto maxColumn = lines.lineMaxColumn(m_line);
-        if (m_column < 0) {
-            m_column = std::clamp(m_column, -maxColumn - 1, -1);
-            m_column = maxColumn + m_column + 1;
-        } else
-            m_column = std::clamp(m_column, 0, maxColumn);
+        auto maxColumn = lines.lineMaxColumn(m_line) + 1;
+        m_column = mod(m_column, maxColumn);
 
         return *this;
     }
@@ -552,7 +558,7 @@ namespace hex::ui {
         return m_lines.lineCoordinates(value);
     }
 
-    Range TextEditor::Lines::lineCoordinates(const Range &value) {
+    Range Lines::lineCoordinates(const Range &value) {
         auto start = lineCoordinates(value.m_start);
         auto end = lineCoordinates(value.m_end);
         if (start == Invalid || end == Invalid)
@@ -563,17 +569,17 @@ namespace hex::ui {
         return {start, end};
     }
 
-    void TextEditor::advance(Coordinates &coordinates) {
-        if (m_lines.isEndOfFile(coordinates))
+    void Lines::advance(Coordinates &coordinates) {
+        if (isEndOfFile(coordinates))
             return;
-        if (m_lines.isEndOfLine(coordinates)) {
-            auto row = m_lines.lineIndexToRow(coordinates.m_line);
-            coordinates.m_line = m_lines.rowToLineIndex(row + 1);
+        if (isEndOfLine(coordinates)) {
+            auto row = lineIndexToRow(coordinates.m_line);
+            coordinates.m_line = rowToLineIndex(row + 1);
 
             coordinates.m_column = 0;
             return;
         }
-        auto &line = m_lines.m_unfoldedLines[coordinates.m_line];
+        auto &line = m_unfoldedLines[coordinates.m_line];
         i64 column = coordinates.m_column;
         std::string lineChar = line[column];
         auto incr = stringCharacterCount(lineChar);
@@ -640,7 +646,7 @@ namespace hex::ui {
         if (at.m_line >= size())
             return from;
 
-        auto &line = operator[](at.m_line);
+        auto &line = (*this)[at.m_line];
         auto charIndex = line.columnIndex(at.m_column);
 
         while (charIndex < (i32) line.m_chars.size() && isspace(line.m_chars[charIndex]))
@@ -661,7 +667,7 @@ namespace hex::ui {
         if (at.m_line >= size())
             return from;
 
-        auto &line = operator[](at.m_line);
+        auto &line = (*this)[at.m_line];
         auto charIndex = line.columnIndex(at.m_column);
 
         bool found = false;
@@ -678,131 +684,139 @@ namespace hex::ui {
         return foldedToUnfoldedCoords(lineIndexCoords(at.m_line + 1, charIndex));
     }
 
-    u32 Line::skipSpaces(i32 charIndex) {
-        u32 s;
-        for (s = 0; charIndex < (i32) m_chars.size() && m_chars[charIndex] == ' ' && (m_flags[charIndex] & ~(static_cast<u8>(FlagValues::Preprocessor) >> 1))== 0x00; ++s, ++charIndex);
-        return s;
-    }
-
-    u32 Lines::skipSpaces(const Coordinates &from) {
+    i32 Lines::leadingSpacesCount(const Coordinates &from) {
         auto lineIndex = from.m_line;
         if (lineIndex >= (i64) size())
             return 0;
         auto line = m_unfoldedLines[lineIndex];
-        auto charIndex = lineCoordsIndex(lineCoordinates(lineIndex, from.m_column));
-        return line.skipSpaces(charIndex);
+        auto charIndex = lineCoordsIndex(from);
+        return line.leadingSpacesCount(charIndex);
     }
 
-    bool MatchedDelimiter::setNearCursor(Lines *lines,const Coordinates &from) {
-        Coordinates fromCopy = from;
-        if (fromCopy.m_line >= lines->size())
-            return false;
-        if (m_nearCursor.m_line >= lines->size()) {
-            m_nearCursor = Invalid;
-            return false;
-        }
-        if (coordinatesNearDelimiter(lines, fromCopy)) {
-            m_nearCursor = fromCopy;
-            return true;
-        }
-        return false;
-    }
-
-    bool MatchedDelimiter::checkPosition(Lines *lines, Coordinates &from) {
-        auto start = lines->lineCoordinates(from);
-        auto lineIndex = start.m_line;
-        auto line = lines->operator[](lineIndex).m_chars;
-        auto colors = lines->operator[](lineIndex).m_colors;
-        if (!line.empty() && colors.empty())
-            return false;
-        auto result = lines->lineCoordsIndex(start);
-        auto character = line[result];
-        auto color = colors[result];
-        if ((s_separators.find(character) != std::string::npos && (static_cast<PaletteIndex>(color) == PaletteIndex::Separator || static_cast<PaletteIndex>(color) == PaletteIndex::WarningText)) ||
-            (s_operators.find(character)  != std::string::npos && (static_cast<PaletteIndex>(color) == PaletteIndex::Operator || static_cast<PaletteIndex>(color) == PaletteIndex::WarningText))) {
-            if (from != lines->lineIndexCoords(lineIndex + 1, result)) {
-                from = lines->lineIndexCoords(lineIndex + 1, result);
-                m_changed = true;
+    bool MatchedDelimiter::checkPosition(Lines *lines, const Coordinates &resultCoords) {
+        auto columnIndex = lines->lineCoordsIndex(resultCoords);
+        Flags flags(lines->m_unfoldedLines[resultCoords.m_line].m_flags[columnIndex]);
+        if (flags.m_delimiterFlags.isDelimiter() && flags.m_delimiterFlags.isActionable()) {
+            if (resultCoords != m_nearCursor) {
+                switchActivePosition(lines, m_nearCursor, false);
+                switchActivePosition(lines, m_matched, false);
+                m_nearCursor = resultCoords;
+                m_nearIsStart = flags.m_delimiterFlags.isStart();
+                m_active = true;
             }
-            m_active = true;
             return true;
         }
         return false;
     }
 
-    i32 MatchedDelimiter::detectDirection(Lines *lines, const Coordinates &from) {
+     Direction MatchedDelimiter::detectDirection(Lines *lines, const Coordinates &from) {
         auto start = lines->lineCoordinates(from);
-
-        i32 result = -2; // don't check either previous or current char
-
-        if (start == Invalid)
-            return result;
         auto lineIndex = start.m_line;
-        auto line = lines->operator[](lineIndex).m_chars;
+        Direction result = Direction::None;
+        Interval validLines(0,lines->size() - 1);
+        if (start == Invalid || !validLines.contains(lineIndex, Include::Both))
+            return result;
+        auto line = lines->m_unfoldedLines[lineIndex].m_chars;
+        Interval validColumns(0,line.size());
         auto charIndex = lines->lineCoordsIndex(start);
+        if (!validColumns.contains(charIndex, Include::Both))
+            return result;
         auto ch2 = line[charIndex];
         auto idx2 = s_delimiters.find(ch2);
-        if (charIndex == 0) {// no previous character on same line
-            if (idx2 == std::string::npos) // no delimiters found
-                return -2;// dont check either
+         // no previous character
+        if (charIndex == 0) {
+            // no delimiters
+            if (idx2 == std::string::npos)
+                return result;
             else
-                return 1; // check only current char
-        }
-        // cursor is not at first char in line.
+                return Direction::CurrentOnly;
+        }// charIndex > 0
         auto ch1 = line[charIndex - 1];
         auto idx1 = s_delimiters.find(ch1);
-        if (idx1 == std::string::npos && idx2 == std::string::npos) // no delimiters
-            return -2;
-        if (idx1 != std::string::npos && idx2 != std::string::npos) { //two delimiters detected
-            if (idx1 % 2) // closing delimiter + any delimiter
-                return -1; // check both directions, but check previous char first
-            else if (!(idx1 % 2) && !(idx2 % 2)) // opening delimiter + opening delimiter
-                return 0; // check both directions,  but current char first
-        } else if (idx1 != std::string::npos) // only first delimiter
-            return 1; // check only previous char
-        else  // only second delimiter
-            return 2; // check only current char
+         // no delimiters
+        if (idx1 == std::string::npos && idx2 == std::string::npos)
+            return result;
+        if (idx1 != std::string::npos && idx2 != std::string::npos) {
+            // closing delimiter + any delimiter
+            if (idx1 % 2)
+                return Direction::PreviousFirst;
+            // opening delimiter + opening delimiter
+            else if (!(idx1 % 2) && !(idx2 % 2))
+                return Direction::CurrentFirst;
+        // only first delimiter
+        } else if (idx1 != std::string::npos)
+            return Direction::PreviousOnly;
+        // only second delimiter
+        else
+            return Direction::CurrentOnly;
 
         return result;
     }
 
-    bool MatchedDelimiter::coordinatesNearDelimiter(Lines *lines, Coordinates &from) {
-        auto start = lines->lineCoordinates(from);
-        if (lines->isEmpty())
-            return false;
+    void MatchedDelimiter::switchActivePosition(Lines *lines, const Coordinates &position, bool state) {
+        auto pos = lines->lineCoordinates(position);
+        auto lineIndex = pos.m_line;
+        if (position == Invalid || position == InvalidEndCoordinates || lineIndex < 0 || lineIndex >= lines->size())
+            return;
 
-        if (start == Invalid)
+        auto columnIndex = lines->lineCoordsIndex(pos);
+        auto &line = lines->m_unfoldedLines[lineIndex];
+        if (columnIndex < 0 || columnIndex >= (i32) line.m_flags.size())
+            return;
+        Flags flags(line.m_flags[columnIndex]);
+
+        if (!flags.m_delimiterFlags.isActionable()) {
+            if (flags.m_delimiterFlags.isActive())
+                flags.m_delimiterFlags.setActive(false);
+            return;
+        }
+
+        if (flags.m_commentDirectiveFlags.m_value != Line::CommentDirectiveValues::NotACommentDirectiveFlag)
+            flags.m_delimiterFlags.setActive(false);
+        else
+            flags.m_delimiterFlags.setActive(state);
+
+        line.m_flags[columnIndex] = flags.operator u8();
+        line.m_colorized = false;
+    }
+
+    bool MatchedDelimiter::cursorNearDelimiter(Lines *lines) {
+        return coordinatesNearDelimiter(lines, lines->m_state.m_cursorPosition);
+    }
+
+    bool MatchedDelimiter::coordinatesNearDelimiter(Lines *lines, const Coordinates &from) {
+
+        auto start = lines->lineCoordinates(from);
+        if (lines->isEmpty() || start == Invalid)
             return false;
         auto lineIndex = start.m_line;
-        if(lineIndex >= (i64) lines->size())
-            return false;
         auto charIndex = lines->lineCoordsIndex(start);
+        Interval validLines(0, lines->size() - 1);
+        Interval validColumns(0,lines->m_unfoldedLines[lineIndex].m_chars.size());
+        if (!validLines.contains(lineIndex, Include::Both) || !validColumns.contains(charIndex, Include::Both))
+            return false;
         auto direction1 = detectDirection(lines, start);
         auto charCoords = lines->lineIndexCoords(lineIndex + 1, charIndex);
-        i32 direction2 = 1;
-        if (direction1 == -1 || direction1 == 1) {
+        auto direction2 = Direction::CurrentOnly;
+        if (direction1 == Direction::PreviousFirst || direction1 == Direction::CurrentOnly) {
             if (charCoords.m_column > 0) {
                 Coordinates position = lines->lineCoordinates(charCoords.m_line, charCoords.m_column - 1);
-                if (checkPosition(lines, position)) {
-                    from = position;
+                if (checkPosition(lines, position))
                     return true;
-                }
             }
-            if (direction1 == -1)
-                direction2 = 0;
-        } else if (direction1 == 2 || direction1 == 0) {
+            if (direction1 == Direction::PreviousFirst)
+                direction2 = Direction::CurrentFirst;
+        } else if (direction1 == Direction::PreviousOnly || direction1 == Direction::CurrentFirst) {
             if (checkPosition(lines, charCoords))
                 return true;
-            if (direction1 == 0)
-                direction2 = -1;
+            if (direction1 == Direction::CurrentFirst)
+                direction2 = Direction::PreviousFirst;
         }
-        if (direction2 != 1) {
-            if (charCoords.m_column + direction2 >= 0) {
-                auto position = lines->lineCoordinates(charCoords.m_line, charCoords.m_column + direction2);
-                if (checkPosition(lines, position)) {
-                    from = position;
+        if (direction2 != Direction::CurrentOnly) {
+            if (charCoords.m_column + static_cast<i32>(direction2) >= 0) {
+                auto position = lines->lineCoordinates(charCoords.m_line, charCoords.m_column + static_cast<i32>(direction2));
+                if (checkPosition(lines, position))
                     return true;
-                }
             }
         }
         u64 result;
@@ -816,227 +830,97 @@ namespace hex::ui {
             result = strLine.find_last_not_of(' ', charIndex - 1);
         if (result != std::string::npos) {
             auto resultCoords = lines->lineIndexCoords(lineIndex + 1, result);
-            if (checkPosition(lines, resultCoords)) {
-                from = resultCoords;
+            if (checkPosition(lines, resultCoords))
                 return true;
-            }
         }
         result = strLine.find_first_not_of(' ', charIndex);
         if (result != std::string::npos) {
             auto resultCoords = lines->lineIndexCoords(lineIndex + 1, result);
-            if (checkPosition(lines, resultCoords)) {
-                from = resultCoords;
+            if (checkPosition(lines, resultCoords))
                 return true;
-            }
         }
-        if (isActive() && m_nearCursor != Invalid && m_matched != Invalid &&
-                m_nearCursor.m_line > 0 && m_nearCursor.m_line < lines->size() &&
-                m_matched.m_line > 0 && m_matched.m_line < lines->size()) {
-            lines->m_unfoldedLines[m_nearCursor.m_line].m_colorized = false;
-            lines->m_unfoldedLines[m_matched.m_line].m_colorized = false;
+        if (isActive()) {
+            switchActivePosition(lines, m_nearCursor, false);
+            switchActivePosition(lines, m_matched, false);
+            m_active = false;
+        }
+        if (!isActive()) {
             m_nearCursor = Invalid;
             m_matched = Invalid;
-            m_active = false;
-            lines->colorize();
         }
         return false;
     }
 
     Line *MatchedDelimiter::getLine(Lines *lines, i32 lineIndex, bool folded) {
         if (folded)
-            return &lines->operator[](lineIndex);
+            return &((*lines)[lineIndex]);
 
         return &lines->m_unfoldedLines[lineIndex];
     }
 
-    Coordinates MatchedDelimiter::findMatchingDelimiter(Lines *lines, Coordinates &from, bool folded) {
-        Coordinates start;
-        Coordinates result = Invalid;
-        if (!folded)
-            start = from;
-        else
-            start = lines->unfoldedToFoldedCoords(lines->lineCoordinates(from));
-        if (start == Invalid) {
-            m_active = false;
-            return result;
-        }
-        result = start;
-        auto lineIndex = start.m_line;
-        auto row = lines->lineIndexToRow(lineIndex);
-        auto maxLineIndex = lines->size() - 1;
-        auto charIndex = lines->lineCoordsIndex(start);
-        Line *line = getLine(lines, lineIndex, folded);
+    void MatchedDelimiter::findMatchingDelimiter(Lines *lines) {
+        bool active = false;
+        Coordinates matched;
 
-        auto idx = s_delimiters.find_first_of(line->m_chars[charIndex]);
-        if (idx == std::string::npos) {
-            if (m_active) {
-                m_active = false;
-                lines->colorize();
+        // First check if match is on same line.
+        auto result = lines->findLineDelimiterMatches(m_nearCursor.m_line);
+
+        for (auto &match: result) {
+            if (m_nearIsStart && match.m_start == m_nearCursor.m_column) {
+                matched = lines->lineCoordinates(m_nearCursor.m_line, match.m_end);
+                active = true;
+                break;
             }
-            return Invalid;
-        }
-
-        std::string auxiliaryDelimiters, delimiters = std::string(1,s_delimiters[idx ^ 1]);
-        delimiters += s_delimiters[idx];
-        i32 direction = 1 - ((idx & 1) << 1);
-        i32 auxDepth = 0;
-
-        char color1, auxColor = static_cast<char>(PaletteIndex::Separator);
-        bool firstTimeAux = false;
-        bool useIdx = false;
-        if (idx > 5) {
-            auxiliaryDelimiters += s_delimiters[(idx - 6) ^ 1];
-            auxiliaryDelimiters += s_delimiters[idx - 6];
-            firstTimeAux = true;
-            color1 = static_cast<char>(PaletteIndex::Operator);
-        } else
-            color1 = static_cast<char>(PaletteIndex::Separator);
-        char color = static_cast<char>(PaletteIndex::WarningText);
-        u64 auxIdx;
-        i32 depth = 1;
-        if (charIndex == (i64) (line->size() - 1) * ((1 + direction) >> 1)) {
-
-            if (folded) {
-                row += direction;
-                lineIndex = lines->rowToLineIndex(row);
-            } else
-                lineIndex += direction;
-
-            if (row < 0 ||lineIndex < 0 || lineIndex > (i64) maxLineIndex) {
-                m_active = false;
-                return Invalid;
+            if (!m_nearIsStart && match.m_end == m_nearCursor.m_column) {
+                matched = lines->lineCoordinates(m_nearCursor.m_line, match.m_start);
+                active = true;
+                break;
             }
-
-            line = getLine(lines, lineIndex, folded);
-
-            charIndex = (line->size() - 1) * ((1 - direction) >> 1) - direction;
         }
-        for (i32 i = charIndex + direction;; i += direction) {
-            if (auxDepth > 0 || firstTimeAux) {
-                if (direction == 1) {
-                    auxIdx = line->m_chars.find_first_of(auxiliaryDelimiters, i);
-                    if (firstTimeAux) {
-                        idx = line->m_chars.find_first_of(delimiters, i);
-                        if (idx < auxIdx)
-                            useIdx = true;
-                        firstTimeAux = false;
-                    }
-                } else {
-                    auxIdx = line->m_chars.find_last_of(auxiliaryDelimiters, i);
-                    if (firstTimeAux) {
-                        idx = line->m_chars.find_last_of(delimiters, i);
-                        if (idx > auxIdx)
-                            useIdx = true;
-                        firstTimeAux = false;
-                    }
-                }
-            } else
-                auxIdx = std::string::npos;
 
-            if (!useIdx && auxIdx != std::string::npos) {
-                if (line->m_chars[auxIdx] == auxiliaryDelimiters[1] && (line->m_colors[auxIdx] == color || line->m_colors[auxIdx] == auxColor)) {
-                    ++auxDepth;
-                    i = auxIdx;
-                } else if (line->m_chars[auxIdx] == auxiliaryDelimiters[0] && (line->m_colors[auxIdx] == color || line->m_colors[auxIdx] == auxColor)) {
-                    --auxDepth;
-                    if (auxDepth >= 0)
-                        i = auxIdx;
-                }
-            } else {
-                if (!useIdx) {
-                    if (direction == 1)
-                        idx = line->m_chars.find_first_of(delimiters, i);
-                    else
-                        idx = line->m_chars.find_last_of(delimiters, i);
-                } else
-                    useIdx = false;
-
-                if (idx != std::string::npos) {
-                    if (line->m_chars[idx] == delimiters[1] && (line->m_colors[idx] == color || line->m_colors[idx] == color1)) {
-                        ++depth;
-                        i = idx;
-                    } else if (line->m_chars[idx] == delimiters[0] && (line->m_colors[idx] == color || line->m_colors[idx] == color1)) {
-                        --depth;
-                        if (depth == 0) {
-                            if (!folded)
-                                result = lines->lineIndexCoords(lineIndex + 1, idx);
-                            else
-                                result = lines->foldedToUnfoldedCoords(lines->lineIndexCoords(lineIndex + 1, idx));
-                            m_active = true;
-                            break;
-                        }
-                        i = idx;
+        if (!active) {
+            auto nearDelimiter = lines->at(m_nearCursor);
+            std::string::size_type idx;
+            if (m_nearIsStart)
+                idx = s_openDelimiters.find(nearDelimiter);
+            else
+                idx = s_closeDelimiters.find(nearDelimiter);
+            for (auto block: lines->m_codeBlocks.m_blocks) {
+                if (idx != std::string::npos && block.contains(m_nearCursor, Include::Both) && lines->m_codeBlocks.m_terminated[block] && lines->m_codeBlocks.m_actionable[block]) {
+                    if (m_nearIsStart) {
+                        auto matchedDelimiter = lines->at(block.m_end);
+                        if (matchedDelimiter != s_closeDelimiters[idx])
+                            continue;
+                        matched = block.m_end;
                     } else {
-                        i = idx;
+                        auto delimCoords = lines->m_codeBlocks.m_delimiterRanges[block];//lines->findDelimiterCoordinates(block);
+                        auto matchedDelimiter = lines->at(delimCoords.m_start);
+                        if (matchedDelimiter != s_openDelimiters[idx])
+                            continue;
+                        matched = delimCoords.m_start;
                     }
-                } else {
-                    i = (line->size() - 1) * ((1 + direction) >> 1);
-                }
-            }
-            if ((direction * i) >= (i32) ((line->size() - 1) * ((1 + direction) >> 1))) {
-                if (lines->rowToLineIndex(row) == (i64) maxLineIndex * ((1 + direction) >> 1)) {
-                    if (m_active) {
-                        m_active = false;
-                        m_changed = true;
-                    }
+                    active = true;
                     break;
-                } else {
-                    if (!folded) {
-                        lineIndex += direction;
-                    } else {
-                        row += direction;
-                        lineIndex = lines->rowToLineIndex(row);
-                    }
-                    if (lineIndex < 0 || lineIndex >= (i64) lines->size()) {
-                        if (m_active) {
-                            m_active = false;
-                            m_changed = true;
-                        }
-                        return Invalid;
-                    }
-
-                    line = getLine(lines, lineIndex, folded);
-
-                    i = (line->size() - 1) * ((1 - direction) >> 1) - direction;
                 }
             }
         }
-
-        return result;
-    }
-
-    void MatchedDelimiter::findMatchingDelimiter(Lines *lines, bool folded) {
-        Coordinates from = m_nearCursor;
-        Coordinates result = findMatchingDelimiter(lines, from, folded);
-        if (result != Invalid) {
-            if (result != m_matched || hasChanged()) {
-                from = result;
-                Coordinates nearCursor = findMatchingDelimiter(lines, from, folded);
-                if (nearCursor != m_nearCursor) {
-                    m_active = false;
-                    return;
-                }
-                m_matched = result;
-                auto linesSize = (i32) lines->m_unfoldedLines.size();
-                auto matchedLine = m_matched.m_line;
-                auto nearLine = m_nearCursor.m_line;
-                if (matchedLine < 0 || matchedLine >= linesSize || nearLine < 0 || nearLine >= linesSize) {
-                    m_active = false;
-                    return;
-                }
-                i32 matchedLineSize = lines->m_unfoldedLines[matchedLine].size();
-                i32 nearLineSize = lines->m_unfoldedLines[nearLine].size();
-                auto matchedColumn = m_matched.m_column;
-                auto nearColumn = m_nearCursor.m_column;
-                if (matchedColumn < 0 || matchedColumn >= matchedLineSize || nearColumn < 0 || nearColumn >= nearLineSize) {
-                    m_active = false;
-                    return;
-                }
-                lines->m_unfoldedLines[m_nearCursor.m_line].m_colorized = false;
-                lines->m_unfoldedLines[m_matched.m_line].m_colorized = false;
-
-                lines->colorize();
-                m_changed = false;
+        if (active) {
+            if (m_active)
+                switchActivePosition(lines, m_matched, false);
+            else
+                m_active = active;
+            m_matched = matched;
+            switchActivePosition(lines, m_nearCursor, true);
+            switchActivePosition(lines, m_matched, true);
+        } else {
+            m_active = false;
+            if (m_nearCursor != Invalid) {
+                switchActivePosition(lines, m_nearCursor, false);
+                m_nearCursor = Invalid;
+            }
+            if (m_matched != Invalid) {
+                switchActivePosition(lines, m_matched, false);
+                m_matched = Invalid;
             }
         }
     }

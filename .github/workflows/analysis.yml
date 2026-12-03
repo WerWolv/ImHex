@@ -26,14 +26,15 @@ jobs:
         languages: 'cpp'
 
     - name: 📜 Setup ccache
-      uses: hendrikmuhs/ccache-action@v1.2.23
+      uses: hendrikmuhs/ccache-action@v1.2.26
       with:
         key: ${{ runner.os }}-analysis-build-${{ github.run_id }}
         restore-keys: ${{ runner.os }}-analysis-build
         max-size: 50M
+        save: ${{ github.event_name != 'pull_request' }}
 
     - name: 📜 Restore CMakeCache
-      uses: actions/cache@v6
+      uses: ./.github/actions/cache
       with:
         path: |
           build/CMakeCache.txt
@@ -43,6 +44,7 @@ jobs:
       run: |
         sudo apt update
         sudo bash dist/get_deps_debian.sh
+        sudo apt install -y nettle-dev
 
     - name: 🛠️ Build
       run: |
@@ -51,6 +53,7 @@ jobs:
         cd build
         CC=gcc-16 CXX=g++-16 cmake                \
           -DCMAKE_BUILD_TYPE=$BUILD_TYPE          \
+          -DCRYPTO_BACKEND=nettle                 \
           -DCMAKE_INSTALL_PREFIX="$PWD/install"   \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache      \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache    \

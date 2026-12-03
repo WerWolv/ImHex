@@ -350,7 +350,6 @@
     "hex.builtin.popup.error.file_dialog.portal": "",
     "hex.builtin.popup.error.project.load": "",
     "hex.builtin.popup.error.project.load.file_not_found": "",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "",
     "hex.builtin.popup.error.project.save": "",
     "hex.builtin.popup.error.read_only": "Não foi possível obter acesso de gravação. Arquivo aberto no modo somente leitura.",
     "hex.builtin.popup.error.task_exception": "",
