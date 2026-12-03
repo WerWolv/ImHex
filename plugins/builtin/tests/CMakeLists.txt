@@ -25,6 +25,7 @@ set(AVAILABLE_TESTS
     Project/AutosaveRetriesAndExplicitSaveWins
     Project/RecentIdentityUsesFullPath
     Encoding/ChooserLabels
+    PatternLanguage/ReadStringDecodesPragmaEncoding
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND AVAILABLE_TESTS Project/TemporaryPromotion)
