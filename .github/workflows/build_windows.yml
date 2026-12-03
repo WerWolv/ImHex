@@ -87,7 +87,6 @@ jobs:
           -DUSE_SYSTEM_CAPSTONE=ON                                                \
           -DUSE_SYSTEM_MD4C=ON                                                    \
           -DIMHEX_GENERATE_PDBS=ON                                                \
-          -DIMHEX_REPLACE_DWARF_WITH_PDB=ON                                       \
           -DDOTNET_EXECUTABLE="C:/Program Files/dotnet/dotnet.exe"                \
           -DCPACK_WIX_ROOT="$(echo "$USERPROFILE" | tr '\\' '/')/.dotnet/tools"   \
           ..

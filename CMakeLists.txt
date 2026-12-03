@@ -29,7 +29,6 @@ option(IMHEX_ENABLE_STD_ASSERTS         "Enable debug asserts in the C++ std lib
 ## Debug info
 option(IMHEX_COMPRESS_DEBUG_INFO        "Compress debug information"                                                                    ON )
 option(IMHEX_GENERATE_PDBS              "Enable generating PDB files in non-debug builds (Windows only)"                                OFF)
-option(IMHEX_REPLACE_DWARF_WITH_PDB     "Remove DWARF information from binaries when generating PDBS (Windows only)"                    OFF)
 option(IMHEX_STRICT_WARNINGS            "Enable most available warnings and treat them as errors"                                       ON )
 option(IMHEX_DISABLE_STACKTRACE         "Disables support for printing stack traces"                                                    OFF)
 set   (CRYPTO_BACKEND                   "mbedtls" CACHE STRING "Crypto backend to use (mbedtls or nettle)"                                 )
