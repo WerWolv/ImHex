@@ -147,6 +147,10 @@ addDefineToSource(source/api/imhex_api.cpp "IMHEX_VERSION=\"${IMHEX_VERSION_STRI
 string(TIMESTAMP IMHEX_BUILD_DATE UTC)
 addDefineToSource(source/api/imhex_api.cpp "IMHEX_BUILD_DATE=\"${IMHEX_BUILD_DATE}\"")
 
+# fs.cpp pulls in GLFW/X11 headers that #define Status and None, which breaks
+# other members of its unity batch. Compile it standalone.
+set_source_files_properties(source/helpers/fs.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 enableUnityBuild(libimhex)
 setupCompilerFlags(libimhex)
 

@@ -22,6 +22,11 @@ endif()
 add_subdirectory(${EXTERNAL_LIBS_FOLDER}/disassembler ${CMAKE_CURRENT_BINARY_DIR}/disassembler EXCLUDE_FROM_ALL)
 setupCompilerFlags(libdisassembler)
 
+# custom_architectures.cpp defines a local visitor type inside an anonymous
+# namespace; when merged into the plugin's unity TU, GCC 14 reports
+# -Wsubobject-linkage for the derived class. Compile it standalone.
+set_source_files_properties(source/content/disassemblers/custom_architectures.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 add_imhex_plugin(
     NAME
         disassembler
