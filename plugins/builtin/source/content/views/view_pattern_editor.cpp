@@ -1918,7 +1918,8 @@ namespace hex::plugin::builtin {
                                 break;
                             }
 
-                            variable.cases.append_range(enumDecl->getEntries() | std::views::keys);
+                            for (const auto &key : enumDecl->getEntries() | std::views::keys)
+                                variable.cases.push_back(key);
                             break;
                         }
 
