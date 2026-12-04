@@ -36,7 +36,7 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
         submodules: recursive
@@ -51,7 +51,7 @@ jobs:
         save: ${{ github.event_name != 'pull_request' }}
 
     - name: 🟦 Install msys2
-      uses: msys2/setup-msys2@v2
+      uses: msys2/setup-msys2@v2.34.0
       with:
         msystem: ${{ matrix.msystem }}
 
@@ -61,7 +61,7 @@ jobs:
         dist/get_deps_msys2.sh
 
     - name: ⬇️ Install .NET
-      uses: actions/setup-dotnet@v6
+      uses: actions/setup-dotnet@v6.1.0
       with:
         dotnet-version: '10.0.105'
 
@@ -151,14 +151,14 @@ jobs:
         rm -rf cv2pdb
 
     - name: 🗝️ Generate build provenance attestations
-      uses: actions/attest-build-provenance@v4
+      uses: actions/attest-build-provenance@v4.2.2
       if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
       with:
         subject-path: |
           imhex-*.msi
 
     - name: ⬆️ Upload Windows Installer
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       id: upload-installer
       with:
         if-no-files-found: error
@@ -167,7 +167,7 @@ jobs:
           imhex-*.msi
 
     - name: ⬆️ Upload Portable ZIP
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         if-no-files-found: error
         name: Windows Portable ${{ matrix.architecture_name }}
@@ -193,7 +193,7 @@ jobs:
 
     - name: ⬆️ Upload NoGPU Portable ZIP
       if: ${{ matrix.architecture_name == 'x86_64' && hashFiles('build/install/opengl32.dll') != '' }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         if-no-files-found: error
         name: Windows Portable NoGPU ${{ matrix.architecture_name }}
@@ -226,7 +226,7 @@ jobs:
 
     steps:
       - name: 🧰 Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
@@ -248,7 +248,7 @@ jobs:
         uses: lukka/get-cmake@v4.5.1
 
       - name: 📦 Install vcpkg
-        uses: friendlyanon/setup-vcpkg@v1
+        uses: friendlyanon/setup-vcpkg@v1.7.0
         with:
           committish: 9e593bb18ea69cc5095e012465dcd675a822ed0d
           cache-key: vcpkg-${{matrix.runner_os}}-${{github.sha}}
@@ -256,7 +256,7 @@ jobs:
             vcpkg-${{matrix.runner_os}}-
 
       - name: ⬇️ Install .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: '8.0.100'
 
@@ -310,14 +310,14 @@ jobs:
           mv ImHex-*.msi ../imhex-${{ env.IMHEX_VERSION }}-Windows-MSVC-${{ matrix.architecture_name }}.msi
 
       - name: 🗝️ Generate build provenance attestations
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v4.2.2
         if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
         with:
           subject-path: |
             imhex-*.msi
 
       - name: ⬆️ Upload Windows Installer
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         if: false # The MSVC builds should not really be used, they're still packaged for testing’s sake though
         with:
           if-no-files-found: error
@@ -342,13 +342,13 @@ jobs:
 
     steps:
       - name: 🧰 Checkout ImHex
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           path: imhex
 
       - name: 🟦 Install msys2
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@v2.34.0
         with:
           msystem: ucrt64
 
@@ -358,7 +358,7 @@ jobs:
           imhex/dist/get_deps_msys2.sh
 
       - name: 🧰 Checkout ImHex-Plugin-Template
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           repository: WerWolv/ImHex-Plugin-Template
@@ -366,7 +366,7 @@ jobs:
           path: template
 
       - name: ⬇️ Download artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: Windows Portable x86_64
           path: out

@@ -13,7 +13,7 @@ jobs:
     name: 🌃 Update Nightly Release
     steps:
       - name: 🧰 Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           path: ImHex
           fetch-depth: 0
@@ -113,7 +113,7 @@ jobs:
 
       - name: ⬇️ Install Snapcraft
         if: ${{ steps.check_commits.outputs.should_run == 'true' }}
-        uses: canonical/craft-actions/snapcraft/setup@v1
+        uses: canonical/craft-actions/snapcraft/setup@v1.1.0
 
       - name: ⬆️ Publish x86_64 Snap package
         if: ${{ steps.check_commits.outputs.should_run == 'true' }}
@@ -140,7 +140,7 @@ jobs:
     steps:
      - name: ✉️ Dispatch Landing page update
        if: ${{ env.WEBSITE_DISPATCH_TOKEN != '' }}
-       uses: peter-evans/repository-dispatch@v4
+       uses: peter-evans/repository-dispatch@v4.0.1
        with:
          token: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
          repository: WerWolv/ImHexWebsite
