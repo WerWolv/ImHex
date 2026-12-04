@@ -22,6 +22,7 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           path: ImHex
 
       - name: 📜 Verify version and set version variable
@@ -81,6 +82,7 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           path: ImHex
           submodules: recursive
 
@@ -196,6 +198,7 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           path: ImHex
 
       - name: ⬇️ Download artifacts

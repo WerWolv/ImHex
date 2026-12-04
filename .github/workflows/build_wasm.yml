@@ -13,6 +13,7 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: 📁 Cache docker /cache
@@ -90,6 +91,8 @@ jobs:
     steps:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: 🌍 Deploy WebAssembly Build to GitHub Pages
         id: deployment
@@ -113,6 +116,8 @@ jobs:
     steps:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: ⬇️ Download artifact
         uses: actions/download-artifact@v8

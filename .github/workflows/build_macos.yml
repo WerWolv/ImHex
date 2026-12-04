@@ -21,6 +21,7 @@ jobs:
     - name: 🧰 Checkout
       uses: actions/checkout@v7
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: 📜 Set version variable
@@ -158,6 +159,7 @@ jobs:
     - name: 🧰 Checkout
       uses: actions/checkout@v7
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: 📁 Restore docker /cache
