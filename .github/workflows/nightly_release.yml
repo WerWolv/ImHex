@@ -114,7 +114,7 @@ jobs:
 
       - name: ⬇️ Install Snapcraft
         if: ${{ steps.check_commits.outputs.should_run == 'true' }}
-        uses: canonical/craft-actions/snapcraft/setup@main
+        uses: canonical/craft-actions/snapcraft/setup@v1
 
       - name: ⬆️ Publish x86_64 Snap package
         if: ${{ steps.check_commits.outputs.should_run == 'true' }}
