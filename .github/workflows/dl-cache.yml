@@ -12,6 +12,9 @@ on:
         type: string
 jobs:
   cache-download:
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout

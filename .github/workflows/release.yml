@@ -1,6 +1,3 @@
-permissions:
-  contents: write
-
 name: Release
 
 on:
@@ -16,6 +13,8 @@ on:
 
 jobs:
   release-update-repos:
+    permissions:
+      contents: read
     runs-on: ubuntu-26.04
     name: Release Update Repos
 
@@ -72,6 +71,8 @@ jobs:
           skipIfReleaseExists: true
 
   release-upload-artifacts:
+    permissions:
+      contents: write
     runs-on: ubuntu-26.04
     name: Release Upload Artifacts
     outputs:
@@ -186,6 +187,8 @@ jobs:
           files: '*'
 
   release-update-aur:
+    permissions:
+      contents: read
     name: Release update AUR package
     needs: release-upload-artifacts
     runs-on: ubuntu-26.04
@@ -228,6 +231,8 @@ jobs:
           ssh_keyscan_types: rsa,ecdsa,ed25519
 
   release-update-winget:
+    permissions:
+      contents: read
     name: Release update winget package
     needs: release-upload-artifacts
     runs-on: windows-latest
@@ -252,6 +257,8 @@ jobs:
           }
 
   release-update-snapstore:
+    permissions:
+      contents: read
     name: Release update snapstore package
     needs: release-upload-artifacts
     runs-on: ubuntu-26.04
