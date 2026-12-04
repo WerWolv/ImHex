@@ -34,7 +34,6 @@ jobs:
     - name: 🧰 Checkout
       uses: actions/checkout@v7
       with:
-        persist-credentials: false
         submodules: recursive
 
     - name: 📜 Setup ccache
@@ -119,7 +118,6 @@ jobs:
     - name: 🧰 Checkout
       uses: actions/checkout@v7
       with:
-        persist-credentials: false
         submodules: recursive
 
     - name: Check langs

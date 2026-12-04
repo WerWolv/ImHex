@@ -35,11 +35,10 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
-          persist-credentials: false
           submodules: recursive
 
       - name: 📁 Cache docker /cache
-        uses: ./.github/actions/cache
+        uses: $/.github/actions/cache
         with:
           path: cache
           key: appimage-ccache-${{ matrix.architecture }}-${{ github.run_id }}
@@ -96,7 +95,6 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
-          persist-credentials: false
           sparse-checkout: dist/AppImage/test
 
       - name: ⬇️ Download AppImage
