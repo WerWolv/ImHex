@@ -8,8 +8,6 @@
 #include <wolv/net/socket_server.hpp>
 
 #include <nlohmann/json.hpp>
-#include <romfs/romfs.hpp>
-#include <toasts/toast_notification.hpp>
 
 namespace hex::plugin::builtin {
 

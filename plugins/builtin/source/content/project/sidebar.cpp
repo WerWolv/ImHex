@@ -1,7 +1,6 @@
 #include <content/project/internal.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 
 #include <hex/api/content_registry/file_type_handler.hpp>
@@ -17,7 +16,6 @@
 #include <hex/providers/provider.hpp>
 #include <hex/ui/imgui_imhex_extensions.h>
 
-#include <fonts/fonts.hpp>
 #include <fonts/tabler_icons.hpp>
 #include <fonts/vscode_icons.hpp>
 #include <popups/popup_question.hpp>

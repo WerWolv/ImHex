@@ -1,10 +1,7 @@
 #include "content/popups/hex_editor/popup_hex_editor_page_size.hpp"
 #include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/user_interface.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
 namespace hex::plugin::builtin {
 

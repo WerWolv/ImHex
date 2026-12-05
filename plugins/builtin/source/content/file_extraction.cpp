@@ -1,4 +1,3 @@
-#include <hex/helpers/fs.hpp>
 
 #include <wolv/io/file.hpp>
 #include <romfs/romfs.hpp>

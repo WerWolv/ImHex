@@ -1,6 +1,5 @@
 #include <hex/providers/provider.hpp>
 
-#include <hex.hpp>
 #include <hex/api/events/events_provider.hpp>
 #include <hex/api/events/events_interaction.hpp>
 #include <hex/api/content_registry/settings.hpp>

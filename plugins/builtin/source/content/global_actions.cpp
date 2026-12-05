@@ -7,13 +7,11 @@
 #include <hex/api/imhex_api/provider.hpp>
 #include <hex/api/project_manager.hpp>
 #include <hex/helpers/fs.hpp>
-#include <hex/helpers/logger.hpp>
 #include <hex/providers/provider.hpp>
 
 #include <popups/popup_question.hpp>
 #include <toasts/toast_notification.hpp>
 #include <wolv/utils/string.hpp>
-#include <algorithm>
 
 namespace hex::plugin::builtin {
 

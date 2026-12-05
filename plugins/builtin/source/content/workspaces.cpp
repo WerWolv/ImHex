@@ -2,7 +2,6 @@
 #include <hex/api/task_manager.hpp>
 #include <hex/api/workspace_manager.hpp>
 
-#include <hex/helpers/fs.hpp>
 
 namespace hex::plugin::builtin {
 

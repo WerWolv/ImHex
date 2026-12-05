@@ -18,7 +18,6 @@
 #include <hex/api/events/requests_interaction.hpp>
 
 #include <pl/patterns/pattern.hpp>
-#include <pl/core/lexer.hpp>
 #include <pl/core/ast/ast_node_variable_decl.hpp>
 #include <pl/core/ast/ast_node_builtin_type.hpp>
 #include <pl/core/ast/ast_node_enum.hpp>
@@ -27,11 +26,9 @@
 #include <hex/helpers/fs.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/magic.hpp>
-#include <hex/helpers/binary_pattern.hpp>
 #include <hex/helpers/default_paths.hpp>
 #include <hex/helpers/file_attached_data.hpp>
 
-#include <hex/providers/memory_provider.hpp>
 
 #include <popups/popup_question.hpp>
 #include <popups/popup_file_chooser.hpp>
@@ -56,7 +53,6 @@
 #include <hex/helpers/unicode.hpp>
 #include <content/text_highlighting/pattern_language.hpp>
 
-#include <fmt/chrono.h>
 
 // Specialization for std::chrono::duration<double>
 template <>

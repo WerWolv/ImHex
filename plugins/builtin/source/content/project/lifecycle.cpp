@@ -8,7 +8,6 @@
 #include <hex/api/imhex_api/provider.hpp>
 #include <hex/api/project_manager.hpp>
 #include <hex/helpers/fmt.hpp>
-#include <hex/helpers/fs.hpp>
 #include <hex/helpers/logger.hpp>
 #include <hex/providers/file_backed_provider_data.hpp>
 #include <hex/providers/provider.hpp>

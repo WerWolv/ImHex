@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <ui/text_editor.hpp>
-#include <hex/helpers/utils.hpp>
 #include <hex/helpers/logger.hpp>
 
 namespace hex::ui {

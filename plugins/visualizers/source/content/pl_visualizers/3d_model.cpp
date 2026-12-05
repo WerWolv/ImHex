@@ -12,7 +12,6 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <hex/helpers/opengl.hpp>
-#include <opengl_support.h>
 
 #include <algorithm>
 #include <numbers>

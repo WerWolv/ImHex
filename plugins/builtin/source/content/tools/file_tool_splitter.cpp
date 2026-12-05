@@ -1,4 +1,3 @@
-#include <hex/helpers/http_requests.hpp>
 #include <hex/helpers/fmt.hpp>
 #include <hex/helpers/literals.hpp>
 #include <hex/helpers/fs.hpp>

@@ -3,7 +3,6 @@
 #include <hex/helpers/fmt.hpp>
 
 #include <hex/api/localization_manager.hpp>
-#include <hex/providers/provider.hpp>
 
 namespace hex::dp {
 

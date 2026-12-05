@@ -3,11 +3,9 @@
 #include <hex/api/content_registry/provider.hpp>
 #include <hex/helpers/logger.hpp>
 
-#include <pl/api.hpp>
 
 #include <romfs/romfs.hpp>
 
-#include <libssh2.h>
 #include <content/helpers/sftp_client.hpp>
 #include <content/providers/ssh_provider.hpp>
 

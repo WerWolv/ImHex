@@ -1,6 +1,5 @@
 #include <hex/api/content_registry/pattern_language.hpp>
 
-#include <hex/helpers/http_requests.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/fmt.hpp>
 

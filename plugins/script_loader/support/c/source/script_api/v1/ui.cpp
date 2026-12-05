@@ -7,7 +7,6 @@
 
 #include <hex/ui/popup.hpp>
 
-#include <hex/helpers/utils.hpp>
 #include <hex/ui/view.hpp>
 
 #include <popups/popup_notification.hpp>

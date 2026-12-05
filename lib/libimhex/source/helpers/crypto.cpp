@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <bit>
-#include <span>
 
 namespace hex::crypt {
     using namespace std::placeholders;

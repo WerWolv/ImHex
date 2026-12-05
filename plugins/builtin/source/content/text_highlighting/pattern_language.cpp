@@ -1,13 +1,9 @@
 #include <algorithm>
 #include <content/text_highlighting/pattern_language.hpp>
-#include <pl/core/ast/ast_node_type_decl.hpp>
 #include <pl/core/tokens.hpp>
-#include <hex/helpers/utils.hpp>
 #include <wolv/utils/string.hpp>
-#include <iostream>
 #include <content/views/view_pattern_editor.hpp>
 #include <pl/pattern_language.hpp>
-#include <toasts/toast_notification.hpp>
 
 
 
