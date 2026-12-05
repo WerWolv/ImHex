@@ -273,12 +273,12 @@ TEST_SEQUENCE("Providers/ReadWrite") {
     TEST_ASSERT(provider.isDataDirty());
     TEST_ASSERT(!provider.isMetadataDirty());
 
-    char buf[] = "\x99\x99"; // temporary value that should be overwriten
+    char buf[] = "\x99\x99"; // temporary value that should be overwritten
     provider.read(0, buf, 2);
     TEST_ASSERT(std::equal(buf, buf+2, "\x00\x00"));
 
     provider.write(0, "\xFF\xFF", 2);
-    char buf2[] = "\x99\x99"; // temporary value that should be overwriten
+    char buf2[] = "\x99\x99"; // temporary value that should be overwritten
     provider.read(0, buf2, 2);
     TEST_ASSERT(std::equal(buf2, buf2+2, "\xFF\xFF"));
 
