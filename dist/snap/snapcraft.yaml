@@ -130,8 +130,6 @@ parts:
       - mesa-2604
     source: https://github.com/canonical/gpu-snap.git
     plugin: dump
-    build-packages:
-      - patchelf
     override-prime: |
       craftctl default
       test -x "${CRAFT_PRIME}/bin/gpu-2604-provider-wrapper"
