@@ -28,7 +28,6 @@ apps:
     environment:
       LD_LIBRARY_PATH: '$SNAP/usr/local/lib:$LD_LIBRARY_PATH'
       __EGL_VENDOR_LIBRARY_DIRS: '/usr/share/glvnd/egl_vendor.d'
-      GLYCIN_DATA_DIR: '$SNAP/usr/share'
       LIBDECOR_PLUGIN_DIR: '$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libdecor/plugins-1'
       PATH: '$SNAP/usr/local/bin:$SNAP/usr/bin:$PATH'
       XDG_DATA_DIRS: '$SNAP/usr/local/share:$SNAP/usr/share:$XDG_DATA_DIRS'
@@ -106,8 +105,6 @@ parts:
       - liblz4-1
       - libssh2-1t64
       - libnotify-bin
-      - zenity
-      - glycin-loaders
       - libdecor-0-0
       - libdecor-0-plugin-1-gtk
     prime:
@@ -119,7 +116,6 @@ parts:
       - -usr/local/lib/**/*.la
       - -usr/share/doc/*
       - -usr/share/man/*
-      - -usr/bin/bwrap
   mesa-2604:
     plugin: nil
     stage-snaps:
@@ -134,8 +130,6 @@ parts:
       - mesa-2604
     source: https://github.com/canonical/gpu-snap.git
     plugin: dump
-    build-packages:
-      - patchelf
     override-prime: |
       craftctl default
       test -x "${CRAFT_PRIME}/bin/gpu-2604-provider-wrapper"
@@ -156,19 +150,5 @@ parts:
       exec "$provider" "$@"
       EOF
       chmod 0755 "${CRAFT_PRIME}/bin/gpu-2604-wrapper"
-      mesa_lib="\$ORIGIN/../../../../mesa-2604/usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}"
-      for loader in "${CRAFT_PRIME}"/usr/libexec/glycin-loaders/*/glycin-*; do
-        loader_rpath=$(patchelf --print-rpath "$loader")
-        patchelf --force-rpath --set-rpath "${loader_rpath}:${mesa_lib}" "$loader"
-      done
-      # Classic snaps see the host at /usr, so point glycin at this snap's loaders.
-      sed -i 's|^Exec=/usr/|Exec=/snap/imhex/current/usr/|' "${CRAFT_PRIME}"/usr/share/glycin-loaders/*/conf.d/*.conf
-      # Glycin's host-oriented bwrap sandbox cannot resolve a classic snap's runtime.
-      cat > "${CRAFT_PRIME}/usr/local/bin/bwrap" <<'EOF'
-      #!/bin/sh
-      echo 'Creating new namespace failed: disabled for classic snap' >&2
-      exit 1
-      EOF
-      chmod 0755 "${CRAFT_PRIME}/usr/local/bin/bwrap"
     prime:
       - bin/gpu-2604-wrapper

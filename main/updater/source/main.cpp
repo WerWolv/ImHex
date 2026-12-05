@@ -225,7 +225,7 @@ std::optional<std::fs::path> downloadUpdate(const std::string &url) {
             UpdateHandler { .ending=".pkg.tar.zst",     .func=updateCommand("zenity --password | sudo -S pacman -Syy && sudo pacman -U --noconfirm \"{}\"")                                                     },
             UpdateHandler { .ending=".AppImage",        .func=updateCommand(fmt::format(R"(zenity --password | sudo -S cp "{{}}" "{}")", hex::getEnvironmentVariable("APPIMAGE").value_or("")))    },
             UpdateHandler { .ending=".flatpak",         .func=updateCommand("zenity --password | sudo -S flatpak install -y --reinstall \"{}\"")                                                                },
-            UpdateHandler { .ending=".snap",            .func=updateCommand("zenity --password | sudo -S snap install --dangerous \"{}\"")                                                                      },
+            UpdateHandler { .ending=".snap",            .func=updateCommand("pkexec snap install --dangerous \"{}\"")                                                                                           },
         };
 
         const auto updateFileName = wolv::util::toUTF8String(updatePath.filename());
