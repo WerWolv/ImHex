@@ -1067,7 +1067,7 @@ namespace hex {
             toastMessageMacos(title.c_str(), message.c_str());
         #elif defined(OS_LINUX)
             if (std::system(fmt::format(R"(notify-send -i "net.werwolv.ImHex" "{}" "{}")", title, message).c_str()) != 0) {
-                std::ignore = std::system(fmt::format(R"(zenity --info --title="{}" --text="{}")", title, message).c_str());
+                std::ignore = std::system(fmt::format(R"(zenity --notification --text="{}: {}")", title, message).c_str());
             }
         #elif defined(OS_WEB)
             EM_ASM({
