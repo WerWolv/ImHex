@@ -654,6 +654,14 @@ namespace hex {
 
                     const auto min = ImGui::GetWindowPos();
 
+                    if (toast->isPersistent()) {
+                        const auto cursor = ImGui::GetCursorPos();
+                        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.x);
+                        if (ImGui::SmallButton("X"))
+                            toast->close();
+                        ImGui::SetCursorPos(cursor);
+                    }
+
                     ImGui::Indent(5_scaled);
                     toast->draw();
                     ImGui::Unindent();
@@ -676,7 +684,8 @@ namespace hex {
             }
 
             std::erase_if(impl::ToastBase::getQueuedToasts(), [](const auto &toast){
-                return toast->getAppearTime() > 0 && (toast->getAppearTime() + impl::ToastBase::VisibilityTime) < ImGui::GetTime();
+                return toast->shouldClose() || (!toast->isPersistent() && toast->getAppearTime() > 0 &&
+                    (toast->getAppearTime() + impl::ToastBase::VisibilityTime) < ImGui::GetTime());
             });
         }
 
