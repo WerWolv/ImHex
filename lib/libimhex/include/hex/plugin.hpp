@@ -152,7 +152,7 @@ void* PluginSubCommandsFunctionHelper<T>::getSubCommands() {
  * A subcommand consists of a key, a description, and a callback
  * The key is what the first argument to ImHex should be, prefixed by `--`
  * For example, if the key if `help`, ImHex should be started with `--help` as its first argument to trigger the subcommand
- * when the subcommand is triggerred, it's callback will be executed. The callback is executed BEFORE most of ImHex initialization
+ * when the subcommand is triggered, it's callback will be executed. The callback is executed BEFORE most of ImHex initialization
  * so to do anything meaningful, you should subscribe to an event (like EventImHexStartupFinished) and run your code there.
  */
 #define IMHEX_PLUGIN_SUBCOMMANDS() IMHEX_PLUGIN_SUBCOMMANDS_IMPL()
