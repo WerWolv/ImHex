@@ -644,7 +644,10 @@ namespace hex {
         {
             u32 index = 0;
             float yOffset = 0;
-            for (const auto &toast : impl::ToastBase::getQueuedToasts() | std::views::take(4)) {
+            auto &toasts = impl::ToastBase::getQueuedToasts();
+            while (toasts.size() > 4)
+                toasts.pop_front();
+            for (const auto &toast : toasts) {
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 5_scaled);
                 ImGui::SetNextWindowSize(ImVec2(350_scaled, 0));
                 ImGui::SetNextWindowPos((ImHexApi::System::getMainWindowPosition() + ImHexApi::System::getMainWindowSize()) - scaled({ 10, 10 }) - scaled({ 0, yOffset }), ImGuiCond_Always, ImVec2(1, 1));
