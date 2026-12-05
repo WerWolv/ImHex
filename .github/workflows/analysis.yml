@@ -30,7 +30,7 @@ jobs:
       with:
         key: ${{ runner.os }}-analysis-build-${{ github.run_id }}
         restore-keys: ${{ runner.os }}-analysis-build
-        max-size: 50M
+        max-size: 200M
         save: ${{ github.event_name != 'pull_request' }}
 
     - name: 📜 Restore CMakeCache
