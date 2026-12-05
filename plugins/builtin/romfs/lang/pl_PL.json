@@ -358,7 +358,6 @@
     "hex.builtin.popup.error.file_dialog.portal": "Wystąpił błąd podczas otwierania przeglądarki plików: {}.\nMoże to być spowodowane tym, że system nie ma poprawnie zainstalowanego backendu xdg-desktop-portal.\n\nNa KDE to xdg-desktop-portal-kde.\nNa Gnome to xdg-desktop-portal-gnome.\nW przeciwnym razie możesz spróbować użyć xdg-desktop-portal-gtk.\n\nUruchom ponownie system po instalacji.\n\nJeśli przeglądarka plików nadal nie działa, spróbuj dodać\n\tdbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY\ndo skryptu startowego lub konfiguracji menedżera okien lub kompozytora.\n\nJeśli przeglądarka plików nadal nie działa, zgłoś problem na https://github.com/WerWolv/ImHex/issues\n\nW międzyczasie pliki można nadal otwierać przeciągając je na okno ImHex!",
     "hex.builtin.popup.error.project.load": "Nie udało się wczytać projektu: {}",
     "hex.builtin.popup.error.project.save": "Nie udało się zapisać projektu!",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "Niektórzy dostawcy nie udało się wczytać: {}",
     "hex.builtin.popup.error.project.load.file_not_found": "Plik projektu {} nie został znaleziony",
     "hex.builtin.popup.error.read_only": "Nie można uzyskać dostępu do zapisu. Plik otwarty w trybie tylko do odczytu.",
     "hex.builtin.popup.error.task_exception": "Wyjątek zgłoszony w zadaniu '{}':\n\n{}",

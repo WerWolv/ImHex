@@ -350,7 +350,6 @@
     "hex.builtin.popup.error.file_dialog.portal": "",
     "hex.builtin.popup.error.project.load": "¡Fallo al cargar proyecto!",
     "hex.builtin.popup.error.project.load.file_not_found": "",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "",
     "hex.builtin.popup.error.project.save": "¡Fallo al guardar proyecto!",
     "hex.builtin.popup.error.read_only": "No se pudo obtener acceso de escritura. Archivo abierto en modo de sólo lectura.",
     "hex.builtin.popup.error.task_exception": "Ocurrió un error en el Task '{}':\n\n{}",

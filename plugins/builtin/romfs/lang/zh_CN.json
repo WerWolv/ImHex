@@ -360,7 +360,6 @@
     "hex.builtin.popup.error.file_dialog.portal": "打开文件浏览器时出现错误：{}。\n这可能是由于您的系统没有正确安装 xdg-desktop-portal 后端造成的。\n\n对于 KDE，请安装 xdg-desktop-portal-kde。\n对于 Gnome，请安装 xdg-desktop-portal-gnome。\n对于其他，您可以尝试使用 xdg-desktop-portal-gtk。\n\n在安装完成后重启您的系统。\n\n如果文件浏览器仍不工作，请尝试将\n\tdbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY\n添加到您的窗口管理器或合成器的启动脚本或配置文件中。\n\n如果文件浏览器仍不工作，请在 https://github.com/WerWolv/ImHex/issues 提交报告。\n\n同时，您仍可以通过将文件拖到 ImHex 窗口来打开它们！",
     "hex.builtin.popup.error.project.load": "加载工程失败：{}",
     "hex.builtin.popup.error.project.save": "保存工程失败！",
-    "hex.builtin.popup.error.project.load.some_providers_failed": "一些提供者加载失败：{}",
     "hex.builtin.popup.error.project.load.file_not_found": "找不到项目文件 {}",
     "hex.builtin.popup.error.read_only": "无法获得写权限，文件以只读方式打开。",
     "hex.builtin.popup.error.task_exception": "任务 '{}' 异常：\n\n{}",

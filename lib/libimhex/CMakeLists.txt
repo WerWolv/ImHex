@@ -72,6 +72,12 @@ set(LIBIMHEX_SOURCES
         source/subcommands/subcommands.cpp
 )
 
+if (CRYPTO_BACKEND STREQUAL "mbedtls")
+    list(APPEND LIBIMHEX_SOURCES source/helpers/crypto_mbedtls.cpp)
+else ()
+    list(APPEND LIBIMHEX_SOURCES source/helpers/crypto_nettle.cpp)
+endif ()
+
 if (APPLE)
     set(LIBIMHEX_SOURCES ${LIBIMHEX_SOURCES}
             source/helpers/utils_macos.m
@@ -141,6 +147,10 @@ addDefineToSource(source/api/imhex_api.cpp "IMHEX_VERSION=\"${IMHEX_VERSION_STRI
 string(TIMESTAMP IMHEX_BUILD_DATE UTC)
 addDefineToSource(source/api/imhex_api.cpp "IMHEX_BUILD_DATE=\"${IMHEX_BUILD_DATE}\"")
 
+# fs.cpp pulls in GLFW/X11 headers that #define Status and None, which breaks
+# other members of its unity batch. Compile it standalone.
+set_source_files_properties(source/helpers/fs.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 enableUnityBuild(libimhex)
 setupCompilerFlags(libimhex)
 
@@ -165,8 +175,8 @@ if (NOT IMHEX_EXTERNAL_PLUGIN_BUILD)
         target_link_libraries(libimhex PUBLIC ${FOUNDATION} ${USERNOTIFICATIONS} ${SECURITY_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
     endif ()
 
-    target_link_libraries(libimhex PRIVATE libpl microtar ${NFD_LIBRARIES} magic)
-    target_link_libraries(libimhex PUBLIC libwolv libpl_includes libpl-gen ${IMGUI_LIBRARIES} ${JTHREAD_LIBRARIES})
+    target_link_libraries(libimhex PRIVATE libpl microtar ${NFD_LIBRARIES} ${LIBMAGIC_LIBRARY})
+    target_link_libraries(libimhex PUBLIC libwolv libpl_includes libpl-gen ${IMGUI_LIBRARIES})
 
     if (IMHEX_ENABLE_IMGUI_TEST_ENGINE)
         target_link_libraries(libimhex PUBLIC imgui_test_engine)
@@ -183,9 +193,16 @@ if (NOT IMHEX_EXTERNAL_PLUGIN_BUILD)
         target_link_options(libimhex PUBLIC -sFETCH)
     endif()
 
-    target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_INCLUDE_DIR} ${LIBBACKTRACE_INCLUDE_DIRS} ${MAGIC_INCLUDE_DIRS})
-    target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARIES})
-    target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARY_DIR} ${MAGIC_LIBRARY_DIRS})
+    target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${LIBBACKTRACE_INCLUDE_DIRS} ${LIBMAGIC_INCLUDE_DIR})
+    target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MAGIC_LIBRARY_DIRS})
+
+    if (CRYPTO_BACKEND STREQUAL "mbedtls")
+        target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_INCLUDE_DIR})
+        target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARIES})
+        target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARY_DIR})
+    else ()
+        target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} Nettle::Nettle)
+    endif ()
 
     precompileHeaders(libimhex "${CMAKE_CURRENT_SOURCE_DIR}/include")
 endif()

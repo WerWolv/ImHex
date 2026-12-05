@@ -15,8 +15,8 @@ namespace hex::ui {
 
         template<typename T>
         struct ToastNotification : Toast<T> {
-            ToastNotification(ImColor color, const char *icon, UnlocalizedString unlocalizedTitle, std::string message)
-                : Toast<T>(color), m_icon(icon), m_unlocalizedTitle(std::move(unlocalizedTitle)), m_message(std::move(message)) {}
+            ToastNotification(ImColor color, const char *icon, UnlocalizedString unlocalizedTitle, std::string message, bool persistent = false)
+                : Toast<T>(color, persistent), m_icon(icon), m_unlocalizedTitle(std::move(unlocalizedTitle)), m_message(std::move(message)) {}
 
             void drawContent() final {
                 const auto title = Lang(m_unlocalizedTitle);
@@ -57,14 +57,14 @@ namespace hex::ui {
 
     struct ToastWarning : impl::ToastNotification<ToastWarning> {
         explicit ToastWarning(const std::string &message)
-            : ToastNotification(ImGuiExt::GetCustomColorVec4(ImGuiCustomCol_LoggerWarning), ICON_VS_WARNING, "hex.ui.common.warning"_unlocalized, message) {
+            : ToastNotification(ImGuiExt::GetCustomColorVec4(ImGuiCustomCol_LoggerWarning), ICON_VS_WARNING, "hex.ui.common.warning"_unlocalized, message, true) {
             log::warn("{}", Lang(message));
         }
     };
 
     struct ToastError : impl::ToastNotification<ToastError> {
         explicit ToastError(const std::string &message)
-            : ToastNotification(ImGuiExt::GetCustomColorVec4(ImGuiCustomCol_LoggerError), ICON_VS_ERROR, "hex.ui.common.error"_unlocalized, message) {
+            : ToastNotification(ImGuiExt::GetCustomColorVec4(ImGuiCustomCol_LoggerError), ICON_VS_ERROR, "hex.ui.common.error"_unlocalized, message, true) {
             log::error("{}", Lang(message));
         }
     };

@@ -4,6 +4,16 @@ BASE_DIR="$(dirname "$(readlink -f "${0}")")"
 
 source "${BASE_DIR}/AppRun.env"
 
+# Use the host's trust store rather than the build container's CA paths.
+if [[ -z "${SSL_CERT_FILE+x}" ]]; then
+    for ca_bundle in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+        if [[ -r "${ca_bundle}" ]]; then
+            export SSL_CERT_FILE="${ca_bundle}"
+            break
+        fi
+    done
+fi
+
 # GTK 3 does not consistently map the portal color scheme to a dark theme.
 # Set it before GLFW initializes libdecor, unless the user already chose one.
 if [[ -z "${GTK_THEME:-}" ]]; then

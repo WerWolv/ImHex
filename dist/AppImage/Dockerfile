@@ -84,6 +84,8 @@ RUN --mount=type=cache,target=/cache <<EOF
 set -xe
 
 mkdir -p ${VCPKG_DEFAULT_BINARY_CACHE}
+# Temporary sed to test Nettle support
+sed -i 's/"mbedtls"/"nettle"/' /vcpkg-manifest/vcpkg.json
 vcpkg install \
     --x-manifest-root=/vcpkg-manifest \
     --x-install-root=/vcpkg_installed \
@@ -115,6 +117,7 @@ set -xe
 # libdecor rejects its GTK plugin when static libpng symbols are globally visible.
 cmake -G "Ninja"                                                     \
     -DCMAKE_BUILD_TYPE=${BUILD_TYPE}                                 \
+    -DCRYPTO_BACKEND=nettle                                          \
     -DCMAKE_INSTALL_PREFIX="/usr"                                    \
     -DCMAKE_C_COMPILER=${CC}                                         \
     -DCMAKE_CXX_COMPILER=${CXX}                                      \
@@ -138,7 +141,9 @@ cmake -G "Ninja"                                                     \
     /imhex
 EOF
 
-ENV CCACHE_DIR=/cache/ccache
+# Reinstalling GCC changes its timestamps even when the binaries are identical.
+ENV CCACHE_DIR=/cache/ccache \
+    CCACHE_COMPILERCHECK=content
 RUN --mount=type=cache,target=/cache <<EOF
 # Build Imhex
 set -xe
@@ -197,6 +202,11 @@ LDAI_UPDATE_INFORMATION="gh-releases-zsync|WerWolv|ImHex|${release_tag}|imhex-*-
         --appdir AppDir \
         --output appimage \
         --exclude-library 'libmount.so*' \
+        --exclude-library 'libsystemd.so*' \
+        --exclude-library 'libdbus-1.so*' \
+        --exclude-library 'liblzma.so*' \
+        --exclude-library 'libgcrypt.so*' \
+        --exclude-library '*.hexpluglib' \
         --desktop-file AppDir/usr/share/applications/imhex.desktop \
         --custom-apprun /imhex/dist/AppImage/AppRun.sh
 

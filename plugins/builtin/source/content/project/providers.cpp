@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include <content/project/internal.hpp>
 
 #include <content/project.hpp>
 
@@ -179,10 +179,7 @@ namespace hex::plugin::builtin::project::impl {
                 }
 
                 if (projectState.providerManifestDirty || !snapshot.removedProviderIds.empty()) {
-                    snapshot.providerManifest = nlohmann::json({
-                        { "providers", providerIds },
-                        { "closedProviders", closedProviderIds }
-                    }).dump(4);
+                    snapshot.providerManifest = serializeProviderManifest(providerIds, closedProviderIds);
                 }
                 if (projectState.associationsDirty || !snapshot.removedProviderIds.empty()) {
                     snapshot.associations = serializeAssociations(providerIds);
@@ -229,40 +226,67 @@ namespace hex::plugin::builtin::project::impl {
             for (const auto &[typeId, relativePath] : providerAssociations->second) {
                 const auto path = relativePath.is_absolute() ? relativePath : root / relativePath;
                 std::error_code error;
-                if (FileBackedProviderDataRegistry::get(typeId) != nullptr && std::fs::is_regular_file(path, error) && !error)
+                const auto *data = FileBackedProviderDataRegistry::get(typeId);
+                if (data != nullptr && !data->isBound(provider) && std::fs::is_regular_file(path, error) && !error)
                     std::ignore = FileBackedProviderDataRegistry::bind(provider, typeId, path);
             }
         }
     }
 
-    void materializeRegisteredData() {
+    bool materializeRegisteredData() {
         const auto root = ProjectManager::getProjectRoot();
         auto &projectState = state();
         bool associationsChanged = false;
+        bool success = true;
         for (auto *provider : ImHexApi::Provider::getProviders()) {
             for (auto *data : FileBackedProviderDataRegistry::getTypes()) {
                 const auto &type = data->getType();
+                if (const auto binding = data->getBinding(provider); binding.has_value()) {
+                    const auto associations = projectState.associations.find(provider->getID());
+                    if (associations != projectState.associations.end() && associations->second.contains(type.typeId))
+                        continue;
+                    std::fs::path path;
+                    if (!isPathInProject(*binding, root, path))
+                        path = std::fs::absolute(*binding).lexically_normal();
+                    auto &stored = projectState.associations[provider->getID()][type.typeId];
+                    if (stored != path) {
+                        stored = std::move(path);
+                        associationsChanged = true;
+                    }
+                    continue;
+                }
                 const auto associations = projectState.associations.find(provider->getID());
-                if (data->isBound(provider) || !data->hasPendingData(provider) || type.extensions.empty() ||
+                if (!data->hasPendingData(provider) || type.extensions.empty() ||
                     (associations != projectState.associations.end() && associations->second.contains(type.typeId)))
                     continue;
 
                 const auto extension = type.extensions.front().spec;
                 const auto stem = getProviderFileStem(provider);
-                auto relativePath = std::fs::path(fmt::format("{}.{}", stem, extension));
+                const auto directory = std::fs::path("analysis");
+                auto relativePath = directory / fmt::format("{}.{}", stem, extension);
                 std::error_code error;
-                for (u32 index = 2; std::fs::exists(root / relativePath, error) && !error; ++index)
-                    relativePath = std::fs::path(fmt::format("{}-{}.{}", stem, index, extension));
-                if (error)
+                std::fs::create_directories(root / directory, error);
+                if (error) {
+                    success = false;
                     continue;
+                }
+                for (u32 index = 2; std::fs::exists(root / relativePath, error) && !error; ++index)
+                    relativePath = directory / fmt::format("{}-{}.{}", stem, index, extension);
+                if (error) {
+                    success = false;
+                    continue;
+                }
                 if (data->bind(provider, root / relativePath)) {
                     projectState.associations[provider->getID()][type.typeId] = relativePath;
                     associationsChanged = true;
+                } else {
+                    success = false;
                 }
             }
         }
         if (associationsChanged)
             projectState.associationsDirty = true;
+        return success;
     }
 
     prv::Provider::OpenResult openStoredProjectProvider(u32 id) {
@@ -272,6 +296,7 @@ namespace hex::plugin::builtin::project::impl {
         }
 
         auto &projectState = state();
+        projectState.failedProviderIds.insert(id);
         const auto storedSettings = projectState.projectProviderSettings.find(id);
         if (storedSettings == projectState.projectProviderSettings.end())
             return prv::Provider::OpenResult::failure(fmt::format("Project data source '{}' has no stored settings", getStoredProviderName(id)));
@@ -295,6 +320,7 @@ namespace hex::plugin::builtin::project::impl {
             }
 
             EventProviderOpened::post(provider.get());
+            projectState.failedProviderIds.erase(id);
             bindRegisteredData();
             return {};
         } catch (const std::exception &error) {
@@ -364,6 +390,29 @@ namespace hex::plugin::builtin::project::impl {
         return result;
     }
 
+    std::string serializeProviderManifest(const std::set<u32> &providerIds, const std::set<u32> &closedProviderIds) {
+        std::vector<u32> orderedIds;
+        for (const auto id : state().providerTabOrder) {
+            if (providerIds.contains(id) && !std::ranges::contains(orderedIds, id))
+                orderedIds.push_back(id);
+        }
+        for (const auto *provider : ImHexApi::Provider::getProviders()) {
+            if (providerIds.contains(provider->getID()) && !std::ranges::contains(orderedIds, provider->getID()))
+                orderedIds.push_back(provider->getID());
+        }
+        for (const auto id : providerIds) {
+            if (!std::ranges::contains(orderedIds, id))
+                orderedIds.push_back(id);
+        }
+        nlohmann::json manifest {
+            { "providers", orderedIds },
+            { "closedProviders", closedProviderIds }
+        };
+        if (const auto *active = ImHexApi::Provider::get(); active != nullptr && providerIds.contains(active->getID()))
+            manifest["activeProvider"] = active->getID();
+        return manifest.dump(4);
+    }
+
     std::optional<ProviderManifest> readProviderManifest(const std::fs::path &root, bool showError) {
         const auto basePath = std::fs::path(ProjectManager::ProjectDirectory) / "providers";
         try {
@@ -380,7 +429,13 @@ namespace hex::plugin::builtin::project::impl {
             if (!std::ranges::all_of(closedProviderIdSet, [&providerIdSet](u32 id) { return providerIdSet.contains(id); }))
                 throw std::runtime_error("Closed provider is not part of the project");
 
-            return ProviderManifest { std::move(providerIds), std::move(closedProviderIds) };
+            std::optional<u32> activeProvider;
+            if (manifest.contains("activeProvider")) {
+                activeProvider = manifest.at("activeProvider").get<u32>();
+                if (!providerIdSet.contains(*activeProvider))
+                    throw std::runtime_error("Active data source is not part of the project");
+            }
+            return ProviderManifest { std::move(providerIds), std::move(closedProviderIds), activeProvider };
         } catch (const std::exception &error) {
             log::error("Failed to load project provider manifest at {}: {}", root.string(), error.what());
             if (showError)
@@ -395,10 +450,13 @@ namespace hex::plugin::builtin::project::impl {
         if (!manifest.has_value())
             return false;
         const auto &providerIds = manifest->providerIds;
+        state().providerTabOrder = providerIds;
         const std::set<u32> closedProviderIds(manifest->closedProviderIds.begin(), manifest->closedProviderIds.end());
         auto &projectState = state();
 
         projectState.projectProviderIds.clear();
+        projectState.failedProviderIds.clear();
+        projectState.metadataSaveError.clear();
         projectState.closedProjectProviderIds.clear();
         projectState.projectProviderSettings.clear();
         projectState.dirtyProviderSettings.clear();
@@ -409,13 +467,10 @@ namespace hex::plugin::builtin::project::impl {
         if (providerIds.empty())
             return true;
 
-        std::vector<std::string> failedProviderNames;
         for (const auto id : providerIds) {
-            std::string providerName = "hex.builtin.sidebar.project.provider_fallback"_lang;
             try {
                 auto serializedSettings = readProjectFile(root, basePath / fmt::format("{}.json", id));
                 const auto providerSettings = nlohmann::json::parse(std::move(serializedSettings));
-                providerName = getProviderName(providerSettings);
                 if (!canPersistProvider(providerSettings))
                     continue;
 
@@ -431,35 +486,37 @@ namespace hex::plugin::builtin::project::impl {
 
                 auto provider = ImHexApi::Provider::createProvider(providerType, true, false);
                 if (provider == nullptr) {
-                    log::warn("Failed to create project provider {} of type {}", id, providerType.get());
-                    failedProviderNames.push_back(providerName);
+                    log::warn("Failed to create project provider {} (name: {}; type: {})", id, getProviderName(providerSettings), providerType.get());
                     continue;
                 }
 
                 provider->setID(id);
                 provider->loadSettings(providerSettings.at("settings"));
-                providerName = provider->getName();
                 const auto result = provider->open();
                 if (result.isFailure() || result.isRedirecting() || !provider->isAvailable() || !provider->isReadable()) {
+                    if (result.isFailure())
+                        log::warn("Failed to open project provider {} (name: {}; type: {}): {}", id, provider->getName(), providerType.get(), result.getErrorMessage());
+                    else
+                        log::warn("Failed to open project provider {} (name: {}; type: {})", id, provider->getName(), providerType.get());
                     removeProviderForProjectLoad(provider.get());
-                    failedProviderNames.push_back(providerName);
                     continue;
                 }
                 EventProviderOpened::post(provider.get());
             } catch (const std::exception &error) {
                 log::warn("Failed to load project provider {}: {}", id, error.what());
                 if (auto *provider = getProviderById(id); provider != nullptr) {
-                    providerName = provider->getName();
                     removeProviderForProjectLoad(provider);
                 }
-                failedProviderNames.push_back(providerName);
             }
         }
 
-        if (!failedProviderNames.empty()) {
-            ui::ToastWarning::open(fmt::format(
-                "hex.builtin.popup.error.project.load.some_providers_failed"_lang,
-                fmt::join(failedProviderNames, ", ")));
+        for (const auto id : projectState.projectProviderIds) {
+            if (!projectState.closedProjectProviderIds.contains(id) && getProviderById(id) == nullptr)
+                projectState.failedProviderIds.insert(id);
+        }
+        if (manifest->activeProviderId.has_value()) {
+            if (auto *active = getProviderById(*manifest->activeProviderId); active != nullptr)
+                ImHexApi::Provider::setCurrentProvider(active);
         }
 
         return true;
@@ -518,10 +575,8 @@ namespace hex::plugin::builtin::project::impl {
                 return false;
         }
 
-        if (!writeProjectFile(root, basePath / "providers.json", nlohmann::json({
-            { "providers", projectState.projectProviderIds },
-            { "closedProviders", projectState.closedProjectProviderIds }
-        }).dump(4)))
+        if (!writeProjectFile(root, basePath / "providers.json",
+            serializeProviderManifest(projectState.projectProviderIds, projectState.closedProjectProviderIds)))
             return false;
 
         storedSettings = std::move(providerSettings);
@@ -535,19 +590,10 @@ namespace hex::plugin::builtin::project::impl {
         projectState.closedProjectProviderIds.erase(id);
         projectState.projectProviderSettings.erase(id);
 
-        if (const auto associations = projectState.associations.find(id); associations != projectState.associations.end()) {
-            std::vector<std::string> typeIds;
-            for (const auto &[typeId, path] : associations->second) {
-                std::ignore = path;
-                typeIds.push_back(typeId);
-            }
-            projectState.associations.erase(associations);
-
-            if (provider != nullptr) {
-                for (const auto &typeId : typeIds)
-                    std::ignore = FileBackedProviderDataRegistry::unbind(provider, typeId);
-            }
-        }
+        // Membership is not document ownership. Keep bindings and working
+        // analysis intact while the source remains open in this session.
+        if (provider == nullptr)
+            projectState.associations.erase(id);
 
         scheduleProviderMetadataRemoval(id);
     }
@@ -612,7 +658,11 @@ namespace hex::plugin::builtin::project::impl {
             ProjectSaveClock::now() < *s_projectSaveDeadline)
             return;
 
-        materializeRegisteredData();
+        if (!materializeRegisteredData()) {
+            state().metadataSaveError = ProjectManager::getProjectRoot().string();
+            s_projectSaveDeadline = ProjectSaveClock::now() + ProjectSaveDelay;
+            return;
+        }
         const auto generation = s_projectSaveGeneration.load(std::memory_order_relaxed);
         auto snapshot = createProjectMetadataSnapshot();
         if (!snapshot.has_value()) {
@@ -636,6 +686,7 @@ namespace hex::plugin::builtin::project::impl {
                     return;
                 if (!success) {
                     log::error("Failed to autosave project metadata at {}", snapshot.root.string());
+                    state().metadataSaveError = snapshot.root.string();
                     s_projectSaveDeadline = ProjectSaveClock::now() + ProjectSaveDelay;
                     return;
                 }
@@ -644,6 +695,7 @@ namespace hex::plugin::builtin::project::impl {
                     return;
 
                 auto &projectState = state();
+                projectState.metadataSaveError.clear();
                 for (const auto id : snapshot.removedProviderIds) {
                     projectState.projectProviderIds.erase(id);
                     projectState.closedProjectProviderIds.erase(id);
@@ -691,6 +743,26 @@ namespace hex::plugin::builtin::project::impl {
         try {
             const auto descriptor = nlohmann::json::parse(storedSettings->second);
             const auto providerType = UnlocalizedString(descriptor.at("type").get<std::string>());
+            const auto candidate = ContentRegistry::Provider::impl::create(providerType);
+            if (candidate != nullptr) {
+                if (auto *picker = dynamic_cast<prv::IProviderFilePicker *>(candidate.get()); picker != nullptr) {
+                    fs::openFileBrowser(fs::DialogMode::Open, picker->getValidExtensions(), [id, descriptor](const auto &path) mutable {
+                        auto updated = descriptor;
+                        updated["settings"]["path"] = wolv::io::fs::toNormalizedPathString(std::fs::absolute(path));
+                        auto &settings = state().projectProviderSettings[id];
+                        const auto original = settings;
+                        settings = updated.dump(4);
+                        if (const auto result = openStoredProjectProvider(id); result.isFailure()) {
+                            settings = original;
+                            state().failedProviderIds.insert(id);
+                            ui::ToastError::open(std::string(result.getErrorMessage()));
+                        } else {
+                            scheduleProviderMetadataSave(id, true);
+                        }
+                    });
+                    return true; // Cancelling a file chooser is not a repair failure.
+                }
+            }
             auto provider = ImHexApi::Provider::createProvider(providerType);
             if (provider == nullptr || !std::ranges::contains(ImHexApi::Provider::getProviders(), provider.get()))
                 return false;
@@ -707,6 +779,15 @@ namespace hex::plugin::builtin::project::impl {
 
 namespace hex::plugin::builtin::project {
 
+    void rememberProviderTabOrder(const std::vector<u32> &ids) {
+        auto &projectState = impl::state();
+        if (projectState.loadingProject || ids == projectState.providerTabOrder || ids.empty())
+            return;
+        projectState.providerTabOrder = ids;
+        projectState.providerManifestDirty = true;
+        impl::scheduleAssociationSave();
+    }
+
     bool createProjectFile() {
         const auto reportFailure = [] {
             ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.entry.create_file"_lang, "Untitled.bin"));
@@ -716,41 +797,34 @@ namespace hex::plugin::builtin::project {
             return reportFailure();
 
         const auto root = ProjectManager::getProjectRoot();
-        auto relativePath = std::fs::path("Untitled.bin");
-        for (u32 suffix = 2; ; suffix += 1) {
+        return fs::openFileBrowser(fs::DialogMode::Save, {}, [reportFailure](const auto &path) {
             std::error_code error;
-            const auto status = std::fs::symlink_status(root / relativePath, error);
-            if (error && error != std::errc::no_such_file_or_directory)
-                return reportFailure();
-            if (status.type() == std::fs::file_type::not_found)
-                break;
-            relativePath = fmt::format("Untitled-{}.bin", suffix);
-        }
-
-        const auto path = root / relativePath;
-        wolv::io::File file(path, wolv::io::File::Mode::Create);
-        const std::array<u8, 1> contents = { 0x00 };
-        if (!file.isValid() || file.writeBuffer(contents.data(), contents.size()) != static_cast<i64>(contents.size()) || !file.flush()) {
+            if (std::fs::exists(path, error) || error) {
+                ui::ToastError::open("hex.builtin.popup.error.project.new_file_exists"_lang);
+                return;
+            }
+            wolv::io::File file(path, wolv::io::File::Mode::Create);
+            const std::array<u8, 1> contents = { 0x00 };
+            if (!file.isValid() || file.writeBuffer(contents.data(), contents.size()) != static_cast<i64>(contents.size()) || !file.flush()) {
+                file.close();
+                std::fs::remove(path, error);
+                reportFailure();
+                return;
+            }
             file.close();
-            std::error_code error;
-            std::fs::remove(path, error);
-            return reportFailure();
-        }
-        file.close();
 
-        auto provider = ImHexApi::Provider::createProvider("hex.builtin.provider.file"_unlocalized, true);
-        auto *filePicker = dynamic_cast<prv::IProviderFilePicker *>(provider.get());
-        if (filePicker == nullptr) {
-            if (provider != nullptr)
-                ImHexApi::Provider::remove(provider.get(), true);
-            std::error_code error;
-            std::fs::remove(path, error);
-            return reportFailure();
-        }
-
-        filePicker->setPickedPath(path);
-        ImHexApi::Provider::openProvider(std::move(provider));
-        return true;
+            auto provider = ImHexApi::Provider::createProvider("hex.builtin.provider.file"_unlocalized, true);
+            auto *filePicker = dynamic_cast<prv::IProviderFilePicker *>(provider.get());
+            if (filePicker == nullptr) {
+                if (provider != nullptr)
+                    ImHexApi::Provider::remove(provider.get(), true);
+                std::fs::remove(path, error);
+                reportFailure();
+                return;
+            }
+            filePicker->setPickedPath(path);
+            ImHexApi::Provider::openProvider(std::move(provider));
+        }, (root / "Untitled.bin").string());
     }
 
     prv::Provider *openProviderForPath(const std::filesystem::path &path, const prv::Provider *excludedProvider) {

@@ -26,92 +26,47 @@
 namespace hex::ui {
     using strConstIter = std::string::const_iterator;
 
+    // the valid range for indices is [-M, M-1] M > 0
+    // -M is 0 and -1 os M - 1
+    inline i32 mod(i32 a, i32 M) {
+        a = std::clamp(a, -M, M - 1);
+        return a < 0 ? a + M : a;
+    }
+
     class TextEditor {
     public:
-        class Interval;
         class Lines;
+        class Line;
+        class Range;
 
-        class Range {
-        public:
-            friend class TextEditor;
-            friend class Lines;
-
-            // Coordinates represent 2-dimensional points used to identify locations in the pattern editor.
-            // as line number and column number pairs. Coordinates can be folded and unfolded. Folded
-            // lines are called rows. Columns keep their name. You can convert lines to rows and vice versa or
-            // the supplied functions to convert whole coordinates. Unfolded and folded coordinates come in two types.
-            // The first one referred to as (plain) coordinates correspond to the line number for the y component
-            // and the utf8 character index within the line for the x coordinate. The  second kind are given the
-            // name of Index coordinate or just plain index. These correspond directly
-            // to the indices of the c++ containers holding the editor data. Negative values are used to index
-            // from the end of the respective c++ container. In any document with N lines and M_N columns on each line
-            // first character can be described equally by the Coordinates (0,0) or (-M, -N_0) and the last one as either
-            // (M-1, N_(M-1)-1) or  just (-1,-1).
-            class Coordinates {
-            public:
-                friend class TextEditor;
-                friend class ViewPatternEditor;
-                Coordinates() : m_line(0), m_column(0) {}
-                explicit Coordinates(pl::core::Location location) : m_line(location.line - 1), m_column(location.column - 1) {}
-                Coordinates(i32 lineIndex, i32 column) : m_line(lineIndex), m_column(column) {}
-                Coordinates sanitize(Lines &lines);
-                bool isValid(Lines &lines);
-                bool operator==(const Coordinates &o) const;
-                bool operator!=(const Coordinates &o) const;
-                bool operator<(const Coordinates &o) const;
-                bool operator>(const Coordinates &o) const;
-                bool operator<=(const Coordinates &o) const;
-                bool operator>=(const Coordinates &o) const;
-                Coordinates operator+(const Coordinates &o) const;
-                Coordinates operator-(const Coordinates &o) const;
-                [[nodiscard]] i32 getLine() const { return m_line; }
-                [[nodiscard]] i32 getColumn() const { return m_column; }
-
-            private:
-                i32 m_line, m_column;
-            };
-
-            Range() = default;
-            explicit Range(std::pair<Coordinates,Coordinates> coords) : m_start(coords.first), m_end(coords.second) {
-                if (m_start > m_end) { std::swap(m_start, m_end); }}
-            Range(Coordinates start, Coordinates end) : m_start(start), m_end(end) {
-                if (m_start > m_end) { std::swap(m_start, m_end); }}
-            explicit Range(const Interval &lines) : m_start(Coordinates(lines.m_start, 0)), m_end(Coordinates(lines.m_end, 0)) {
-                if (m_start > m_end) { std::swap(m_start, m_end); }}
-
-
-            Coordinates getSelectedLines();
-            Coordinates getSelectedColumns();
-            Coordinates getStart() { return m_start; }
-            Coordinates getEnd() { return m_end; }
-            bool isSingleLine();
-            enum class EndsInclusive : u8 { None = 0, Start = 2, End = 1, Both = 3 };
-            [[nodiscard]] bool contains(const Coordinates &coordinates, EndsInclusive endsInclusive = EndsInclusive::Both) const;
-            [[nodiscard]] bool contains(const Range &range, EndsInclusive endsInclusive = EndsInclusive::Both) const;
-            [[nodiscard]] bool containsLine(i32 value, EndsInclusive endsInclusive = EndsInclusive::Both) const;
-            [[nodiscard]] bool containsColumn(i32 value, EndsInclusive endsInclusive = EndsInclusive::Both) const;
-            [[nodiscard]] bool overlaps(const Range &o, EndsInclusive endsInclusive = EndsInclusive::Both) const;
-            bool operator==(const Range &o) const;
-            bool operator!=(const Range &o) const;
-            bool operator<(const Range &o) const {
-                return o.m_end == m_end ? o.m_start < m_start :  m_end < o.m_end;
-            }
-            bool operator>(const Range &o) const {
-                return o.m_end == m_end ? o.m_start > m_start : m_end > o.m_end;
-            }
-            bool operator<=(const Range &o) const {
-                return !(*this > o);
-            }
-            bool operator>=(const Range &o) const {
-                return !(*this < o);
-            }
-
-        private:
-            Coordinates m_start;
-            Coordinates m_end;
+        // Allows you to select which ends if any to include
+        // When checking if intervals contain other intervals
+        // Ends can be extended by one.
+        enum class Include : u8 {
+            // Don't include and don't extend either end
+            None = 0,
+            // Include the unextended end but not the start
+            End = 0b0001,
+            // Include the extended end but not the start
+            ExtendEnd = 0b0010,
+            // Mask for end inclusion
+            EndMask = 0b0011,
+            // Include the unextended start but not the end
+            Start = 0b0100,
+            // include unextended start, include unextended end
+            Both = 0b0101,
+            //include extended end, Include unextended start,
+            ExtendEndStart = 0b0110,
+            // Include extended start but not the end
+            ExtendStart = 0b1000,
+            // Include extended start, include unextended end
+            ExtendStartEnd = 0b1001,
+            // include both extended ends
+            ExtendBoth = 0b1010,
+            // Mask for start inclusion
+            StartMask = 0b1100,
         };
-
-        using Coordinates = Range::Coordinates;
+        using Location          = pl::core::Location;
 
         class Interval {
         public:
@@ -134,7 +89,7 @@ namespace hex::ui {
             bool operator>=(const Interval &other) const { return other.m_end == m_end ? other.m_start  >= m_start : m_end > other.m_end; }
             [[nodiscard]] bool contains_or_equals(const Interval &other) const { return other.m_start >= m_start && other.m_end <= m_end; }
             [[nodiscard]] bool contains(const Interval &other) const { return (other.m_start >= m_start && other.m_end < m_end) || (other.m_start > m_start && other.m_end <= m_end); }
-            [[nodiscard]] bool contains(i32 value, bool inclusive = true) const;
+            [[nodiscard]] bool contains(i32 value, Include endsInclusive = Include::Both) const;
             [[nodiscard]] bool contiguous(const Interval &other) const;
             explicit operator ImVec2() const { return {(float)m_start, (float)m_end}; }
         private:
@@ -142,10 +97,92 @@ namespace hex::ui {
             i32 m_end;
         };
 
+        class Range {
+        public:
+            friend class TextEditor;
+            friend class Lines;
+            friend class Line;
+
+            // Coordinates represent 2-dimensional points used to identify locations in the pattern editor.
+            // as line number and column number pairs. Coordinates can be folded and unfolded. Folded
+            // lines are called rows. Columns keep their name. You can convert lines to rows and vice versa or
+            // the supplied functions to convert whole coordinates. Unfolded and folded coordinates come in two types.
+            // The first one referred to as (plain) coordinates correspond to the line number for the y component
+            // and the utf8 character index within the line for the x coordinate. The  second kind are given the
+            // name of Index coordinate or just plain index. These correspond directly
+            // to the indices of the c++ containers holding the editor data. Negative values are used to index
+            // from the end of the respective c++ container. In any document with N lines and M_N columns on each line
+            // first character can be described equally by the Coordinates (0,0) or (-M, -N_0) and the last one as either
+            // (M-1, N_(M-1)-1) or  just (-1,-1).
+            class Coordinates {
+            public:
+                friend class TextEditor;
+                friend class ViewPatternEditor;
+                Coordinates() : m_line(0), m_column(0) {}
+                explicit Coordinates(Location location) : m_line(location.line - 1), m_column(location.column - 1) {}
+                Coordinates(i32 lineIndex, i32 column) : m_line(lineIndex), m_column(column) {}
+                explicit Coordinates(const Interval &interval) : m_line(interval.m_start), m_column(interval.m_end) {}
+                Coordinates sanitize(Lines &lines);
+                i32 maxColumn(Line &line) const { return line.maxColumn(); };
+                [[nodiscard]] bool operator==(const Coordinates &o) const;
+                [[nodiscard]] bool operator!=(const Coordinates &o) const;
+                [[nodiscard]] bool operator<(const Coordinates &o) const;
+                [[nodiscard]] bool operator>(const Coordinates &o) const;
+                [[nodiscard]] bool operator<=(const Coordinates &o) const;
+                [[nodiscard]] bool operator>=(const Coordinates &o) const;
+                [[nodiscard]] Coordinates operator+(const Coordinates &o) const;
+                [[nodiscard]] Coordinates operator-(const Coordinates &o) const;
+                [[nodiscard]] Coordinates operator+(const std::string &o) const;
+                [[nodiscard]] Coordinates operator-(const std::string &o) const;
+                [[nodiscard]] i32 getLine() const { return m_line; }
+                [[nodiscard]] i32 getColumn() const { return m_column; }
+                [[nodiscard]] Location toLocation(const pl::api::Source* source) const { return Location(source, m_line + 1, m_column + 1, 1); }
+
+            private:
+                i32 m_line, m_column;
+            };
+
+            Range() = default;
+            explicit Range(std::pair<Coordinates,Coordinates> coords) : m_start(coords.first), m_end(coords.second) {
+                if (m_start > m_end) { std::swap(m_start, m_end); }}
+            explicit Range(Coordinates start) : m_start(start), m_end(InvalidEndCoordinates) {}
+            Range(Coordinates start, Coordinates end) : m_start(start), m_end(end) {
+                if (m_start > m_end) { std::swap(m_start, m_end); }}
+            explicit Range(const Interval &lines) : m_start(Coordinates(lines.m_start, 0)), m_end(Coordinates(lines.m_end, 0)) {
+                if (m_start > m_end) { std::swap(m_start, m_end); }}
+
+
+            [[nodiscard]] Interval getSelectedLines() const;
+            [[nodiscard]] Interval getSelectedColumns(Lines *lines) const;
+            Coordinates getStart() { return m_start; }
+            Coordinates getEnd() { return m_end; }
+            [[nodiscard]] bool isSingleLine() const;
+            [[nodiscard]] bool contains(const Coordinates &coordinates, Include endsInclusive = Include::End) const;
+            [[nodiscard]] bool contains(const Range &range, Include endsInclusive = Include::End) const;
+            [[nodiscard]] bool containsLine(i32 value, Include endsInclusive = Include::End) const;
+            [[nodiscard]] bool containsColumn(Lines *lines, i32 value, Include endsInclusive = Include::End) const;
+            [[nodiscard]] bool overlaps(const Range &o, Include endsInclusive = Include::End) const;
+            [[nodiscard]] bool interleaves(const Range &o, Include endsInclusive = Include::End) const;
+            [[nodiscard]] bool operator==(const Range &o) const;
+            [[nodiscard]] bool operator!=(const Range &o) const;
+            [[nodiscard]] bool operator<(const Range &o) const;
+            [[nodiscard]] bool operator>(const Range &o) const;
+            [[nodiscard]] bool operator<=(const Range &o) const;
+            [[nodiscard]] bool operator>=(const Range &o) const;
+            [[nodiscard]] Range operator+(const Range &o) const;
+            [[nodiscard]] Range operator-(const Range &o) const;
+
+        private:
+            Coordinates m_start;
+            Coordinates m_end;
+        };
+
+        using Coordinates = Range::Coordinates;
+
         class EditorState {
         public:
             friend class TextEditor;
-            bool operator==(const EditorState &o) const;
+            [[nodiscard]] bool operator==(const EditorState &o) const;
             EditorState() = default;
             EditorState(Range selection, Coordinates cursorPosition) : m_selection(selection), m_cursorPosition(cursorPosition) {}
         private:
@@ -191,7 +228,7 @@ namespace hex::ui {
             void setFindRegEx(Lines *lines, bool findRegEx);
             void setFindRegEx(TextEditor *editor, bool findRegEx) { setFindRegEx(&editor->m_lines, findRegEx); };
             void resetMatches();
-            UndoRecords m_undoBuffer;
+            UndoRecords m_undoRecords;
         private:
             std::string m_findWord;
             std::string m_replaceWord;
@@ -208,40 +245,28 @@ namespace hex::ui {
             FunctionVariable, FunctionParameter, UserDefinedType, PlacedVariable, GlobalVariable, NameSpace, TypeDef, UnkIdentifier, DocComment, DocBlockComment, BlockComment, GlobalDocComment, Comment, PreprocIdentifier, Max
         };
 
-        using Token             = pl::core::Token;
-        using Tokens            = std::vector<Token>;
-        using SafeTokenIterator = pl::hlp::SafeIterator<Tokens::const_iterator>;
-        using Location          = pl::core::Location;
-        using RegexList         = std::vector<std::pair<std::regex, PaletteIndex>>;
-        using Keywords          = std::unordered_set<std::string>;
-        using ErrorMarkers      = std::map<Coordinates, std::pair<i32, std::string>>;
-        using Breakpoints       = std::unordered_set<u32>;
-        using Palette           = std::array<ImU32, (u64) PaletteIndex::Max>;
-        using Glyph             = u8;
-        using CodeFoldBlocks    = std::map<Coordinates,Coordinates>;
-        using IndentBlocks      = std::set<Range>;
-
-        struct Identifier { Coordinates m_location; std::string m_declaration;};
-        using Identifiers   = std::unordered_map<std::string, Identifier>;
 
         class ActionableBox {
         public:
-            ActionableBox() : m_box(ImRect(ImVec2(0, 0), ImVec2(0, 0))) {};
-            explicit ActionableBox(const ImRect &box) : m_box(box) {}
+            ActionableBox() : m_box(ImRect(ImVec2(0, 0), ImVec2(0, 0))), m_maxY(0) {};
+            ActionableBox(const ImRect &box, float maxY) : m_box(box), m_maxY(maxY) {}
 
             [[nodiscard]] ImRect &getBox() const { return const_cast<ImRect &>(m_box);}
+            void setBox(const ImRect &box) { m_box = box; }
+
             virtual bool trigger();
             virtual void callback() {}
             virtual ~ActionableBox() = default;
             void shiftBoxVertically(float lineCount, float lineHeight);
         private:
             ImRect m_box;
+            float m_maxY;
         };
 
         class CursorChangeBox : public ActionableBox {
         public:
-            CursorChangeBox() : ActionableBox(ImRect(ImVec2(0, 0), ImVec2(0, 0))) {}
-            explicit CursorChangeBox(const ImRect &box) : ActionableBox(box) {}
+            CursorChangeBox() : ActionableBox(ImRect(ImVec2(0, 0), ImVec2(0, 0)), 0) {}
+            CursorChangeBox(const ImRect &box, float maxY) : ActionableBox(box, maxY) {}
 
             void callback() override { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);}
         };
@@ -249,7 +274,7 @@ namespace hex::ui {
         class ErrorGotoBox : public ActionableBox {
         public:
             ErrorGotoBox() = default;
-            ErrorGotoBox(const ImRect &box, const Coordinates &pos, TextEditor *editor) : ActionableBox(box), m_pos(pos), m_editor(editor) {}
+            ErrorGotoBox(const ImRect &box, float maxY, const Coordinates &pos, TextEditor *editor) : ActionableBox(box, maxY), m_pos(pos), m_editor(editor) {}
 
             bool trigger() override { return ActionableBox::trigger() && ImGui::IsMouseClicked(0);}
             void callback() override { m_editor->jumpToCoords(m_pos);}
@@ -261,7 +286,7 @@ namespace hex::ui {
         class ErrorHoverBox : public ActionableBox {
         public:
             ErrorHoverBox() = default;
-            ErrorHoverBox(const ImRect &box, const Coordinates &pos, const char *errorText) : ActionableBox(box), m_pos(pos), m_errorText(errorText) {}
+            ErrorHoverBox(const ImRect &box, float maxY, const Coordinates &pos, const char *errorText) : ActionableBox(box, maxY), m_pos(pos), m_errorText(errorText) {}
 
             void callback() override;
         private:
@@ -273,7 +298,7 @@ namespace hex::ui {
         class CodeFold : public ActionableBox {
         public:
             CodeFold() = default;
-            explicit CodeFold(Lines *lines,  Range keys, const ImRect &startBox, const ImRect &endBox);
+            explicit CodeFold(Lines *lines, Range block, const ImRect &startBox, const ImRect &endBox, float maxY);
 
             bool trigger() override;
             void callback() override;
@@ -283,10 +308,11 @@ namespace hex::ui {
             [[nodiscard]] bool isOpen() const;
             void open();
             void close();
-            void moveFold(float lineCount, float lineHeight);
+            void moveFoldStart(float lineCount, float lineHeight);
+            void moveFoldEnd(float lineCount, float lineHeight);
         private:
             Lines *m_lines = nullptr;
-            Range m_key;
+            Range m_block;
             CursorChangeBox m_codeFoldStartCursorBox;
             ActionableBox m_codeFoldEndActionBox;
             CursorChangeBox m_codeFoldEndCursorBox;
@@ -294,31 +320,25 @@ namespace hex::ui {
 
         class CodeFoldTooltip : public ActionableBox {
         public:
-            CodeFoldTooltip(Lines *lines,const  Range &key, const ImRect &box) : ActionableBox(box), m_lines(lines),  m_key(key) {}
+            CodeFoldTooltip(Lines *lines,const  Range &block, const ImRect &box, float maxY) : ActionableBox(box, maxY), m_lines(lines),  m_block(block), m_buttonRect(box), m_popupRect(box), m_lineNumbersID("##popupLineNumbers"),
+            m_codeID("##popupText"), m_hoverBoxID("##codeFoldTooltip") {}
 
+            void resetButtonRect() { setBox(m_buttonRect); }
+            void usePopupRect() { setBox(m_popupRect); }
+            void setButtonRect(const ImRect &rect) { m_buttonRect = rect; }
+            void setPopupRect(const ImRect &rect) { m_popupRect = rect; }
             bool trigger() override;
             void callback() override;
         private:
             Lines *m_lines;
-            Range m_key;
-            const std::string popupLineNumbers = "##popupLineNumbers";
-            const std::string popupText = "##popupText";
+            Range m_block;
+            ImRect m_buttonRect;
+            ImRect m_popupRect;
+        public:
+            std::string m_lineNumbersID;
+            std::string m_codeID;
+            std::string m_hoverBoxID;
         };
-
-        using ErrorGotoBoxes        = std::map<Coordinates, ErrorGotoBox>;
-        using CursorBoxes           = std::map<Coordinates, CursorChangeBox>;
-        using ErrorHoverBoxes       = std::map<Coordinates, ErrorHoverBox>;
-        using Keys                  = std::vector<Range>;
-        using CodeFoldKeys          = std::set<Range>;
-        using CodeFoldDelimiters    = std::map<Range,std::pair<char,char>>;
-        using Segments              = std::vector<Coordinates>;
-        using CodeFoldKeyMap        = std::map<Coordinates,Coordinates>;
-        using CodeFoldKeyLineMap    = std::multimap<i32,Coordinates>;
-        using CodeFoldState         = std::map<Range,bool>;
-        using Indices               = std::vector<i32>;
-        using LineIndexToScreen     = std::map<i32,ImVec2>;
-        using IndexMap              = std::map<i32,i32>;
-        using RowCodeFoldTooltips   = std::map<i32,std::vector<CodeFoldTooltip>>;
 
         enum class TrimMode : u8 { TrimNone = 0, TrimEnd = 1, TrimStart = 2, TrimBoth = 3 };
 
@@ -331,6 +351,7 @@ namespace hex::ui {
             friend class hex::ui::TextEditor;
             friend class hex::ui::TextEditor::Lines;
             LineIterator(const LineIterator &other) = default;
+            LineIterator(strConstIter charsIter, strConstIter colorsIter, strConstIter flagsIter) : m_charsIter(charsIter), m_colorsIter(colorsIter), m_flagsIter(flagsIter) {}
             LineIterator() = default;
 
             char operator*();
@@ -346,49 +367,167 @@ namespace hex::ui {
             strConstIter m_flagsIter;
         };
 
+        static constexpr u8 delimiterShift = 4;
+        static constexpr u8 mask = 0x0F;
+
         class Line {
         public:
             friend class TextEditor;
-            enum class FlagValues : u8 {
-                NoComment = 0,
-                Doc = 0b0001,
-                Block = 0b0010,
-                BlockDoc = 0b0011,
-                Line = 0b0100,
-                Global = 0b0101,
-                Deactivated = 0b1000,
-                Preprocessor = 0b10000,
-                MatchedDelimiter = 0b100000
-            };
-            struct FlagBits {
-                bool doc: 1;
-                bool block: 1;
-                bool global: 1;
-                bool deactivated: 1;
-                bool preprocessor: 1;
-                bool matchedDelimiter: 1;
-            };
 
-            union Flags {
-                explicit Flags(char value) : m_value(value) {}
-                explicit Flags(FlagBits bits) : m_bits(bits) {}
-                FlagBits m_bits;
-                char m_value;
+            // Flags are used in comments, directives and code block delimiters.
+            // Starting from the left the first nibble stores delimiter flag values,
+            // and the second nibble stores comment and directive flag values.
+
+            // The first 2 bits determines if the flag is for a comment (1),
+            // a doc comment (2) or a directive (3). The last two bits determine
+            // the type based on the first two bits.
+            // 0  Line comment or directive argument
+            // 1  Block comment or directive
+            // 2  Global doc comment or directive deactivated
+
+            enum class CommentDirectiveValues : u8 {
+                NotACommentDirectiveFlag = 0,
+                LineComment = 4,
+                BlockComment = 5,
+                LineDocComment = 8,
+                BlockDocComment = 9,
+                GlobalDocComment = 10,
+                DirectiveArgument = 12,
+                DirectiveDirective = 13,
+                DirectiveDeactivated = 14,
             };
 
-            enum class LinePart : u8 { Chars, Utf8, Colors, Flags };
+            enum class DelimiterValues : u8 {
+                // 1st bit: 0 active,      1 inactive
+                // 2nd bit: 0 notActionable, 1 actionable
+                // 3rd bit: 0 closed,      1 open
+                // 4th bit: 0 end,         1 start
 
-            Line() : m_lineMaxColumn(-1) {}
-            explicit Line(const char *line) : Line(std::string(line)) {}
-            explicit Line(const std::string &line) : m_chars(line), m_colors(std::string(line.size(), 0x00)), m_flags(std::string(line.size(), 0x00)), m_lineMaxColumn(maxColumn()) {}
-            Line(const Line &line) : m_chars(std::string(line.m_chars)), m_colors(std::string(line.m_colors)), m_flags(std::string(line.m_flags)), m_colorized(line.m_colorized), m_lineMaxColumn(line.m_lineMaxColumn) {}
-            Line(Line &&line) noexcept : m_chars(std::move(line.m_chars)), m_colors(std::move(line.m_colors)), m_flags(std::move(line.m_flags)), m_colorized(line.m_colorized), m_lineMaxColumn(line.m_lineMaxColumn) {}
-            Line(std::string chars, std::string colors, std::string flags) : m_chars(std::move(chars)), m_colors(std::move(colors)), m_flags(std::move(flags)), m_lineMaxColumn(maxColumn()) {}
+                NotADelimiterFlag = 0,
+                EndClosedNotActionable = 1,
+                ActiveMask = 1,
+                EndClosedActive = 2,
+                ActionableMask = 2,
+                EndClosed = 3,
+                StateMask = 4,
+                EndOpenNotActionable = 5,
+                EndOpenActive = 6,
+                EndOpen = 7,
+                PositionMask = 8,
+                StartClosedNotActionable = 9,
+                StartClosedActive = 10,
+                StartClosed = 11,
+                StartOpenNotActionable = 13,
+                StartOpenActive = 14,
+                StartOpen = 15,
 
-            bool operator==(const Line &o) const;
-            bool operator!=(const Line &o) const;
+            };
+
+            union CommentDirectiveValue {
+                CommentDirectiveValue() : m_value(CommentDirectiveValues::NotACommentDirectiveFlag) {}
+                explicit CommentDirectiveValue(CommentDirectiveValues value) : m_value(value){}
+                bool isDirective() {return m_directiveBits.m_type == CommentDirectiveValue::Type::Directive;}
+                bool isComment() { auto type = m_commentBits.m_type; return type == CommentDirectiveValue::Type::Comment || type == CommentDirectiveValue::Type::DocComment;}
+                void setComment(bool isComment) {
+                    m_commentBits.m_type = static_cast<CommentDirectiveValue::Type>(isComment);
+                }
+
+                bool isBlockComment() {
+                    auto commentValue = m_commentBits.m_commentValue;
+                    return isComment() && (commentValue == CommentDirectiveValue::CommentValues::Block || commentValue == CommentDirectiveValue::CommentValues::Global);
+                }
+
+                bool isSingleLineComment() {
+                    auto commentValue = m_commentBits.m_commentValue;
+                    return isComment() && (commentValue == CommentDirectiveValue::CommentValues::Line);
+                }
+
+                bool isDeactivatedDirective() { return isDirective() && m_directiveBits.m_directiveValue == CommentDirectiveValue::DirectiveValues::Deactivated; }
+
+
+                enum class Type : u8 {
+                    Comment = 1,
+                    DocComment = 2,
+                    Directive = 3
+                };
+
+                enum class CommentValues : u8 {
+                    Line = 0,
+                    Block = 1,
+                    Global = 2
+                };
+                enum class DirectiveValues : u8 {
+                    Argument = 0,
+                    Directive = 1,
+                    Deactivated = 2
+                };
+                struct {
+                    DirectiveValues m_directiveValue : 2;
+                    Type m_type : 2;
+                } m_directiveBits;
+                struct {
+                    CommentValues m_commentValue : 2;
+                    Type m_type : 2;
+                } m_commentBits;
+                CommentDirectiveValues m_value: 4;
+
+            };
+
+            union DelimiterValue {
+                DelimiterValue() : m_value(DelimiterValues::NotADelimiterFlag) {}
+                explicit DelimiterValue(DelimiterValues value) : m_value(value){}
+                bool isDelimiter() { return m_value != DelimiterValues::NotADelimiterFlag;}
+                bool isActive() { return isDelimiter() && !m_bits.m_inactive; }
+                void setActive(bool isActive) {m_bits.m_inactive = !isActive; }
+                void switchActive() { if (isActive()) setActive(false); else setActive(true);}
+                bool isOpen() { return isDelimiter() && m_bits.m_state; }
+                void setOpen(bool isOpen) { m_bits.m_state = isOpen; }
+                bool isStart() { return isDelimiter() && m_bits.m_position; }
+                void setStart(bool isStart) { m_bits.m_position = isStart; }
+                bool isActionable() { return isDelimiter() && m_bits.m_actionable; }
+                void setActionable(bool isActionable) { m_bits.m_actionable = isActionable; }
+                bool operator==(const DelimiterValue &other) const { return m_value == other.m_value; }
+
+                struct {
+                    bool m_inactive  : 1;
+                    bool m_actionable : 1;
+                    bool m_state     : 1;
+                    bool m_position  : 1;
+                } m_bits;
+                DelimiterValues m_value: 4;
+            };
+
+            struct Flags {
+                explicit Flags(u8 byte) :
+                    m_delimiterFlags(static_cast<DelimiterValues>(byte >> delimiterShift)),
+                    m_commentDirectiveFlags(static_cast<CommentDirectiveValues>(byte & mask)){}
+
+                Flags(DelimiterValue delimiterFlags, CommentDirectiveValue commentDirectiveFlags) : m_delimiterFlags(delimiterFlags), m_commentDirectiveFlags(commentDirectiveFlags) {}
+                Flags() : m_delimiterFlags(DelimiterValues::NotADelimiterFlag), m_commentDirectiveFlags(CommentDirectiveValues::NotACommentDirectiveFlag) {}
+                explicit operator u8() const { return (std::to_underlying(m_delimiterFlags.m_value) << delimiterShift) + std::to_underlying(m_commentDirectiveFlags.m_value); }
+                bool operator==(const Flags &other) const { return m_delimiterFlags.m_value == other.m_delimiterFlags.m_value && m_commentDirectiveFlags.m_value == other.m_commentDirectiveFlags.m_value; }
+                Flags &operator=(u8 value) {m_delimiterFlags.m_value = static_cast<DelimiterValues>(value >> delimiterShift); m_commentDirectiveFlags.m_value = static_cast<CommentDirectiveValues>(value & mask); return *this;}
+
+                DelimiterValue m_delimiterFlags;
+                CommentDirectiveValue m_commentDirectiveFlags;
+            };
+
+
+            enum class LinePart : u8 { Chars, Utf8, Colors, Flags, DelimiterFlags, CommentDirectiveFlags };
+
+            Line() : m_lineMaxColumn(-1), m_lineIndex(-1) {}
+            explicit Line(const char *line) : Line(std::string(line), -1) {}
+            explicit Line(const std::string &line) : Line(line, -1) {}
+            Line(const char *line, i32 lineIndex) : Line(std::string(line), lineIndex) {}
+            Line(const std::string &line, i32 lineIndex) : m_chars(line), m_colors(std::string(line.size(), 0x00)), m_flags(std::string(line.size(), 0x00)), m_lineMaxColumn(indexColumn((i32) line.size())), m_lineIndex(lineIndex) {}
+            Line(const Line &line) : m_chars(std::string(line.m_chars)), m_colors(std::string(line.m_colors)), m_flags(std::string(line.m_flags)), m_colorized(line.m_colorized), m_lineMaxColumn(line.m_lineMaxColumn), m_lineIndex(line.m_lineIndex) {}
+            Line(Line &&line) noexcept : m_chars(std::move(line.m_chars)), m_colors(std::move(line.m_colors)), m_flags(std::move(line.m_flags)), m_colorized(line.m_colorized), m_lineMaxColumn(line.m_lineMaxColumn), m_lineIndex(line.m_lineIndex) {}
+            Line(std::string chars, std::string colors, std::string flags) : m_chars(std::move(chars)), m_colors(std::move(colors)), m_flags(std::move(flags)), m_lineMaxColumn(indexColumn((i32) m_chars.size())), m_lineIndex(-1) {}
+
+            [[nodiscard]] bool operator==(const Line &o) const;
+            [[nodiscard]] bool operator!=(const Line &o) const;
             [[nodiscard]] i32 indexColumn(i32 stringIndex) const;
-            [[nodiscard]] i32 maxColumn();
+            i32 maxColumn();
             [[nodiscard]] i32 maxColumn() const;
             [[nodiscard]] i32 columnIndex(i32 column) const;
             [[nodiscard]] i32 textSize() const;
@@ -399,26 +538,28 @@ namespace hex::ui {
             i32 textSizeIndex(float textSize, i32 position);
             Line trim(TrimMode trimMode = TrimMode::TrimNone);
             void print(i32 lineIndex, i32 maxLineIndex, std::optional<ImVec2> pos = std::nullopt);
-            u32 skipSpaces(i32 index);
+            i32 leadingSpacesCount(i32 index);
             [[nodiscard]] LineIterator begin() const;
             [[nodiscard]] LineIterator end() const;
             LineIterator begin();
             LineIterator end();
             Line &operator=(const Line &line);
             Line &operator=(Line &&line) noexcept;
-            [[nodiscard]] u64 size() const;
+            [[nodiscard]] std::string::size_type size() const;
             [[nodiscard]] char front(LinePart part = LinePart::Chars) const;
             [[nodiscard]] std::string frontUtf8(LinePart part = LinePart::Chars) const;
             void push_back(char c);
             [[nodiscard]] bool empty() const;
             [[nodiscard]] std::string substr(u64 start, u64 length = (u64) -1, LinePart part = LinePart::Chars) const;
             Line subLine(u64 start, u64 length = (u64) -1);
-            char operator[](u64 index) const;
-            [[nodiscard]] char at(u64 index) const;
+            [[nodiscard]] char operator[](u64 index) const;
+            [[nodiscard]] char at(u64 index, LinePart part = LinePart::Chars) const;
             // C++ can't overload functions based on return type, so use any type other
             // than u64 to avoid ambiguity.
             std::string operator[](i64 column) const;
             [[nodiscard]] std::string at(i64 column) const;
+            [[nodiscard]] std::string part(LinePart part) const;
+
             void setNeedsUpdate(bool needsUpdate);
             void append(const char *text);
             void append(char text);
@@ -430,56 +571,55 @@ namespace hex::ui {
             void insert(LineIterator iter, strConstIter beginString, strConstIter endString);
             void insert(LineIterator iter, const Line &line);
             void insert(LineIterator iter, LineIterator beginLine, LineIterator endLine);
+            void insert(u64 index, const std::string &text) { insert(begin() + index, text); }
             void erase(LineIterator begin);
             void erase(LineIterator begin, u64 count);
-            void erase(u64 start, i64 length = -1);
+            void erase(i64 start, i64 length = -1);
             void clear();
             void setLine(const std::string &text);
             void setLine(const Line &text);
             [[nodiscard]] bool needsUpdate() const;
             bool isEndOfLine(i32 column);
+            std::string::size_type findmatchFromIndex(std::string::size_type delimiterIndex, std::string::size_type lineIndex, std::set<TextEditor::Interval> &result);
+            [[nodiscard]] bool inComment(u32 &columnIndex, bool onSameLine) const;
+            [[nodiscard]] bool inString(u32 &columnIndex) const;
+            [[nodiscard]] bool inCommentOrString(u32 &columnIndex, bool onSameLine) const;
+            [[nodiscard]] std::string::size_type isFoldStart() const;
+            [[nodiscard]] std::string::size_type isFoldEnd() const;
+            [[nodiscard]] bool isFoldEndPoint() const;
         private:
            std::string m_chars;
            std::string m_colors;
            std::string m_flags;
            bool m_colorized = false;
            i32 m_lineMaxColumn;
+           i32 m_lineIndex;
         };
+
+        using Ranges   = std::vector<Range>;
+        using I32Vec   = std::vector<i32>;
+        using Segments = std::vector<Coordinates>;
 
         class FoldedLine {
         public:
             friend class Lines;
             friend class TextEditor;
-            enum  class FoldType : u8 {
-                NoDelimiters = 0,
-                AddsFirstLine = 1,           // does not imply having open delimiter (ex. import).
-                HasOpenDelimiter = 2,       // implies first line is added.
-                FirstLineNeedsDelimiter = 4,   // implies having open delimiter. Needed when open delimiter is not on first line..
-                AddsLastLine = 8,
-                HasCloseDelimiter = 16,
-                Invalid = 32
-            };
 
             FoldedLine() = default;
             explicit FoldedLine(Lines *lines);
 
-            void insertKey(const Range &key);
-            void removeKey(const Range &key);
+            void insertCodeBlock(const Range &block);
+            void removeCodeBlock(const Range &block);
             void loadSegments();
-            bool firstLineNeedsDelimiter();
-            bool addsLastLineToFold();
-            bool addsFullFirstLineToFold();
-            Range findDelimiterCoordinates(Range key);
         private:
             Line m_foldedLine;
             Lines *m_lines{};
             Range m_full;
             i32 m_row{};
-            FoldType m_type = FoldType::Invalid;
             std::string m_brackets;
-            Keys m_keys;
-            Keys m_keysToRemove;
-            Indices m_ellipsisIndices;
+            Ranges m_blocks;
+            Ranges m_blocksToRemove;
+            I32Vec m_ellipsisIndices;
             Segments m_foldedSegments;
             Segments m_unfoldedSegments;
             Coordinates m_cursorPosition;
@@ -491,21 +631,31 @@ namespace hex::ui {
         public:
             friend class Lines;
             friend class TextEditor;
-            MatchedDelimiter() : m_nearCursor(0, 0), m_matched(0, 0) {}
-            MatchedDelimiter(bool active, bool changed, const Coordinates &nearCursor, const Coordinates &matched) : m_active(active), m_changed(changed), m_nearCursor(nearCursor), m_matched(matched) {}
 
-            bool checkPosition(Lines *lines, Coordinates &from);
-            bool setNearCursor(Lines *lines, const Coordinates &from);
-            bool coordinatesNearDelimiter(Lines *lines, Coordinates &from);
-            i32 detectDirection(Lines *lines, const Coordinates &from);
-            void findMatchingDelimiter(Lines *lines, bool folded = true);
+            enum class Direction : i8 {
+                None = -2,
+                PreviousFirst = -1,
+                CurrentFirst = 0,
+                PreviousOnly = 1,
+                CurrentOnly = 2,
+            };
+
+            MatchedDelimiter() : m_nearCursor(0, 0), m_matched(0, 0) {}
+            MatchedDelimiter(bool active, bool changed, bool nearIsOpen, const Coordinates &nearCursor, const Coordinates &matched) : m_active(active), m_changed(changed), m_nearIsStart(nearIsOpen), m_nearCursor(nearCursor), m_matched(matched) {}
+
+            bool checkPosition(Lines *lines, const Coordinates &resultCoords);
+            bool coordinatesNearDelimiter(Lines *lines, const Coordinates &from);
+            bool cursorNearDelimiter(Lines *lines);
+            Direction detectDirection(Lines *lines, const Coordinates &from);
             Line *getLine(Lines *lines, i32 lineIndex, bool folded = true);
-            Coordinates findMatchingDelimiter(Lines *lines, Coordinates &from, bool folded = true);
             [[nodiscard]] bool isActive() const { return m_active; }
             [[nodiscard]] bool hasChanged() const { return m_changed; }
+            void findMatchingDelimiter(Lines *lines);
+            void switchActivePosition(Lines *lines, const Coordinates &position, bool state);
         private:
             bool m_active = false;
             bool m_changed = false;
+            bool m_nearIsStart = false;
             Coordinates m_nearCursor{};
             Coordinates m_matched{};
         };
@@ -521,6 +671,10 @@ namespace hex::ui {
             Coordinates m_foldEnd;
             Interval m_segment;
         };
+
+        struct Identifier     { Coordinates m_location; std::string m_declaration;};
+        using Keywords      = std::unordered_set<std::string>;
+        using Identifiers   = std::unordered_map<std::string, Identifier>;
 
         struct LanguageDefinition {
             using TokenRegexString = std::pair<std::string, PaletteIndex>;
@@ -541,6 +695,8 @@ namespace hex::ui {
             LanguageDefinition() : m_keywords({}), m_identifiers({}), m_preprocIdentifiers({}), m_tokenRegexStrings({}) {}
 
             void setAutoIndentation(bool autoIndentation) { m_autoIndentation = autoIndentation; }
+            static const LanguageDefinition &PatternLanguage();
+            static const LanguageDefinition &ConsoleLog();
             static const LanguageDefinition &CPlusPlus();
             static const LanguageDefinition &HLSL();
             static const LanguageDefinition &GLSL();
@@ -555,20 +711,21 @@ namespace hex::ui {
             friend class TextEditor;
             UndoRecord() = default;
             ~UndoRecord() = default;
-            UndoRecord( std::string added,
-                        Range addedRange,
-                        std::string removed,
-                        Range removedRange,
+            UndoRecord( std::string addedText,
+                        Coordinates addedPlace,
+                        std::string removedText,
+                        Coordinates removedPlace,
                         EditorState before,
                         EditorState after);
 
             void undo(TextEditor *editor);
             void redo(TextEditor *editor);
+            void clear();
         private:
-            std::string m_added;
-            Range m_addedRange;
-            std::string m_removed;
-            Range m_removedRange;
+            std::string m_addedText;
+            Coordinates m_addedPlace;
+            std::string m_removedText;
+            Coordinates m_removedPlace;
             EditorState m_before;
             EditorState m_after;
         };
@@ -577,37 +734,115 @@ namespace hex::ui {
         public:
             UndoAction() = default;
             ~UndoAction() = default;
-            explicit UndoAction(UndoRecords records) : m_records(std::move(records)) {}
+            explicit UndoAction(UndoRecords undoRecords) : m_undoRecords(std::move(undoRecords)) {}
             void undo(TextEditor *editor);
             void redo(TextEditor *editor);
         private:
-            UndoRecords m_records;
+            UndoRecords m_undoRecords;
         };
 
         enum class FoldSymbol : u8 { Line, Up, Down, Square };
 
-        using CodeFolds             = std::map<Range, CodeFold>;
-        using FoldSegments          = std::vector<FoldSegment>;
-        using RowToFoldSegments     = std::map<i32, FoldSegments>;
-        using UndoBuffer            = std::vector<UndoAction>;
-        using FoldedLines           = std::map<i32, FoldedLine>;
-        using UnfoldedLines         = std::vector<Line>;
-        using FoldSymbols           = std::map<i32, FoldSymbol>;
-        using StringVector          = std::vector<std::string>;
-        using RangeFromCoordinates  = std::pair<Coordinates, Coordinates>;
+        using Flags                  = Line::Flags;
+        using DelimiterValues        = Line::DelimiterValues;
+        using CommentDirectiveValues = Line::CommentDirectiveValues;
+        using CodeFolds              = std::map<Range, CodeFold>;
+        using FoldSegments           = std::vector<FoldSegment>;
+        using RowToFoldSegments      = std::map<i32, FoldSegments>;
+        using UndoBuffer             = std::vector<UndoAction>;
+        using FoldedLines            = std::map<i32, FoldedLine>;
+        using UnfoldedLines          = std::vector<Line>;
+        using FoldSymbols            = std::map<i32, FoldSymbol>;
+        using StringVector           = std::vector<std::string>;
+        using Blocks                 = std::set<Range>;
+        using Token                  = pl::core::Token;
+        using Tokens                 = std::vector<Token>;
+        using SafeTokenIterator      = pl::hlp::SafeIterator<Tokens::const_iterator>;
+        using RegexList              = std::vector<std::pair<std::regex, PaletteIndex>>;
+        using ErrorMarkers           = std::map<Coordinates, std::pair<i32, std::string>>;
+        using Breakpoints            = std::unordered_set<u32>;
+        using BlockEdgeMap           = std::map<Coordinates,Coordinates>;
+        using BlocksContained        = std::map<Range, Blocks>;
+        using ErrorGotoBoxes         = std::map<Coordinates, ErrorGotoBox>;
+        using CursorBoxes            = std::map<Coordinates, CursorChangeBox>;
+        using ErrorHoverBoxes        = std::map<Coordinates, ErrorHoverBox>;
+        using StringPair             = std::pair<std::string,std::string>;
+        using BlockDelimiters        = std::map<Range,StringPair>;
+        using BlockDelimiterRanges   = std::map<Range, Range>;
+        using BlockEdgeLineMap       = std::multimap<i32,Coordinates>;
+        using BlockProperty          = std::map<Range, bool>;
+        using LineIndexToScreen      = std::map<i32,ImVec2>;
+        using IndexMap               = std::map<i32,i32>;
+        using RowCodeFoldTooltips    = std::map<i32,std::vector<CodeFoldTooltip>>;
+        using DelimiterMap           = std::map<std::string, std::string>;
 
-        bool areEqual(const std::pair<Range,CodeFold> &a, const std::pair<Range,CodeFold> &b);
+        // Code blocks are consecutive lines of source code enclosed by optional start and end lines.
+        // All lines enclosed share a common default indentation defined by the indentation of the
+        // enclosing lines plus one. Code blocks can be folded so that only the enclosing lines
+        // are visible
+        struct CodeBlocks {
+            struct CodeBlock {
+                Range m_block;
+                std::pair<std::string,std::string> m_delimiters;
+                Range m_delimiterRange;
+                bool m_state{};
+                bool m_isClosed{};
+                bool m_isActionable{};
+            };
+            CodeBlocks() : m_blocks({}), m_starts({}), m_ends({}) {}
+            void insert(const Range &block, bool isActionable, StringPair delimiters, Range delimiterRange, Lines *lines);
+            void insert(const CodeBlock &block);
+            void remove(const Range &block);
+            CodeBlock get(const Range &block);
+            Range insertBlockLine(i32 lineIndex);
+            void clear() { m_blocks.clear(); m_starts.clear(); m_ends.clear(); m_startsLineMap.clear(); m_endsLineMap.clear(); m_delimiters.clear(); m_delimiterRanges.clear(); m_state.clear(); m_terminated.clear(); m_actionable.clear(); m_contained.clear(); m_closedFoldsInNotActionable.clear(); }
+            void setBlocksContained();
+            void insertInBlocksContained(const Range &what, const Range &where);
+            // Block start and end coordinates ordered from smallest to largest. A block
+            // is smaller if ot lies completely to the left or is contained inside the other block.
+            // Blocks can only intersect if one contains the other.
+            Blocks m_blocks;
+            // Maps the starts to the ends
+            BlockEdgeMap m_starts;
+            // Maps the ends to the starts
+            BlockEdgeMap m_ends;
+            // Maps the start line to all block starts of blocks that start at that line
+            BlockEdgeLineMap m_startsLineMap;
+            // Maps the end line to all block ends of blocks that end at that line
+            BlockEdgeLineMap m_endsLineMap;
+            // Maps the block to the delimiter strings
+            BlockDelimiters m_delimiters;
+            BlockDelimiterRanges m_delimiterRanges;
+            // True if fold is open false if closed
+            BlockProperty m_state;
+            // true if block defines end
+            BlockProperty m_terminated;
+            // true if block has delimiters that
+            // can be highlighted when active.
+            BlockProperty m_actionable;
+            // maps all blocks to blocks contained in
+            // that block that are not contained
+            // in any other block except the global
+            // scope
+            BlocksContained m_contained;
+            Blocks m_closedFoldsInNotActionable;
+            //Blocks m_notColorized;
+        };
 
         class Lines {
         public:
+            enum class LineType : u8 { Auto, Unfolded, Folded };
             friend class TextEditor;
             Lines() : m_unfoldedLines({}), m_foldedLines({}), m_defines({}) {}
 
-            Line &at(i32 index);
+            Line &at(i32 index, Lines::LineType lineType = Lines::LineType::Auto);
             Line &operator[](i32 index);
-            i32 size() const;
+            char at(Coordinates coordinates, Line::LinePart part = Line::LinePart::Chars, Lines::LineType lineType = Lines::LineType::Auto);
+            char operator[](Coordinates coordinates);
+            [[nodiscard]] i32 size() const;
+            i32 unfoldedLineMaxColumn(i32 lineIndex) { return at(lineIndex, Lines::LineType::Unfolded).maxColumn(); }
             void colorizeRange(bool force = false);
-            void colorizeInternal(bool force = false);
+            void setFlags(bool force = false);
             bool isEmpty();
             void moveToMatchedDelimiter(bool select = false);
             bool isTrueMatchingDelimiter();
@@ -617,13 +852,12 @@ namespace hex::ui {
             bool isEndOfFile(const Coordinates &coordinates);
             bool isEndOfLine();
             bool isStartOfLine() const;
-            bool lineNeedsDelimiter(i32 lineIndex);
             FindReplaceHandler *getFindReplaceHandler() { return &m_findReplaceHandler; }
             void clearGotoBoxes() { m_errorGotoBoxes.clear(); }
             void clearCursorBoxes() { m_cursorBoxes.clear(); }
             void clearCodeFolds();
             void addClickableText(std::string text) { m_clickableText.push_back(text); }
-            Breakpoints &getBreakpoints() { return m_breakpoints; }
+            Breakpoints &getBreakpoints();
             void saveCodeFoldStates(std::string path);
             void applyCodeFoldStates(std::string path);
             float lineIndexToRow(i32 lineNumber);
@@ -634,81 +868,87 @@ namespace hex::ui {
             ImRect getBoxForRow(u32 lineNumber);
             void setFirstRow();
             i32 lineMaxColumn(i32 lineNumber);
-            Interval indexScreenPosition(i32 lineIndex, Interval stringIndices);
             bool isMultiLineRow(i32 row);
             void enableCodeFolds(bool enable) { m_codeFoldsDisabled = !enable; };
-            void moveRight(i32 amount, bool select, bool wordMode);
-            void moveLeft(i32 amount, bool select, bool wordMode);
-            void moveDown(i32 amount, bool select);
-            void moveUp(i32 amount, bool select);
-            void moveHome(bool select);
-            void moveEnd(bool select);
-            Keys removeEmbeddedFolds();
+            void moveRight(i32 amount = 1, bool select = false, bool wordMode = false);
+            void moveLeft(i32 amount = 1, bool select = false, bool wordMode = false);
+            void moveDown(i32 amount = 1, bool select = false);
+            void moveUp(i32 amount = 1, bool select = false);
+            void moveHome(bool select = false);
+            void moveEnd(bool select = false);
+            Ranges removeEmbeddedFolds();
             bool isLastLine(i32 lineIndex);
             bool isLastLine();
-            Coordinates find(const std::string &text, const Coordinates &start);
-            Coordinates rfind(const std::string &text, const Coordinates &start);
+            Coordinates find(const std::string &text, const Coordinates &start, Line::LinePart part = Line::LinePart::Chars);
+            Coordinates rfind(const std::string &text, const Coordinates &start, Line::LinePart part = Line::LinePart::Chars);
+            Coordinates find_first_of(const std::string &text, const Coordinates &start, Line::LinePart part = Line::LinePart::Chars);
+            Coordinates find_last_of(const std::string &text, const Coordinates &start, Line::LinePart part = Line::LinePart::Chars);
             void setRowToLineIndexMap();
             Coordinates lineCoordinates(const Coordinates &coordinates);
             Coordinates lineCoordinates(i32 lineIndex, i32 column);
             Range lineCoordinates(const Range &value);
-            friend bool Range::Coordinates::isValid(Lines &lines);
             friend TextEditor::Coordinates Range::Coordinates::sanitize(Lines &lines);
             void appendLine(const std::string &value);
             void setSelection(const Range &selection);
-            Range getSelection() const;
+            [[nodiscard]] Range getSelection() const;
             ImVec2 getLineStartScreenPos(float leftMargin, float lineNumber);
             ImVec2 &getCharAdvance() { return m_charAdvance; }
-            Keys getDeactivatedBlocks();
+            Ranges getDeactivatedBlocks();
+            StringPair getDeactivatedDelimiters(const Range &block, Range &delimiterRange);
+            Blocks deactivatedFolds();
             std::string getSelectedText();
+            [[nodiscard]] StringVector getTextLines() const;
             void deleteSelection();
             void selectUsingEnd(bool select, const Coordinates &oldPos);
             void selectUsingStart(bool select, const Coordinates &oldPos);
             void resetInteractiveSelection();
+            void resetSelection();
             void setTextChanged(bool value) { m_textChanged = value; }
             bool isTextChanged() { return m_textChanged; }
             void setLanguageDefinition(const LanguageDefinition &aLanguageDef);
-            const LanguageDefinition &getLanguageDefinition() const { return m_languageDefinition; }
-            TextEditor::PaletteIndex getColorIndexFromFlags(Line::Flags flags);
-            void insertLine(i32 index, const std::string &text);
+            [[nodiscard]] const LanguageDefinition &getLanguageDefinition() const { return m_languageDefinition; }
+            TextEditor::PaletteIndex getColorIndexFromFlags(Flags flags);
+            void insertLine(i32 insertIndex, const std::string &text, bool indent = true);
             Coordinates lineIndexCoords(i32 lineNumber, i32 stringIndex);
-            void colorize();
-            i32 insertTextAt(Coordinates &where, const std::string &value);
+            i32 insertTextAt(Coordinates &where, const std::string &value, bool indent = true);
             float getMaxDisplayedRow();
             float getGlobalRowMax();
             ImVec2 foldedCoordsToScreen(Coordinates coordinates);
             i32 lineCoordsIndex(const Coordinates &coordinates);
-            u32 skipSpaces(const Coordinates &from);
-            void closeCodeFold(const Range &key, bool userTriggered = false);
+            i32 leadingSpacesCount(const Coordinates &from);
+            void closeCodeFold(const Range &codeBlock, bool userTriggered = false);
             void openCodeFold(const Range &key);
-            void removeKeys();
+            void removeCodeBlocks();
             ImVec2 indexCoordsToScreen(Coordinates indexCoords);
             void setImGuiChildIgnored(bool value) { m_ignoreImGuiChild = value; }
             bool isImGuiChildIgnored() const { return m_ignoreImGuiChild; }
+            Interval indexScreenPosition(i32 lineIndex, Interval stringIndices);
             ImVec2 lineIndexToScreen(i32 lineIndex, Interval stringIndices);
-            void updateLinesSize();
+            void updateLineInfo();
             void printCodeFold(const Range &key);
             void resetCursorBlinkTime();
             void setUnfoldIfNeeded(bool unfoldIfNeeded) {m_unfoldIfNeeded = unfoldIfNeeded;}
-            std::string getRange(const Range &rangeToGet);
+            std::string getRange(const Range &rangeToGet, Line::LinePart part = Line::LinePart::Utf8);
             void setCursorPosition(const Coordinates &position, bool unfoldIfNeeded = true, bool scrollToCursor = true);
             void setFocusAtCoords(const Coordinates &coords, bool ensureVisible = false);
             void ensureCursorVisible();
-            Segments unfoldedEllipsisCoordinates(Range delimiterCoordinates);
+            Segments unfoldedEllipsisCoordinates(Range unfoldedSegment, Range blockCoordinates);
             Coordinates unfoldedToFoldedCoords(const Coordinates &coords);
             Coordinates foldedToUnfoldedCoords(const Coordinates &coords);
             void setScrollY();
             void setScrollX();
+            void setScroll(ImVec2 scroll);
+            [[nodiscard]] ImVec2 getScroll() const {return m_scroll;}
             Coordinates findPreviousWord(const Coordinates &from);
             Coordinates findNextWord(const Coordinates &from);
-            Line &insertLine(i32 index);
             void deleteRange(const Range &rangeToDelete);
             void clearBreakpointsChanged() { m_breakPointsChanged = false; }
             bool isBreakpointsChanged() { return m_breakPointsChanged; }
-            Coordinates stringIndexCoords(i32 strIndex, const std::string &input);
+            static Coordinates stringIndexCoords(i32 strIndex, const std::string &input);
+            static i32 stringCoordsIndex(const Coordinates &coords, const std::string &input);
             void refreshSearchResults();
             void setReadOnly(bool value) { m_readOnly = value; }
-            void removeLines(i32 start, i32 end);
+            void removeLines(Interval lines);
             void removeLine(i32 index);
             float textDistanceToLineStart(const Coordinates &from);
             std::string getText();
@@ -716,25 +956,26 @@ namespace hex::ui {
             void setEditorState(const Coordinates &coordinates, bool setInteractiveStart = true);
             void ensureSelectionNotFolded();
             bool hasSelection();
-            i32 insertTextAtCursor(const std::string &value);
             void addUndo(UndoRecords value);
             void insertText(const std::string &value);
-            void insertText(const char *value);
-            Interval findBlockInRange(Interval interval);
-            Range getDelimiterLineNumbers(i32 start, i32 end, const std::string &delimiters);
-            void nonDelimitedFolds();
-            std::pair<i32,char> findFoldDelimiters(i32 from, bool isOpenFound);
+            Interval findFoldInTokenInterval(Interval lineInterval, std::string &delimiter);
+            Interval findBlockInTokenInterval(Interval tokenInterval, std::string &delimiterStart, std::string &delimiterEnd, Range &delimiterRange);
+            void insertCodeBlock(i32 start, i32 end, i32 limit, const std::string &delimiters);
+            Blocks nonActionableFolds(BlockDelimiters &delimiters, Interval interval = {0, s_largestI32}, bool localSearch = false);
+            void nonActionableIndentBlocks(Interval interval = {0, s_largestI32}, bool localSearch = false);
+            std::pair<i32,char> findBlockDelimiters(Interval tokenInterval, bool isOpenFound);
             void tokensFromSource();
             Coordinates findCommentEndCoord(i32 tokenId);
-            void skipAttribute();
+            bool skipParenthesis();
             bool isTokenIdValid(i32 tokenId);
             bool isLocationValid(Location location);
-            pl::core::Location getLocation(i32 tokenId);
-            i32 getTokenId(pl::core::Location location);
+            Location getLocation(i32 tokenId);
+            i32 getTokenId(Location location);
             i32 getTokenId(SafeTokenIterator tokenIterator);
             i32 getTokenId();
             void loadFirstTokenIdOfLine();
-            i32 nextLineIndex(i32 lineIndex);
+            i32 nextValidLineIndex(i32 lineIndex, i32 from = 1);
+            i32 previousValidLineIndex(i32 lineIndex, i32 from = 1);
             void setAllCodeFolds(std::string path);
             void advanceToNextLine(i32 &lineIndex, i32 &currentTokenId, Location &location);
             void incrementTokenId(i32 &lineIndex, i32 &currentTokenId, Location &location);
@@ -742,14 +983,70 @@ namespace hex::ui {
             void resetToTokenId(i32 &lineIndex, i32 &currentTokenId, Location &location);
             i32 findNextDelimiter(bool openOnly);
             void resetCodeFoldStates();
+            void insertCharacter(ImWchar character);
+            void paste(const char *clipText);
+            void insertTab(bool shift);
+            void insertNewline();
+            void openFoldsWhenTyping();
+            [[nodiscard]] i32 getTabSize() const { return m_tabSize; }
+            void setTabSize(i32 tabSize);
+            void setOverwrite(bool value) { m_overwrite = value; }
+            [[nodiscard]] bool isOverwrite() const { return m_overwrite; }
+            i32 getLineIndentation(i32 lineIndex);
+            void backspace(bool undoSelectionFromState = true);
+            void advance(Coordinates &coordinates);
+            Coordinates findWordStart(const Coordinates &from);
+            Coordinates findWordEnd(const Coordinates &from);
+            void setAutocompleteDelimiters(bool enable) { m_autocompleteDelimiters = enable; }
+            [[nodiscard]] bool getAutocompleteDelimiters() const { return m_autocompleteDelimiters; }
             void setIndentBlocks();
-            void setScroll(ImVec2 scroll);
-            ImVec2 getScroll() const {return m_scroll;}
             void swapSelectionEnds();
             void setCdeFoldMaps();
+            void indentSelection();
+            void indentSelection(const Range &selection);
+            Range selectLinesRange(Interval interval);
+            Range selectLineRange(i32 lineIndex);
+            void initializeLineInfo(u32 size);
+            void appendLineInfo();
+            void appendLines(std::vector<std::string> lines);
+            bool hasBreakpoint(i32 lineIndex) {return m_breakpoints.contains(lineIndex);}
+            void setBreakpoint(i32 lineIndex, bool hasBreakpoint);
+            void toggleBreakpoint(i32 lineIndex);
+            void findDelimiters(Range block = {{0,0},{s_largestI32, s_largestI32}},  bool localSearch = false);
+            std::set<TextEditor::Interval> findLineDelimiterMatches(i32 lineIndex);
+            void setErrorMarkers(ErrorMarkers markers);
+            bool isBlockTerminated(Range block) { if (m_codeBlocks.m_terminated.contains(block)) return m_codeBlocks.m_terminated[block]; return false; }
+            bool isIndentBlockActionable(Range block) { if (m_codeBlocks.m_actionable.contains(block)) return m_codeBlocks.m_actionable[block]; return false; }
+            Range findCommentRange(Coordinates position);
+            Coordinates findCommentEdge(Coordinates position, i8 direction);
+            bool inCommentOrString(Coordinates &coordinates);
+            void findIndentBlocksLocally(Range block);
+            void findIndentBlocks();
+            [[nodiscard]] CodeBlocks getCodeBlocks() const { return m_codeBlocks; }
+            void calculateLineIndentations();
+            void setLineIndentationForBlock(const Range &block, i32 indentation);
+            void setLineIndentationForBlockInterior(const Range &block, i32 indentation, bool braces);
+            void validateCodeBlocks();
+            Coordinates findOpenComment(Coordinates from);
+            void colorizeLines(i32 startLine, i32 endLine);
+            void requestUseSavedFoldStates() { m_useSavedFoldStatesRequested = true; }
+            void flagsFromState();
+            void stateFromFlags();
+            bool wasLineMoved(i32 lineIndex);
+            i32 firstMovedLineIndex();
+            void resetMovedLines(i32 lineIndex);
+            void syncBlockEnds();
+            i32 recurse(i32 firstNotMoved, i32 lastMoved);
+            Range insertOrRemoveBlockLines(Interval lineInterval, bool insert);
+            Interval getTokenInterval(Range range);
+            void selectWordUnderCursor();
+            StringPair commentTokens(CommentDirectiveValues flag);
+            [[nodiscard]] bool isBlank(i32 lineIndex) const;
+            void setBreakpoints(const Breakpoints &breakpoints);
+            std::string getColors(i32  lineIndex);
+            std::string getColors(const Line &line);
+            i32 getLeadingLineSpaces(i32 lineIndex) { if (lineIndex < 0 || lineIndex >= (i32)m_leadingLineSpaces.size()) return 0; return m_leadingLineSpaces[lineIndex]; };
 
-            constexpr static u32 Normal = 0;
-            constexpr static u32 Not    = 1;
             template<typename T> T *getValue(i32 index);
             void next(i32 count = 1);
             bool begin();
@@ -757,6 +1054,8 @@ namespace hex::ui {
             void reset();
             void partReset();
             bool resetIfFailed(bool value);
+            constexpr static u32 Normal = 0;
+            constexpr static u32 Not    = 1;
             template<auto S = Normal> bool sequenceImpl();
             template<auto S = Normal> bool matchOne(const Token &token);
             template<auto S = Normal> bool sequenceImpl(const auto &... args);
@@ -772,35 +1071,33 @@ namespace hex::ui {
             friend bool Coordinates::operator>=(const Coordinates &o) const;
             friend Coordinates Coordinates::operator+(const Coordinates &o) const;
             friend Coordinates Coordinates::operator-(const Coordinates &o) const;
+            friend Coordinates Coordinates::operator+(const std::string &o) const;
+            friend Coordinates Coordinates::operator-(const std::string &o) const;
 
         private:
+            void createNewLines(i32 index, const std::vector<std::string> &lines);
+            Line &createNewLine(i32 index, const std::string &text = "");
             UnfoldedLines m_unfoldedLines;
             FoldedLines m_foldedLines;
             FoldSymbols m_rowToFoldSymbol;
             MatchedDelimiter m_matchedDelimiter;
             bool m_colorizerEnabled = true;
+            bool m_semanticHighlighting = true;
             StringVector m_defines;
             FindReplaceHandler m_findReplaceHandler;
             RowToFoldSegments m_rowToFoldSegments;
             EditorState m_state;
             UndoBuffer m_undoBuffer;
-            Indices m_leadingLineSpaces;
+            I32Vec m_leadingLineSpaces;
+            std::vector<float> m_lineIndentation;
             i32 m_undoIndex = 0;
-            bool m_updateFlags = true;
             Breakpoints m_breakpoints;
             ErrorMarkers m_errorMarkers;
             ErrorHoverBoxes m_errorHoverBoxes;
             ErrorGotoBoxes m_errorGotoBoxes;
             CursorBoxes m_cursorBoxes;
-            CodeFoldKeys m_codeFoldKeys;
             CodeFolds m_codeFolds;
-            CodeFoldKeyMap m_codeFoldKeyMap;
-            CodeFoldKeyMap m_codeFoldValueMap;
-            CodeFoldKeyLineMap m_codeFoldKeyLineMap;
-            CodeFoldKeyLineMap m_codeFoldValueLineMap;
-            CodeFoldDelimiters m_codeFoldDelimiters;
             Range m_codeFoldHighlighted;
-            CodeFoldState m_codeFoldState;
             bool m_codeFoldsDisabled = false;
             IndexMap m_rowToLineIndex;
             IndexMap m_lineIndexToRow;
@@ -845,20 +1142,26 @@ namespace hex::ui {
             Tokens m_tokens;
             SafeTokenIterator m_curr;
             SafeTokenIterator m_startToken, m_originalPosition, m_partOriginalPosition;
-            Indices m_firstTokenIdOfLine;
-            CodeFoldBlocks m_foldPoints;
-            IndentBlocks m_indentBlocks;
+            I32Vec m_firstTokenIdOfLine;
+            CodeBlocks m_codeBlocks;
             i32 m_cachedGlobalRowMax{};
             bool m_globalRowMaxChanged = true;
+            i32 m_tabSize = 4;
+            bool m_overwrite = false;
+            bool m_autocompleteDelimiters = true;
+            std::string m_source;
             bool m_setScroll = false;
             ImVec2 m_scroll;
             bool m_hasHorizScroll = false;
             bool m_hasVertScroll = false;
+            float m_maxY = 0.0F;
         };
 
+        using Palette = std::array<ImU32, (u64) PaletteIndex::Max>;
         TextEditor();
         ~TextEditor();
         void setPath(std::string path) { m_path = std::move(path); }
+        std::string getPath() {return m_path;}
 
     private:
 // Rendering
@@ -866,8 +1169,8 @@ namespace hex::ui {
         void renderText(const ImVec2 &textEditorSize);
     public:
         TextEditor::Coordinates nextCoordinate(TextEditor::Coordinates coordinate);
-        bool testfoldMaps(TextEditor::Range toTest);
-        void setTabSize(i32 value);
+        bool testFoldMaps(TextEditor::Range toTest);
+        void setTabSize(i32 value) { m_lines.setTabSize(value); };
         float getPageSize() const;
         void render(const char *title, const ImVec2 &size = ImVec2(), bool border = false);
         float getTopLineNumber();
@@ -876,12 +1179,12 @@ namespace hex::ui {
         void setShowLineNumbers(bool value) { m_showLineNumbers = value; }
         void setShowWhitespaces(bool value) { m_showWhitespaces = value; }
         bool isShowingWhitespaces() const { return m_showWhitespaces; }
-        i32 getTabSize() const { return m_tabSize; }
+        i32 getTabSize() const { return m_lines.getTabSize(); }
         ImVec2 &getCharAdvance() { return m_lines.getCharAdvance(); }
         void addClickableText(const std::string &text) {m_lines.addClickableText(text); }
-        void setErrorMarkers(const ErrorMarkers &markers) { m_lines.m_errorMarkers = markers; }
+        void setErrorMarkers(ErrorMarkers markers) { m_lines.m_errorMarkers = std::move(markers); }
         Breakpoints &getBreakpoints() { return m_lines.getBreakpoints(); }
-        void setBreakpoints(const Breakpoints &markers) { m_lines.m_breakpoints = markers; }
+        void setBreakpoints(const Breakpoints &markers);
         void setLongestLineLength(u64 line) { m_longestLineLength = line; }
         u64 getLongestLineLength() const { return m_longestLineLength; }
         void setTopMarginChanged(i32 newMargin);
@@ -898,7 +1201,7 @@ namespace hex::ui {
 // Highlighting
     private:
         void preRender();
-        void drawSelection(float row, ImDrawList *drawList);
+        void drawSelection(float row, const ImVec2 &contentSize, ImDrawList *drawList);
         void renderBottomHorizontal(ImVec2 lineStartScreenPos, ImDrawList *drawList, float boxSize, float verticalMargin, i32 color);
         void renderTopHorizontal(ImVec2 lineStartScreenPos, ImDrawList *drawList, float boxSize, float verticalMargin, i32 color);
         void renderPointingDown(ImVec2 lineStartScreenPos, ImDrawList *drawList, float boxSize, float verticalMargin, i32 color);
@@ -927,15 +1230,16 @@ namespace hex::ui {
         static const Palette &getLightPalette();
         static const Palette &getRetroBluePalette();
         void setNeedsUpdate(i32 line, bool needsUpdate);
-        void setColorizedLine(i64 line, const std::string &tokens, bool colorsChanged, bool setToIdentifier = false);
+        void setColorizedLine(i64 line, const std::string &tokens, bool colorsChanged);
         void setEnableHighlighting(bool enable);
+        void setEnableSemanticHighlighting(bool enable);
 //Editing
     private:
-        void enterCharacter(ImWchar character, bool shift);
+        void insertCharacter(ImWchar character) { m_lines.insertCharacter(character); }
     public:
         void deleteWordLeft();
         void deleteWordRight();
-        void backspace();
+        void backspace(bool undoSelectionFromState = true) { m_lines.backspace(undoSelectionFromState); };
         bool canUndo();
         bool canRedo() const;
         void undo();
@@ -943,12 +1247,16 @@ namespace hex::ui {
         void copy();
         void cut();
         void paste();
-        void doPaste(const char *clipText);
+
+        /**
+         * @brief Comments or uncomments the selected lines, or the line of the cursor
+         */
+        void toggleLineComment();
         void deleteChar();
         void setReadOnly(bool value) { m_lines.setReadOnly(value); };
         void appendLine(const std::string &value);
-        void setOverwrite(bool value) { m_overwrite = value; }
-        bool isOverwrite() const { return m_overwrite; }
+        void setOverwrite(bool value) { m_lines.setOverwrite(value); }
+        bool isOverwrite() const { return m_lines.isOverwrite(); }
         void setText(const std::string &text, bool undo = false);
         void setImGuiChildIgnored(bool value) { m_lines.setImGuiChildIgnored(value); }
         StringVector getTextLines() const;
@@ -965,17 +1273,20 @@ namespace hex::ui {
         Lines &getLines() { return m_lines; }
         const Lines &getLines() const { return m_lines; }
         void setAutoIndent(bool value) {
-            LanguageDefinition &langDef = const_cast<LanguageDefinition&>(m_lines.getLanguageDefinition());
+            auto &langDef = const_cast<LanguageDefinition&>(m_lines.getLanguageDefinition());
             langDef.setAutoIndentation(value);
         }
+        void setAutocompleteDelimiters(bool value) { m_lines.setAutocompleteDelimiters(value); }
+        bool getAutocompleteDelimiters() const { return m_lines.getAutocompleteDelimiters(); }
+        void reset();
 // Navigating
     private:
         Coordinates lineCoordinates(const Coordinates &value);
         Coordinates lineCoordinates(i32 lineIndex, i32 column);
         Range lineCoordinates(const Range &value);
-        void advance(Coordinates &coordinates);
-        Coordinates findWordStart(const Coordinates &from);
-        Coordinates findWordEnd(const Coordinates &from);
+        void advance(Coordinates &coordinates) { m_lines.advance(coordinates); }
+        Coordinates findWordStart(const Coordinates &from) { return m_lines.findWordStart(from); };
+        Coordinates findWordEnd(const Coordinates &from) { return m_lines.findWordEnd(from); };
 
 
     public:
@@ -1009,7 +1320,6 @@ namespace hex::ui {
         bool hasSelection() { return m_lines.hasSelection(); }
         std::string getSelectedText() { return m_lines.getSelectedText(); }
         void swapSelectionEnds();
-        u32 getfirstNonWhite(u32 lineIndex);
         i32 getTotalLines() const;
         FindReplaceHandler *getFindReplaceHandler() { return m_lines.getFindReplaceHandler(); }
         void setSourceCodeEditor(TextEditor *editor) { m_sourceCodeEditor = editor; }
@@ -1019,7 +1329,6 @@ namespace hex::ui {
         void codeFoldExpand(i32 level=1, bool recursive=false, bool all=false);
         void codeFoldCollapse(i32 level=1, bool recursive=false, bool all=false);
         i32 getCodeFoldLevel(i32 line) const;
-        void resetFoldedSelections();
         //void computeLPSArray(const std::string &pattern, Indices & lps);
         //Indices KMPSearch(const std::string& text, const std::string& pattern);
         bool isEmpty();
@@ -1027,15 +1336,16 @@ namespace hex::ui {
 // utf8
     private:
         Coordinates screenPosCoordinates(const ImVec2 &position);
-        i32 lineIndexColumn(i32 lineNumber, i32 stringIndex);
     public:
         static i32 imTextCharToUtf8(char *buffer, i32 buf_size, u32 c);
         static void imTextCharToUtf8(std::string &buffer, u32 c);
         static i32 utf8CharLength(uint8_t c);
-        static i32 stringCharacterCount(const std::string &str);
+        static i32 stringCharacterCount(const std::string_view &str, i32 stringIndex = -1);
+        static i32 stringByteCount(const std::string_view &str, i32 lineColumn = -1);
+        static i32 stringLeadingSpacesCount(const std::string_view &str, i32 stringIndex = 0);
         Coordinates lineCoordsToIndexCoords(const Coordinates &coordinates);
     private:
-        std::string m_path;
+        inline static  std::string m_path;
         float m_lineSpacing = 1.0F;
         Lines m_lines;
         float m_newTopMargin = 0.0F;
@@ -1064,21 +1374,52 @@ namespace hex::ui {
         bool m_scrollY = true;
 
 
-        constexpr static char inComment = 7;
-        inline static Palette m_palette = {};
+        inline static       Palette     s_palette               = {};
+        inline static const Line        s_emptyLine             = Line();
+        inline static const std::string s_openDelimiters        = "([{<";
+        inline static const std::string s_closeDelimiters       = ")]}>";
+        inline static const std::string s_delimiters            = "()[]{}<>";
+        inline static const std::string s_delimiterSeparators   = "()[]{}";
+        inline static const std::string s_delimiterOperators    = "<>";
+        inline static       DelimiterMap s_delimiterMap        = {{"(",")"},{"[","]"},{"{","}"},{"<",">"},{"/*","*/"},{"/**","*/"},{"/*!","*/"},{"//","\n"},{"///","\n"},{"#ifdef","#endif"},{"#ifndef","#endif"},
+                                                                   {"if","\n"},{"else","\n"},{"for","\n"},{"while","\n"},{"#include","\n"},{"import","\n"}};
+        inline static const i32         s_smallestI32           = std::numeric_limits<i32>::min(); // 0x80000000
+        inline static const i32         s_largestI32            = std::numeric_limits<i32>::max(); // 0x7FFFFFFF
+        inline static const Coordinates Invalid                 = Coordinates(s_smallestI32, s_smallestI32);
+        inline static const Coordinates InvalidEndCoordinates   = Coordinates(s_largestI32, s_largestI32);
+        inline static const Interval    InvalidInterval         = Interval(s_smallestI32, s_largestI32);
+        inline static const Range       InvalidRange            = Range(Invalid, InvalidEndCoordinates);
+        inline static const Range       s_globalScope           = Range({s_smallestI32,0},{s_largestI32, 0});
+        inline static const i32         s_cursorBlinkInterval   = 1200;
+        inline static const i32         s_cursorBlinkOnTime     = 800;
+
+        inline static const std::string s_blockStart            = {static_cast<char>(std::to_underlying(DelimiterValues::StartOpen)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::StartClosed)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::StartOpenActive)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::StartClosedActive)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::StartOpenNotActionable)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::StartClosedNotActionable))};
+        inline static const Flags       s_startOpen             = Flags(s_blockStart[0] << delimiterShift);
+        inline static const Flags       s_startClosed           = Flags(s_blockStart[1] << delimiterShift);
+        inline static const Flags       s_startOpenActive       = Flags(s_blockStart[2] << delimiterShift);
+        inline static const Flags       s_startClosedActive     = Flags(s_blockStart[3] << delimiterShift);
+        inline static const Flags      s_startOpenNotActionable = Flags(s_blockStart[4] << delimiterShift);
+        inline static const Flags    s_startClosedNotActionable = Flags(s_blockStart[5] << delimiterShift);
+
+        inline static const std::string s_blockEnd              = {static_cast<char>(std::to_underlying(DelimiterValues::EndOpen)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::EndClosed)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::EndOpenActive)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::EndClosedActive)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::EndOpenNotActionable)),
+                                                                   static_cast<char>(std::to_underlying(DelimiterValues::EndClosedNotActionable))};
+        inline static const Flags       s_endOpen               = Flags(s_blockEnd[0] << delimiterShift);
+        inline static const Flags       s_endClosed             = Flags(s_blockEnd[1] << delimiterShift);
+        inline static const Flags       s_endOpenActive         = Flags(s_blockEnd[2] << delimiterShift);
+        inline static const Flags       s_endClosedActive       = Flags(s_blockEnd[3] << delimiterShift);
+        inline static const Flags       s_endOpenNotActionable  = Flags(s_blockEnd[4] << delimiterShift);
+        inline static const Flags      s_endClosedNotActionable = Flags(s_blockEnd[5] << delimiterShift);
+
         inline static Line Ellipsis = Line({'.','.','.'},{(i32)TextEditor::PaletteIndex::Operator,(i32)TextEditor::PaletteIndex::Operator,(i32)TextEditor::PaletteIndex::Operator},{0,0,0});
-        inline static const Line m_emptyLine = Line();
-        inline static const std::string s_openDelimiters = "([{<";
-        inline static const std::string s_closeDelimiters = ")]}>";
-        inline static const std::string s_delimiters = "()[]{}<>";
-        inline static const std::string s_separators = "()[]{}";
-        inline static const std::string s_operators = "<>";
-        inline static const i32 s_largestI32 = std::numeric_limits<i32>::max(); // 0x7FFFFFFF
-        inline static const Coordinates Invalid = Coordinates(0x80000000, 0x80000000);
-        inline static const Interval NotValid = Interval(0x80000000, 0x80000000);
-        inline static const Range NoCodeFoldSelected = Range(Invalid, Invalid);
-        inline static const i32 s_cursorBlinkInterval = 1200;
-        inline static const i32 s_cursorBlinkOnTime = 800;
         inline static std::map<char, std::pair<Token, Token>> s_delimiterTokens = {
                 {'{', {pl::core::tkn::Separator::LeftBrace, pl::core::tkn::Separator::RightBrace}},
                 {'[', {pl::core::tkn::Separator::LeftBracket, pl::core::tkn::Separator::RightBracket}},
@@ -1087,11 +1428,11 @@ namespace hex::ui {
         };
     };
 
-    bool tokenizeCStyleString(strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
     bool tokenizeCStyleCharacterLiteral(strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
-    bool tokenizeCStyleIdentifier(strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
-    bool tokenizeCStyleNumber(strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
-    bool tokenizeCStyleOperator(strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
-    bool tokenizeCStyleSeparator(strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
+    bool tokenizeCStyleIdentifier(      strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
+    bool tokenizeCStyleSeparator(       strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
+    bool tokenizeCStyleOperator(        strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
+    bool tokenizeCStyleString(          strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
+    bool tokenizeCStyleNumber(          strConstIter in_begin, strConstIter in_end, strConstIter &out_begin, strConstIter &out_end);
 
 }

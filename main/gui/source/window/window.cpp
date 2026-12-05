@@ -644,7 +644,10 @@ namespace hex {
         {
             u32 index = 0;
             float yOffset = 0;
-            for (const auto &toast : impl::ToastBase::getQueuedToasts() | std::views::take(4)) {
+            auto &toasts = impl::ToastBase::getQueuedToasts();
+            while (toasts.size() > 4)
+                toasts.pop_front();
+            for (const auto &toast : toasts) {
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 5_scaled);
                 ImGui::SetNextWindowSize(ImVec2(350_scaled, 0));
                 ImGui::SetNextWindowPos((ImHexApi::System::getMainWindowPosition() + ImHexApi::System::getMainWindowSize()) - scaled({ 10, 10 }) - scaled({ 0, yOffset }), ImGuiCond_Always, ImVec2(1, 1));
@@ -653,6 +656,14 @@ namespace hex {
                     auto drawList = ImGui::GetWindowDrawList();
 
                     const auto min = ImGui::GetWindowPos();
+
+                    if (toast->isPersistent()) {
+                        const auto cursor = ImGui::GetCursorPos();
+                        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.x);
+                        if (ImGui::SmallButton("X"))
+                            toast->close();
+                        ImGui::SetCursorPos(cursor);
+                    }
 
                     ImGui::Indent(5_scaled);
                     toast->draw();
@@ -676,7 +687,8 @@ namespace hex {
             }
 
             std::erase_if(impl::ToastBase::getQueuedToasts(), [](const auto &toast){
-                return toast->getAppearTime() > 0 && (toast->getAppearTime() + impl::ToastBase::VisibilityTime) < ImGui::GetTime();
+                return toast->shouldClose() || (!toast->isPersistent() && toast->getAppearTime() > 0 &&
+                    (toast->getAppearTime() + impl::ToastBase::VisibilityTime) < ImGui::GetTime());
             });
         }
 
@@ -874,7 +886,7 @@ namespace hex {
 
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     totalVtxDataSize += drawData->CmdLists[n]->VtxBuffer.size() * sizeof(ImDrawVert);
                 }
             }
@@ -888,7 +900,7 @@ namespace hex {
             size_t offset = 0;
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     const auto& vtxBuffer = drawData->CmdLists[n]->VtxBuffer;
                     const std::size_t bufSize = vtxBuffer.size() * sizeof(ImDrawVert);
 
@@ -925,6 +937,7 @@ namespace hex {
 
         #if defined(IMGUI_TEST_ENGINE)
             ImGuiTestEngine_PostSwap(m_testEngine);
+
         #endif
 
         // Process layout load requests
@@ -1437,6 +1450,10 @@ namespace hex {
     }
 
     void Window::exitImGui() {
+        #if defined(IMGUI_TEST_ENGINE)
+            ImGuiTestEngine_Stop(m_testEngine);
+        #endif
+
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplGlfw_Shutdown();
 
@@ -1444,6 +1461,10 @@ namespace hex {
         ImPlot3D::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
+
+        #if defined(IMGUI_TEST_ENGINE)
+            ImGuiTestEngine_DestroyContext(m_testEngine);
+        #endif
     }
 
 }

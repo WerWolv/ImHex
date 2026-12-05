@@ -271,6 +271,8 @@ for (const auto &path : m_paths) {
 
                 }
                 ImGui::EndDisabled();
+                if (!m_drawShortcut.matches(m_defaultShortcut))
+                    ImGui::SetItemTooltip("%s", "hex.builtin.setting.shortcuts.reset"_lang.get());
 
                 if (!ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     m_editing = false;
@@ -911,6 +913,7 @@ for (const auto &path : m_paths) {
             ContentRegistry::Settings::add<Widgets::Checkbox>("hex.builtin.setting.pattern_editor"_unlocalized, {}, "hex.builtin.setting.pattern_editor.auto_indent"_unlocalized, true);
             ContentRegistry::Settings::add<Widgets::Checkbox>("hex.builtin.setting.pattern_editor"_unlocalized, {}, "hex.builtin.setting.pattern_editor.disable_folds"_unlocalized, false);
             ContentRegistry::Settings::add<Widgets::Checkbox>("hex.builtin.setting.pattern_editor"_unlocalized, {}, "hex.builtin.setting.pattern_editor.show_white_spaces"_unlocalized, false);
+            ContentRegistry::Settings::add<Widgets::Checkbox>("hex.builtin.setting.pattern_editor"_unlocalized, {}, "hex.builtin.setting.pattern_editor.auto_complete_delimiters"_unlocalized, true);
             auto saveTabsSetting = ContentRegistry::Settings::add<Widgets::Checkbox>("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.formatting"_unlocalized, "hex.builtin.setting.pattern_editor.save_tabs"_unlocalized, false);
             ContentRegistry::Settings::add<Widgets::Checkbox>("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.formatting"_unlocalized, "hex.builtin.setting.pattern_editor.trim_whitespace"_unlocalized, false)
             .setEnabledCallback([saveTabsSetting] {

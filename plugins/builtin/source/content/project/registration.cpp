@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include <content/project/internal.hpp>
 
 #include <hex/api/content_registry/user_interface.hpp>
 #include <hex/api/events/events_gui.hpp>
@@ -60,7 +60,26 @@ namespace hex::plugin::builtin {
                 scheduleAssociationSave();
             }
         });
-        EventFrameEnd::subscribe([] { processScheduledProjectMetadataSave(); });
+        EventFrameEnd::subscribe([] {
+            auto &projectState = state();
+            if (!projectState.loadingProject && ProjectManager::isFolderProject()) {
+                std::vector<u32> order;
+                for (const auto *provider : ImHexApi::Provider::getProviders()) {
+                    if (projectState.projectProviderIds.contains(provider->getID()))
+                        order.push_back(provider->getID());
+                }
+                const auto *active = ImHexApi::Provider::get();
+                const std::optional<u32> activeId = active != nullptr && projectState.projectProviderIds.contains(active->getID())
+                    ? std::optional(active->getID()) : std::nullopt;
+                if (order != projectState.lastProviderOrder || activeId != projectState.lastActiveProvider) {
+                    projectState.lastProviderOrder = std::move(order);
+                    projectState.lastActiveProvider = activeId;
+                    projectState.providerManifestDirty = true;
+                    scheduleAssociationSave();
+                }
+            }
+            processScheduledProjectMetadataSave();
+        });
         EventProviderOpened::subscribe([](prv::Provider *provider) {
             auto &projectState = state();
             const auto replacement = projectState.providerReplacements.find(provider);
@@ -77,11 +96,9 @@ namespace hex::plugin::builtin {
                 projectState.providerReplacements.erase(replacement);
             }
             if (ProjectManager::isFolderProject() && !projectState.loadingProject) {
-                std::fs::path relativePath;
-                const auto *filePicker = dynamic_cast<prv::IProviderFilePicker *>(provider);
-                if (ProjectManager::isTemporaryProject() ||
-                    (filePicker != nullptr && isPathInProject(filePicker->getPickedPath(), ProjectManager::getProjectRoot(), relativePath)))
-                    projectState.projectProviderIds.insert(provider->getID());
+                // Opening a persistent source in a project makes it a member,
+                // irrespective of whether its backing file is inside the folder.
+                projectState.projectProviderIds.insert(provider->getID());
                 projectState.closedProjectProviderIds.erase(provider->getID());
                 if (isReplacement)
                     bindRegisteredData();
@@ -120,6 +137,11 @@ namespace hex::plugin::builtin {
             projectState.providerOpenAttempts.clear();
             projectState.providerReplacements.clear();
             projectState.projectProviderSettings.clear();
+            projectState.failedProviderIds.clear();
+            projectState.metadataSaveError.clear();
+            projectState.lastProviderOrder.clear();
+            projectState.providerTabOrder.clear();
+            projectState.lastActiveProvider.reset();
             projectState.dirtyProviderSettings.clear();
             projectState.removedProviderSettings.clear();
             projectState.providerManifestDirty = false;

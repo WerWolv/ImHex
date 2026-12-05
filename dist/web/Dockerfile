@@ -4,6 +4,9 @@ FROM emscripten/emsdk:6.0.6 AS build
 # See https://github.com/moby/moby/issues/41715#issuecomment-733976493
 ARG UNIQUEKEY=1
 
+ARG APT_MIRROR
+RUN [ -z "$APT_MIRROR" ] || sed -i -e "s|archive.ubuntu.com|${APT_MIRROR}|g" -e "s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources
+
 RUN apt update
 RUN apt install -y git ccache autoconf autoconf-archive automake libtool pkg-config ninja-build
 

@@ -21,7 +21,7 @@ namespace hex::plugin::builtin {
 
     class PatternSourceCode {
     public:
-        PatternSourceCode();
+        explicit PatternSourceCode(std::function<void(prv::Provider *)> open = {});
 
         const std::string& get(prv::Provider *provider) const;
         void set(prv::Provider *provider, std::string source);
@@ -111,6 +111,7 @@ namespace hex::plugin::builtin {
         std::atomic<u32> m_runningParsers    = 0;
         std::atomic<u32> m_runningHighlighters = 0;
 
+        PerProvider<bool> m_patternInitialized;
         PerProvider<bool> m_hasUnparsedChanges;
         std::atomic<bool> m_changesWereColored = false;
         std::atomic<bool> m_allStepsCompleted = false;
@@ -134,6 +135,7 @@ namespace hex::plugin::builtin {
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.semantic_highlighting"> m_colorizeIdentifiers = true;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.auto_indent"> m_autoIndent = true;
         ContentRegistry::Settings::SettingsVariable<int, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.tab_size"> m_tabSize = 4;
+        ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.auto_complete_delimiters"> m_autocompleteDelimiters = true;
 
         PerProvider<ui::VisualizerDrawer> m_visualizerDrawer;
         bool m_tooltipJustOpened = false;
@@ -155,7 +157,7 @@ namespace hex::plugin::builtin {
 
         PerProvider<std::list<EnvVar>> m_envVarEntries;
 
-        TaskHolder m_analysisTask;
+        TaskHolder m_analysisTask, m_parsingTask;
         PerProvider<bool> m_shouldAnalyze;
         PerProvider<bool> m_breakpointHit;
         PerProvider<bool> m_debuggerActive;

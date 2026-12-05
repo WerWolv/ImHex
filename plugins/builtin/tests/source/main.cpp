@@ -12,6 +12,8 @@
 #include <hex/providers/file_backed_provider_data.hpp>
 #include <content/legacy_project_importer.hpp>
 #include <content/project.hpp>
+#include <content/global_actions.hpp>
+#include <content/project/internal.hpp>
 #include <content/recent.hpp>
 #include <content/helpers/encoding_chooser.hpp>
 
@@ -20,6 +22,197 @@
 
 using namespace hex;
 using namespace hex::plugin::builtin;
+
+namespace {
+
+    std::shared_ptr<prv::Provider> openProjectTestFile(const std::filesystem::path &path) {
+        auto provider = ImHexApi::Provider::createProvider("hex.builtin.provider.file"_unlocalized, true);
+        auto *picker = dynamic_cast<prv::IProviderFilePicker *>(provider.get());
+        if (picker == nullptr)
+            return nullptr;
+        picker->setPickedPath(path);
+        if (provider->open().isFailure())
+            return nullptr;
+        EventProviderOpened::post(provider.get());
+        return provider;
+    }
+
+}
+
+TEST_SEQUENCE("Project/FolderSemantics") {
+    INIT_PLUGIN("Built-in");
+    const auto root = std::filesystem::current_path() / "project_folder_semantics";
+    const auto external = std::filesystem::current_path() / "project_folder_semantics.bin";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    wolv::io::File(root / "existing.txt", wolv::io::File::Mode::Create).writeString("untouched");
+    wolv::io::File(external, wolv::io::File::Mode::Create).writeVector({ 0x12 });
+
+    const auto originalPath = ProjectManager::getPath();
+    TEST_ASSERT(!ProjectManager::load(root));
+    TEST_ASSERT(!std::filesystem::exists(root / ".imhex"));
+    TEST_ASSERT(ProjectManager::getPath() == originalPath);
+    TEST_ASSERT(project::createEmptyProject(root).empty());
+    TEST_ASSERT(!ProjectManager::isTemporaryProject());
+    TEST_ASSERT(wolv::io::File(root / "existing.txt", wolv::io::File::Mode::Read).readString() == "untouched");
+
+    auto provider = openProjectTestFile(external);
+    TEST_ASSERT(provider != nullptr);
+    const auto id = provider->getID();
+    RequestSetPatternLanguageCode::post("u8 original @ 0;");
+    TEST_ASSERT(ProjectManager::store());
+    const auto binding = FileBackedProviderDataRegistry::getBinding(provider.get(), "hex.builtin.pattern-source");
+    TEST_ASSERT(binding.has_value());
+    TEST_ASSERT(binding->parent_path() == root / "analysis");
+    TEST_ASSERT(project::impl::state().projectProviderIds.contains(id));
+
+    project::impl::removeProviderFromProject(id);
+    TEST_ASSERT(!project::impl::state().projectProviderIds.contains(id));
+    TEST_ASSERT(FileBackedProviderDataRegistry::getBinding(provider.get(), "hex.builtin.pattern-source") == binding);
+    TEST_ASSERT(wolv::io::File(*binding, wolv::io::File::Mode::Read).readString() == "u8 original @ 0;");
+    project::impl::state().projectProviderIds.insert(id);
+    TEST_ASSERT(ProjectManager::store());
+
+    const u8 changed = 0x34;
+    provider->write(0, &changed, 1);
+    TEST_ASSERT(provider->isDataDirty());
+    bool switched = false;
+    confirmProjectTransition([&] { switched = true; });
+    TEST_ASSERT(!switched);
+    TEST_ASSERT(provider->isDataDirty());
+    provider->markDataDirty(false);
+
+    auto second = openProjectTestFile(root / "existing.txt");
+    TEST_ASSERT(second != nullptr);
+    const auto secondId = second->getID();
+    project::rememberProviderTabOrder({ secondId, id });
+    ImHexApi::Provider::setCurrentProvider(provider.get());
+    TEST_ASSERT(ProjectManager::store());
+    provider.reset();
+    second.reset();
+    TEST_ASSERT(ProjectManager::load(root));
+    const auto restored = ImHexApi::Provider::getProviders();
+    TEST_ASSERT(restored.size() == 2);
+    TEST_ASSERT(restored[0]->getID() == secondId);
+    TEST_ASSERT(restored[1]->getID() == id);
+    TEST_ASSERT(ImHexApi::Provider::get()->getID() == id);
+    TEST_SUCCESS();
+};
+
+TEST_SEQUENCE("Project/FileOperations") {
+    INIT_PLUGIN("Built-in");
+    const auto root = std::filesystem::current_path() / "project_file_operations";
+    std::filesystem::remove_all(root);
+    TEST_ASSERT(project::createEmptyProject(root).empty());
+    std::filesystem::create_directory(root / "original");
+    wolv::io::File(root / "original/data.bin", wolv::io::File::Mode::Create).writeVector({ 0xAB });
+    auto provider = openProjectTestFile(root / "original/data.bin");
+    TEST_ASSERT(provider != nullptr);
+    const auto pattern = root / "original/pattern.hexpat";
+    wolv::io::File(pattern, wolv::io::File::Mode::Create).writeString("u8 item @ 0;");
+    TEST_ASSERT(FileBackedProviderDataRegistry::bind(provider.get(), "hex.builtin.pattern-source", pattern));
+    TEST_ASSERT(ProjectManager::store());
+
+    TEST_ASSERT(project::moveProjectEntry("original", "renamed"));
+    auto *picker = dynamic_cast<prv::IProviderFilePicker *>(provider.get());
+    TEST_ASSERT(picker->getPickedPath() == root / "renamed/data.bin");
+    TEST_ASSERT(FileBackedProviderDataRegistry::getBinding(provider.get(), "hex.builtin.pattern-source") == root / "renamed/pattern.hexpat");
+    TEST_ASSERT(!project::trashProjectEntry("renamed")); // Open binary sources are protected.
+    TEST_ASSERT(project::trashProjectEntry("renamed/pattern.hexpat"));
+    TEST_ASSERT(!std::filesystem::exists(root / "renamed/pattern.hexpat"));
+    TEST_ASSERT(!FileBackedProviderDataRegistry::isBound(provider.get(), "hex.builtin.pattern-source"));
+    TEST_ASSERT(project::restoreLastDeletedEntry());
+    TEST_ASSERT(wolv::io::File(root / "renamed/pattern.hexpat", wolv::io::File::Mode::Read).readString() == "u8 item @ 0;");
+    TEST_ASSERT(FileBackedProviderDataRegistry::isBound(provider.get(), "hex.builtin.pattern-source"));
+    TEST_ASSERT(!project::trashProjectEntry("../outside"));
+    TEST_ASSERT(!project::trashProjectEntry(".imhex"));
+    TEST_ASSERT(!project::restoreLastDeletedEntry());
+    TEST_SUCCESS();
+};
+
+TEST_SEQUENCE("Project/PortableExport") {
+    INIT_PLUGIN("Built-in");
+    const auto root = std::filesystem::current_path() / "project_portable_export";
+    const auto external = std::filesystem::current_path() / "project_portable_export_external";
+    const auto destination = std::filesystem::current_path() / "project_portable_export_copy";
+    std::filesystem::remove_all(root);
+    std::filesystem::remove_all(external);
+    std::filesystem::remove_all(destination);
+    std::filesystem::create_directories(external);
+    TEST_ASSERT(project::createEmptyProject(root).empty());
+    wolv::io::File(external / "data.bin", wolv::io::File::Mode::Create).writeVector({ 0xCA, 0xFE });
+    wolv::io::File(external / "pattern.hexpat", wolv::io::File::Mode::Create).writeString("u16 item @ 0;");
+    auto provider = openProjectTestFile(external / "data.bin");
+    TEST_ASSERT(provider != nullptr);
+    const auto id = provider->getID();
+    TEST_ASSERT(FileBackedProviderDataRegistry::bind(provider.get(), "hex.builtin.pattern-source", external / "pattern.hexpat"));
+    TEST_ASSERT(ProjectManager::store());
+    TEST_ASSERT(project::exportProject(destination).empty());
+    TEST_ASSERT(ProjectManager::getPath() == root);
+    TEST_ASSERT(wolv::io::File(destination / "sources/data.bin", wolv::io::File::Mode::Read).readVector() == std::vector<u8>({ 0xCA, 0xFE }));
+    TEST_ASSERT(wolv::io::File(destination / "analysis/pattern.hexpat", wolv::io::File::Mode::Read).readString() == "u16 item @ 0;");
+    const auto settings = nlohmann::json::parse(wolv::io::File(destination / ".imhex/project.json", wolv::io::File::Mode::Read).readString());
+    TEST_ASSERT(settings["associations"][std::to_string(id)]["hex.builtin.pattern-source"] == "analysis/pattern.hexpat");
+    TEST_ASSERT(!project::exportProject(destination).empty());
+    TEST_ASSERT(!project::exportProject(root / "nested").empty());
+    TEST_ASSERT(!std::filesystem::exists(root / "nested"));
+
+    provider.reset();
+    TEST_ASSERT(ProjectManager::load(destination));
+    TEST_ASSERT(ImHexApi::Provider::get()->getID() == id);
+    const auto binding = FileBackedProviderDataRegistry::getBinding(ImHexApi::Provider::get(), "hex.builtin.pattern-source");
+    TEST_ASSERT(binding == destination / "analysis/pattern.hexpat");
+    const auto *picker = dynamic_cast<prv::IProviderFilePicker *>(ImHexApi::Provider::get());
+    TEST_ASSERT(picker->getPickedPath() == destination / "sources/data.bin");
+    TEST_SUCCESS();
+};
+
+TEST_SEQUENCE("Project/TemporaryPromotion") {
+    INIT_PLUGIN("Built-in");
+    // Only exercise a scratch session when the test runner has isolated config.
+    const auto temporary = ProjectManager::getTemporaryProjectPath();
+    const auto relative = temporary.lexically_relative(std::filesystem::current_path() / "test-config");
+    TEST_ASSERT(!relative.empty() && !relative.is_absolute());
+    TEST_ASSERT(std::ranges::none_of(relative, [](const auto &part) { return part == ".."; }));
+    std::filesystem::remove_all(temporary);
+    TEST_ASSERT(ProjectManager::loadTemporaryProject());
+    const auto destination = std::filesystem::current_path() / "project_promoted_copy";
+    const auto existing = std::filesystem::current_path() / "project_promotion_existing";
+    std::filesystem::remove_all(destination);
+    std::filesystem::remove_all(existing);
+    std::filesystem::create_directories(existing / ".imhex");
+    wolv::io::File(existing / ".imhex/sentinel", wolv::io::File::Mode::Create).writeString("untouched");
+    wolv::io::File(temporary / "new.bin", wolv::io::File::Mode::Create).writeVector({ 0x12 });
+    auto provider = openProjectTestFile(temporary / "new.bin");
+    TEST_ASSERT(provider != nullptr);
+    RequestSetPatternLanguageCode::post("u8 promoted @ 0;");
+    const auto id = provider->getID();
+    TEST_ASSERT(!ProjectManager::store(existing));
+    TEST_ASSERT(ProjectManager::isTemporaryProject());
+    TEST_ASSERT(wolv::io::File(existing / ".imhex/sentinel", wolv::io::File::Mode::Read).readString() == "untouched");
+    const u8 pendingByte = 0x34;
+    provider->write(0, &pendingByte, 1);
+    TEST_ASSERT(provider->isDataDirty());
+    TEST_ASSERT(ProjectManager::store(destination));
+    TEST_ASSERT(!ProjectManager::isTemporaryProject());
+    TEST_ASSERT(ProjectManager::getPath() == destination);
+    const auto binding = FileBackedProviderDataRegistry::getBinding(provider.get(), "hex.builtin.pattern-source");
+    TEST_ASSERT(binding.has_value());
+    TEST_ASSERT(binding->parent_path() == destination / "analysis");
+    TEST_ASSERT(wolv::io::File(*binding, wolv::io::File::Mode::Read).readString() == "u8 promoted @ 0;");
+    TEST_ASSERT(provider->isDataDirty());
+    TEST_ASSERT(wolv::io::File(destination / "new.bin", wolv::io::File::Mode::Read).readVector() == std::vector<u8>({ 0x12 }));
+    u8 currentByte = 0;
+    provider->read(0, &currentByte, 1);
+    TEST_ASSERT(currentByte == pendingByte);
+    provider->markDataDirty(false);
+    TEST_ASSERT(!std::filesystem::exists(temporary));
+    provider.reset();
+    TEST_ASSERT(ProjectManager::load(destination));
+    TEST_ASSERT(ImHexApi::Provider::get()->getID() == id);
+    TEST_ASSERT(FileBackedProviderDataRegistry::getBinding(ImHexApi::Provider::get(), "hex.builtin.pattern-source") == binding);
+    TEST_SUCCESS();
+};
 
 TEST_SEQUENCE("Encoding/ChooserLabels") {
     // The description reads first. The name goes below it, with the file after it when they differ.
@@ -186,14 +379,15 @@ TEST_SEQUENCE("Project/ImportLegacy") {
         tar.writeString("providers/11.json", descriptor.dump());
         tar.writeString("providers/12.json", excludedDescriptor.dump());
         tar.writeString("11/bookmarks.json", R"({"bookmarks":[]})");
+        tar.writeString("11/pattern_source_code.hexpat", "//+-#:legacy-fold-state\nu8 legacy @ 0;");
         tar.writeString("12/bookmarks.json", R"({"bookmarks":["excluded"]})");
     }
 
-    TEST_ASSERT(ProjectManager::load(root));
+    TEST_ASSERT(project::createEmptyProject(root).empty());
     const auto imported = importLegacyProject(projectPath);
     TEST_ASSERT(imported.success, "{}", imported.error);
     TEST_ASSERT(imported.importedProviderCount == 2);
-    TEST_ASSERT(imported.importedFileCount == 3);
+    TEST_ASSERT(imported.importedFileCount == 4);
     TEST_ASSERT(imported.failedProviderIds.empty());
 
     const auto providers = ImHexApi::Provider::getProviders();
@@ -216,6 +410,11 @@ TEST_SEQUENCE("Project/ImportLegacy") {
         projectSettings["associations"][providerId]["hex.builtin.bookmarks"].get<std::string>());
     TEST_ASSERT(std::filesystem::is_regular_file(root / relativePath));
     TEST_ASSERT(wolv::io::File(root / relativePath, wolv::io::File::Mode::Read).readString() == R"({"bookmarks":[]})");
+    const auto patternBinding = FileBackedProviderDataRegistry::getBinding(*importedFile, "hex.builtin.pattern-source");
+    TEST_ASSERT(patternBinding.has_value());
+    TEST_ASSERT(wolv::io::File(*patternBinding, wolv::io::File::Mode::Read).readString() == "u8 legacy @ 0;");
+    TEST_ASSERT(ProjectManager::store());
+    TEST_ASSERT(wolv::io::File(*patternBinding, wolv::io::File::Mode::Read).readString() == "u8 legacy @ 0;");
     TEST_ASSERT(std::filesystem::is_regular_file(root / "Excluded-12.hexbm"));
     TEST_ASSERT(wolv::io::File(root / "Excluded-12.hexbm", wolv::io::File::Mode::Read).readString() == R"({"bookmarks":["excluded"]})");
     TEST_ASSERT(project::moveProjectEntry("Excluded-12.bin", "Renamed-Excluded-12.bin"));
@@ -270,6 +469,13 @@ TEST_SEQUENCE("Project/MigrateLegacy") {
     TEST_ASSERT(providers.size() == 1);
     TEST_ASSERT(providers.front()->getActualSize() == 2);
     TEST_ASSERT(std::filesystem::is_regular_file(projectPath));
+
+    TEST_ASSERT(ProjectManager::store());
+    TEST_ASSERT(ProjectManager::load(root));
+    const auto reopenedProviders = ImHexApi::Provider::getProviders();
+    TEST_ASSERT(reopenedProviders.size() == 1);
+    TEST_ASSERT(reopenedProviders.front()->getID() == 17);
+    TEST_ASSERT(reopenedProviders.front()->getActualSize() == 2);
 
     TEST_ASSERT(project::createEmptyProject(root) == std::string("hex.builtin.popup.error.project.create.metadata_exists"_lang));
 
