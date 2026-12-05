@@ -1016,7 +1016,7 @@ namespace hex {
             errorMessageMacos(message.c_str());
         #elif defined(OS_LINUX)
             if (std::system(fmt::format(R"(zenity --error --text="{}")", message).c_str()) != 0) {
-                std::ignore = std::system(fmt::format(R"(notify-send -i "net.werwolv.ImHex" "Error" "{}")", message).c_str());
+                std::ignore = std::system(fmt::format(R"(notify-send -u critical -i "net.werwolv.ImHex" "Error" "{}")", message).c_str());
             }
         #elif defined(OS_WEB)
             EM_ASM({
