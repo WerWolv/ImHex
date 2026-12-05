@@ -2,7 +2,6 @@
 
 #include <content/project.hpp>
 #include <content/providers/file_provider.hpp>
-#include <content/providers/memory_file_provider.hpp>
 #include <content/providers/view_provider.hpp>
 #include <content/views/view_pattern_editor.hpp>
 #include <hex/api/content_registry/views.hpp>
@@ -34,19 +33,6 @@ namespace hex::plugin::builtin {
             bool saved = false;
         };
 
-        // Model a save that replaces and removes its original provider.
-        class ReplacedFile : public MemoryFileProvider {
-        public:
-            void save() override {
-                if (cancel)
-                    return;
-                ImHexApi::Provider::remove(this, true);
-                removed = true;
-            }
-            bool cancel = false;
-            bool removed = false;
-        };
-
         // Model a provider whose edits are written directly.
         class DirectView : public ViewProvider {
         public:
@@ -56,24 +42,6 @@ namespace hex::plugin::builtin {
                 prv::Provider::markDataDirty();
             }
         };
-
-        // Open a memory-backed fixture without invoking a file picker.
-        bool openMemoryFixture(ImGuiTestContext *ctx, const std::shared_ptr<ReplacedFile> &provider) {
-            bool opened = false;
-            TaskManager::doLater([&] {
-                opened = !provider->open().isFailure();
-                if (opened) {
-                    provider->resizeRaw(Original.size());
-                    provider->writeRaw(0, Original.data(), Original.size());
-                    provider->markDataDirty(false);
-                    auto added = std::static_pointer_cast<prv::Provider>(provider);
-                    ImHexApi::Provider::add(std::move(added), true);
-                    EventProviderOpened::post(provider.get());
-                }
-            });
-            ctx->Yield();
-            return opened && ImHexApi::Provider::get() == provider.get();
-        }
 
         // Produce and verify the same unsaved hex edit in each data-only test.
         void editByte(ImGuiTestContext *ctx, prv::Provider &provider) {
@@ -374,34 +342,6 @@ namespace hex::plugin::builtin {
         ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
         IM_CHECK(ImHexApi::Provider::get() == file);
         closeFile(ctx);
-        IM_CHECK(setUnsavedPopupRef(ctx));
-        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.discard_binary"_lang).c_str());
-        IM_CHECK(ImHexApi::Provider::getProviders().empty());
-    };
-
-    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Save Data Only handles a replaced provider", ctx) {
-        IM_CHECK(ImHexApi::Provider::getProviders().empty());
-        auto provider = std::make_shared<ReplacedFile>();
-        IM_CHECK(openMemoryFixture(ctx, provider));
-        editByte(ctx, *provider);
-        closeFile(ctx);
-        IM_CHECK(setUnsavedPopupRef(ctx));
-        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
-        IM_CHECK(provider->removed);
-        IM_CHECK(ImHexApi::Provider::getProviders().empty());
-    };
-
-    IMGUI_TEST_SEQUENCE("Unsaved Changes", "Cancel memory file save on close", ctx) {
-        IM_CHECK(ImHexApi::Provider::getProviders().empty());
-        auto provider = std::make_shared<ReplacedFile>();
-        provider->cancel = true;
-        IM_CHECK(openMemoryFixture(ctx, provider));
-        editByte(ctx, *provider);
-        closeFile(ctx);
-        IM_CHECK(setUnsavedPopupRef(ctx));
-        ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.save_binary"_lang).c_str());
-        IM_CHECK(ImHexApi::Provider::get() == provider.get());
-        IM_CHECK(provider->isDataDirty() && hasBytes(*provider, Edited));
         IM_CHECK(setUnsavedPopupRef(ctx));
         ctx->ItemClick(fmt::format("**/{}", "hex.builtin.popup.unsaved_changes.discard_binary"_lang).c_str());
         IM_CHECK(ImHexApi::Provider::getProviders().empty());

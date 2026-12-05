@@ -387,7 +387,6 @@
     "hex.builtin.provider.intel_hex": "Proveedor de Intel Hex",
     "hex.builtin.provider.intel_hex.name": "Intel Hex {0}",
     "hex.builtin.provider.mem_file": "Archivo de Memoria",
-    "hex.builtin.provider.mem_file.unsaved": "Archivo No Guardado",
     "hex.builtin.provider.motorola_srec": "Proveedor de Motorola SREC",
     "hex.builtin.provider.motorola_srec.name": "Motorola SREC {0}",
     "hex.builtin.provider.process_memory": "",

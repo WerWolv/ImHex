@@ -406,8 +406,6 @@
     "hex.builtin.provider.intel_hex": "Plik Intel Hex",
     "hex.builtin.provider.intel_hex.name": "Intel Hex {0}",
     "hex.builtin.provider.mem_file": "Plik w pamięci",
-    "hex.builtin.provider.mem_file.unsaved": "Niezapisany plik",
-    "hex.builtin.provider.mem_file.rename": "Zmień nazwę pliku",
     "hex.builtin.provider.motorola_srec": "Plik Motorola SREC",
     "hex.builtin.provider.motorola_srec.name": "Motorola SREC {0}",
     "hex.builtin.provider.opening": "Otwieranie dostawcy...",

@@ -25,7 +25,6 @@
 #include <content/legacy_project_importer.hpp>
 
 #include <content/providers/file_provider.hpp>
-#include <content/providers/memory_file_provider.hpp>
 
 #include <wolv/io/fs.hpp>
 #include <wolv/utils/string.hpp>
@@ -162,15 +161,14 @@ namespace hex::plugin::builtin {
                     [dirtyStates]{
                         // Save data: write file data to disk for each dirty provider
                         for (auto *entry : dirtyStates) {
-                            // TODO add save() failure detection on all possible providers, not just these 2
+                            // TODO add save() failure detection on all possible providers
                             const bool file = dynamic_cast<FileProvider *>(entry) != nullptr;
-                            const bool memoryFile = dynamic_cast<MemoryFileProvider *>(entry) != nullptr;
                             if (entry->isSavable())
                                 entry->save();
                             else if (auto *picker = dynamic_cast<prv::IProviderFilePicker *>(entry); picker != nullptr && picker->flushFile())
                                 entry->markDataDirty(false);
                             const auto providers = ImHexApi::Provider::getProviders();
-                            if ((file || memoryFile) && std::ranges::find(providers, entry) != providers.end() &&
+                            if (file && std::ranges::find(providers, entry) != providers.end() &&
                                 entry->isDataDirty()) {
                                 ui::ToastError::open("hex.builtin.popup.error.project.save_data"_lang);
                                 return false;

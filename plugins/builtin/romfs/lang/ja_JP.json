@@ -387,7 +387,6 @@
     "hex.builtin.provider.intel_hex": "",
     "hex.builtin.provider.intel_hex.name": "",
     "hex.builtin.provider.mem_file": "",
-    "hex.builtin.provider.mem_file.unsaved": "",
     "hex.builtin.provider.motorola_srec": "",
     "hex.builtin.provider.motorola_srec.name": "",
     "hex.builtin.provider.process_memory": "",

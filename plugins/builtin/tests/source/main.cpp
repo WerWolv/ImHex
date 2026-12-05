@@ -256,7 +256,13 @@ TEST_SEQUENCE("Encoding/ChooserLabels") {
 TEST_SEQUENCE("Providers/ReadWrite") {
     INIT_PLUGIN("Built-in");
 
-    auto &provider = *ImHexApi::Provider::createProvider("hex.builtin.provider.mem_file"_unlocalized, true);
+    const auto providerPath = std::filesystem::current_path() / "provider_read_write.bin";
+    std::filesystem::remove(providerPath);
+    wolv::io::File(providerPath, wolv::io::File::Mode::Create);
+
+    auto providerPtr = openProjectTestFile(providerPath);
+    TEST_ASSERT(providerPtr != nullptr);
+    auto &provider = *providerPtr;
 
     TEST_ASSERT(provider.getSize() == 0);
     TEST_ASSERT(!provider.isDataDirty());
@@ -282,7 +288,7 @@ TEST_SEQUENCE("Providers/ReadWrite") {
 TEST_SEQUENCE("Providers/InvalidResize") {
     INIT_PLUGIN("Built-in");
 
-    auto &pr = *ImHexApi::Provider::createProvider("hex.builtin.provider.mem_file"_unlocalized, true);
+    auto &pr = *ImHexApi::Provider::createProvider("hex.builtin.provider.file"_unlocalized, true);
 
     
     TEST_ASSERT(!pr.resize(-1));
@@ -518,14 +524,8 @@ TEST_SEQUENCE("Project/ProviderOpenState") {
             .writeString(makeDescriptor(fmt::format("Provider {}", id), fileName).dump());
     }
     wolv::io::File(providersRoot / "43.json", wolv::io::File::Mode::Create).writeString(nlohmann::json {
-        { "type", "hex.builtin.provider.mem_file" },
-        { "settings", {
-            { "baseAddress", 0 },
-            { "currPage", 0 },
-            { "data", std::vector<u8> { 0x01 } },
-            { "name", "Excluded Provider" },
-            { "readOnly", false }
-        } }
+        { "type", "hex.builtin.provider.null" },
+        { "settings", nlohmann::json::object() }
     }.dump());
     wolv::io::File(root / "closed.bin", wolv::io::File::Mode::Create).writeVector({ 0xAA });
     wolv::io::File(providersRoot / "100.json", wolv::io::File::Mode::Create).writeString(nlohmann::json {
@@ -543,7 +543,7 @@ TEST_SEQUENCE("Project/ProviderOpenState") {
     TEST_ASSERT(std::ranges::none_of(providers, [](const auto *provider) { return provider->getID() == 100; }));
     TEST_ASSERT(std::ranges::none_of(providers, [](const auto *provider) { return provider->getID() == 43; }));
 
-    auto temporaryProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.mem_file"_unlocalized, true);
+    auto temporaryProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.null"_unlocalized, true);
     TEST_ASSERT(temporaryProvider->getID() > 100);
     EventProviderOpened::post(temporaryProvider.get());
     TEST_ASSERT(ImHexApi::Bookmarks::add(0, 1, "Excluded provider bookmark", "", 0) != 0);
@@ -660,7 +660,7 @@ TEST_SEQUENCE("Project/ProviderOpenState") {
     const auto importResult = project::importProviders({ std::move(unavailableProvider) });
     TEST_ASSERT(importResult.success);
     TEST_ASSERT(importResult.failedProviderIds == std::vector<u32>({ 200 }));
-    auto postImportProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.mem_file"_unlocalized, true);
+    auto postImportProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.null"_unlocalized, true);
     TEST_ASSERT(postImportProvider->getID() > 200);
 
     const auto localPath = root / "project-local.bin";

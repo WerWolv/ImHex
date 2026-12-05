@@ -408,8 +408,6 @@
     "hex.builtin.provider.intel_hex": "英特尔 Hex",
     "hex.builtin.provider.intel_hex.name": "英特尔 Hex {0}",
     "hex.builtin.provider.mem_file": "临时文件",
-    "hex.builtin.provider.mem_file.unsaved": "未保存的文件",
-    "hex.builtin.provider.mem_file.rename": "重命名文件",
     "hex.builtin.provider.motorola_srec": "摩托罗拉 SREC",
     "hex.builtin.provider.motorola_srec.name": "摩托罗拉 SREC {0}",
     "hex.builtin.provider.opening": "正在打开数据源...",
