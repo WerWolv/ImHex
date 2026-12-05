@@ -1205,7 +1205,7 @@ namespace ImGuiExt {
         const auto textEnd = text.c_str() + text.size();
 
         // The WordWrap flag keeps space for a scrollbar, so the box must include it.
-        const float boxWidth  = std::min(ImGui::CalcTextSize(text.c_str()).x + style.ScrollbarSize, ImGui::GetContentRegionAvail().x);
+        const float boxWidth  = std::max(IMGUI_WINDOW_HARD_MIN_SIZE, ImTrunc(std::min(ImGui::CalcTextSize(text.c_str()).x + style.ScrollbarSize, ImGui::GetContentRegionAvail().x)));
         const float wrapWidth = std::max(1.0F, boxWidth - style.ScrollbarSize);
 
         // Same wrap flags as the WordWrap flag, so the height matches its line count.
