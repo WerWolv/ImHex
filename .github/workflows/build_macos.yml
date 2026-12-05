@@ -188,12 +188,13 @@ jobs:
         echo "IMHEX_VERSION=`cat VERSION`" >> $GITHUB_OUTPUT
         docker buildx build . -f dist/macOS/arm64.Dockerfile --progress=plain --build-arg 'JOBS=4' --build-arg 'APT_MIRROR=azure.archive.ubuntu.com' --build-arg "BUILD_TYPE=$(BUILD_TYPE)" --build-context imhex=$(pwd) --output out
         cp resources/dist/macos/Entitlements.plist out/Entitlements.plist
+        tar -cf out.tar -C out .
 
     - name: ⬆️ Upload artifacts
       uses: actions/upload-artifact@v7
       with:
         name: macos_arm64_intermediate
-        path: out/
+        path: out.tar
 
   macos-arm64-package:
     runs-on: macos-15-intel
@@ -225,6 +226,7 @@ jobs:
       - name: ✒️ Fix Signature
         run: |
           set -x
+          tar -xf out/out.tar -C out
           cd out
           codesign --remove-signature ImHex.app
           codesign --force --deep --entitlements Entitlements.plist --sign - ImHex.app
