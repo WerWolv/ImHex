@@ -1,12 +1,8 @@
 #include "content/popups/hex_editor/popup_hex_editor_fill.hpp"
 #include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/user_interface.hpp>
-#include <hex/api/content_registry/pattern_language.hpp>
 #include <hex/api/achievement_manager.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/crypto.hpp>

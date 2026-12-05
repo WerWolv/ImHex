@@ -2,11 +2,9 @@
 
 #include <imgui.h>
 #include <fonts/fonts.hpp>
-#include <hex/api/task_manager.hpp>
 #include <hex/helpers/fmt.hpp>
 #include <hex/helpers/logger.hpp>
 #include <hex/ui/imgui_imhex_extensions.h>
-#include <romfs/romfs.hpp>
 
 #include <chrono>
 #include <fonts/vscode_icons.hpp>

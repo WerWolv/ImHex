@@ -3,7 +3,6 @@
 #include <hex/api/content_registry/command_palette.hpp>
 #include <wolv/utils/guards.hpp>
 
-#include <hex/api/events/requests_gui.hpp>
 #include <hex/api/events/requests_interaction.hpp>
 
 #include "imstb_textedit.h"

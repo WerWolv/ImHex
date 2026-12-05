@@ -9,14 +9,12 @@
 #include <hex/api/events/events_interaction.hpp>
 
 #include <fonts/vscode_icons.hpp>
-#include <ui/pattern_drawer.hpp>
 #include <ui/visualizer_drawer.hpp>
 
 #include <hex/ui/imgui_imhex_extensions.h>
 #include <hex/helpers/encoding_file.hpp>
 #include <hex/helpers/string_codec.hpp>
 #include <hex/helpers/unicode.hpp>
-#include <hex/helpers/utils.hpp>
 #include <content/helpers/decoded_string.hpp>
 #include <imgui_internal.h>
 

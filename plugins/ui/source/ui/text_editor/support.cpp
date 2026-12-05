@@ -1,9 +1,5 @@
 #include <ui/text_editor.hpp>
 #include <hex/helpers/logger.hpp>
-#include <wolv/utils/string.hpp>
-#include <pl/api.hpp>
-#include <pl/core/preprocessor.hpp>
-#include <hex/helpers/file_attached_data.hpp>
 
 #include <algorithm>
 

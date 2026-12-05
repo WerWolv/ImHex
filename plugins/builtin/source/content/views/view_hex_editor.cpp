@@ -5,7 +5,6 @@
 #include <hex/api/content_registry/data_formatter.hpp>
 #include <hex/api/content_registry/pattern_language.hpp>
 #include <hex/api/shortcut_manager.hpp>
-#include <hex/api/achievement_manager.hpp>
 
 #include <content/differing_byte_searcher.hpp>
 #include <content/helpers/popup_encoding_chooser.hpp>
@@ -16,21 +15,18 @@
 #include <hex/api/events/requests_gui.hpp>
 
 #include <hex/helpers/utils.hpp>
-#include <hex/helpers/crypto.hpp>
 #include <hex/helpers/default_paths.hpp>
 
 #include <hex/providers/buffered_reader.hpp>
 
 #include <toasts/toast_notification.hpp>
 
-#include <wolv/math_eval/math_evaluator.hpp>
 
 #include <content/providers/view_provider.hpp>
 
 #include <fonts/vscode_icons.hpp>
 #include <fonts/tabler_icons.hpp>
 
-#include <popups/popup_file_chooser.hpp>
 
 #include <content/popups/hex_editor/popup_hex_editor_goto.hpp>
 #include <content/popups/hex_editor/popup_hex_editor_select.hpp>
@@ -45,7 +41,6 @@
 #include <content/popups/hex_editor/popup_hex_editor_decoded_string.hpp>
 #include <content/popups/popup_blocking_task.hpp>
 #include <content/popups/hex_editor/popup_hex_editor_find.hpp>
-#include <pl/patterns/pattern.hpp>
 #include <hex/helpers/menu_items.hpp>
 #include <wolv/literals.hpp>
 

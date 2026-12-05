@@ -1,16 +1,11 @@
 #include "content/popups/hex_editor/popup_hex_editor_goto.hpp"
 #include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/user_interface.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
-#include <toasts/toast_notification.hpp>
 
 #include <fonts/vscode_icons.hpp>
 
-#include <pl/patterns/pattern.hpp>
 
 namespace hex::plugin::builtin {
 

@@ -1,5 +1,3 @@
-#include <numeric>
-#include <string_view>
 #include <ranges>
 
 #include "hex/subcommands/subcommands.hpp"

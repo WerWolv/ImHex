@@ -1,12 +1,7 @@
 #include "content/popups/hex_editor/popup_hex_editor_decoded_string.hpp"
-#include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/pattern_language.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
-#include <popups/popup_file_chooser.hpp>
 
 namespace hex::plugin::builtin {
 

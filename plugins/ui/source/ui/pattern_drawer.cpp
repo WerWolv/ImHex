@@ -28,9 +28,7 @@
 #include <hex/api/achievement_manager.hpp>
 #include <hex/api/localization_manager.hpp>
 
-#include <hex/helpers/encoding_file.hpp>
 #include <hex/helpers/scaling.hpp>
-#include <wolv/math_eval/math_evaluator.hpp>
 #include <ui/text_editor.hpp>
 
 #include <imgui.h>
@@ -38,7 +36,6 @@
 #include <fonts/vscode_icons.hpp>
 #include <hex/api/tutorial_manager.hpp>
 #include <hex/helpers/unicode.hpp>
-#include <pl/core/ast/ast_node_mathematical_expression.hpp>
 
 #include <wolv/io/file.hpp>
 

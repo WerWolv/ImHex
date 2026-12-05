@@ -1,11 +1,9 @@
-#include <hex/helpers/http_requests.hpp>
 #include <hex/helpers/fmt.hpp>
 #include <hex/helpers/fs.hpp>
 #include <hex/api/localization_manager.hpp>
 #include <hex/api/task_manager.hpp>
 
 #include <algorithm>
-#include <random>
 
 #include <imgui.h>
 

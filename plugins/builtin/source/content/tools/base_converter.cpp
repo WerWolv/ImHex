@@ -4,7 +4,6 @@
 
 #include <hex/ui/imgui_imhex_extensions.h>
 
-#include <charconv>
 
 namespace hex::plugin::builtin {
 

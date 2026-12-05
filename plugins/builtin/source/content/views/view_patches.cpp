@@ -3,7 +3,6 @@
 #include <hex/providers/provider.hpp>
 
 #include <hex/api/events/events_interaction.hpp>
-#include <nlohmann/json.hpp>
 
 #include <content/providers/undo_operations/operation_write.hpp>
 #include <content/providers/undo_operations/operation_insert.hpp>

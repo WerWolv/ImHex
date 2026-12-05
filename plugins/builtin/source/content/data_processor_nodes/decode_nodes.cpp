@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <hex/api/content_registry/data_processor.hpp>
 #include <hex/api/localization_manager.hpp>
 #include <hex/helpers/scaling.hpp>

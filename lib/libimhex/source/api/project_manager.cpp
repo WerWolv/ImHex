@@ -3,7 +3,6 @@
 #include <hex/helpers/auto_reset.hpp>
 #include <hex/helpers/default_paths.hpp>
 
-#include <wolv/io/fs.hpp>
 
 namespace hex {
 

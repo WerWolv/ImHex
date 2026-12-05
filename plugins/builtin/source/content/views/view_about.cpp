@@ -9,7 +9,6 @@
 #include <hex/helpers/fs.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/default_paths.hpp>
-#include <hex/helpers/menu_items.hpp>
 
 #include <fonts/vscode_icons.hpp>
 

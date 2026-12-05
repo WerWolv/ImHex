@@ -1,6 +1,5 @@
 #include <hex/api/content_registry/hashes.hpp>
 #include <hex/api/localization_manager.hpp>
-#include <hex/helpers/crypto.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/providers/buffered_reader.hpp>
 #include <hex/providers/concatenated_provider.hpp>

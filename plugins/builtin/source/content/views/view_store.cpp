@@ -6,12 +6,10 @@
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/events/events_interaction.hpp>
 
-#include <popups/popup_notification.hpp>
 #include <toasts/toast_notification.hpp>
 
 #include <imgui.h>
 
-#include <hex/helpers/utils.hpp>
 #include <hex/helpers/crypto.hpp>
 #include <hex/helpers/logger.hpp>
 #include <hex/helpers/magic.hpp>
