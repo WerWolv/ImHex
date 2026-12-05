@@ -139,10 +139,13 @@ case "${display_type}" in
 esac
 
 # A 404 for a nonexistent gist proves ImHex reached GitHub over HTTPS.
+# A 403 proves it just as well: a zeroed gist ID can't be private, so a 403 can
+# only be the unauthenticated API rate limit, which also means the request got
+# through to GitHub.
 log "Checking HTTPS using ImHex's GitHub client"
 gist_id=00000000000000000000000000000000
 timeout 45 "${appimage}" --appimage-extract-and-run --save-editor gist "${gist_id}" >"${imhex_log}" 2>&1 || true
-if ! grep -aFq "Gist with ID '${gist_id}' not found!" "${imhex_log}" "${XDG_DATA_HOME}"/imhex/logs/*.log 2>/dev/null; then
+if ! grep -aFq -e "Gist with ID '${gist_id}' not found!" -e "Gist with ID '${gist_id}' is private or you have exceeded the rate limit!" "${imhex_log}" "${XDG_DATA_HOME}"/imhex/logs/*.log 2>/dev/null; then
     print_imhex_log
     cat "${XDG_DATA_HOME}"/imhex/logs/*.log 2>/dev/null || true
     echo "FAIL: ImHex did not receive the expected HTTPS response from GitHub" >&2
