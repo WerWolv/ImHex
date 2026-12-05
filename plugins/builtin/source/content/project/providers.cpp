@@ -495,9 +495,9 @@ namespace hex::plugin::builtin::project::impl {
                 const auto result = provider->open();
                 if (result.isFailure() || result.isRedirecting() || !provider->isAvailable() || !provider->isReadable()) {
                     if (result.isFailure())
-                        log::warn("Failed to open project provider {} ({}): {}", id, provider->getName(), result.getErrorMessage());
+                        log::warn("Failed to open project provider {} (name: {}; type: {}): {}", id, provider->getName(), providerType.get(), result.getErrorMessage());
                     else
-                        log::warn("Failed to open project provider {} ({})", id, provider->getName());
+                        log::warn("Failed to open project provider {} (name: {}; type: {})", id, provider->getName(), providerType.get());
                     removeProviderForProjectLoad(provider.get());
                     continue;
                 }
