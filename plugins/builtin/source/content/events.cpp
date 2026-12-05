@@ -69,6 +69,13 @@ namespace hex::plugin::builtin {
                 return;
             }
 
+            // Used when launching projects from the CLI
+            std::error_code error;
+            if (std::fs::is_regular_file(path / ProjectManager::ProjectDirectory / "project.json", error)) {
+                openProject(path);
+                return;
+            }
+
             for (const auto &entry : ContentRegistry::Provider::impl::getEntries()) {
                 for (const auto &extension : entry.validFileExtensions) {
                     if (path.extension() == fmt::format(".{}", extension.spec)) {

@@ -470,6 +470,13 @@ TEST_SEQUENCE("Project/MigrateLegacy") {
     TEST_ASSERT(providers.front()->getActualSize() == 2);
     TEST_ASSERT(std::filesystem::is_regular_file(projectPath));
 
+    TEST_ASSERT(ProjectManager::store());
+    TEST_ASSERT(ProjectManager::load(root));
+    const auto reopenedProviders = ImHexApi::Provider::getProviders();
+    TEST_ASSERT(reopenedProviders.size() == 1);
+    TEST_ASSERT(reopenedProviders.front()->getID() == 17);
+    TEST_ASSERT(reopenedProviders.front()->getActualSize() == 2);
+
     TEST_ASSERT(project::createEmptyProject(root) == std::string("hex.builtin.popup.error.project.create.metadata_exists"_lang));
 
     std::filesystem::remove(projectPath);
