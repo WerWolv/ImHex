@@ -271,6 +271,8 @@ for (const auto &path : m_paths) {
 
                 }
                 ImGui::EndDisabled();
+                if (!m_drawShortcut.matches(m_defaultShortcut))
+                    ImGui::SetItemTooltip("%s", "hex.builtin.setting.shortcuts.reset"_lang.get());
 
                 if (!ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     m_editing = false;

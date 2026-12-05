@@ -645,6 +645,7 @@
     "hex.builtin.setting.proxy.url": "Proxy URL",
     "hex.builtin.setting.shortcuts": "Shortcuts",
     "hex.builtin.setting.shortcuts.global": "Global Shortcuts",
+    "hex.builtin.setting.shortcuts.reset": "Reset shortcut to default",
     "hex.builtin.setting.toolbar": "Toolbar",
     "hex.builtin.setting.toolbar.description": "Add or remove menu options to or from the toolbar by drag-n-dropping them from the list below.",
     "hex.builtin.setting.toolbar.icons": "Toolbar Icons",
