@@ -7,6 +7,8 @@ set(AVAILABLE_TESTS
     Project/ParseLegacy
     Project/ImportLegacy
     Project/MigrateLegacy
+    Project/CommandLineOpen
+    Project/CommandLineOpenFile
     Project/ProviderOpenState
     Project/FolderSemantics
     Project/FileOperations

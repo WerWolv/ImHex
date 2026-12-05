@@ -1,11 +1,14 @@
 #include <hex/test/tests.hpp>
 #include <hex/api/events/events_provider.hpp>
+#include <hex/api/events/requests_lifecycle.hpp>
+#include <hex/api/imhex_api/messaging.hpp>
 #include <hex/api/imhex_api/provider.hpp>
 #include <hex/api/project_manager.hpp>
 #include <hex/api/task_manager.hpp>
 #include <hex/providers/file_backed_provider_data.hpp>
 
 #include <content/global_actions.hpp>
+#include <content/command_line_interface.hpp>
 #include <content/project.hpp>
 #include <content/recent.hpp>
 #include <content/project/internal.hpp>
@@ -102,6 +105,61 @@ namespace {
     }
 
 }
+
+TEST_SEQUENCE("Project/CommandLineOpen") {
+    INIT_PLUGIN("Built-in");
+    const ProjectFixture fixture("command-line-open");
+    TEST_ASSERT(project::createEmptyProject(fixture.root).empty());
+    auto source = ProjectFixture::open(ProjectFixture::write(fixture.external / "source.bin", "original"));
+    TEST_ASSERT(source != nullptr);
+    const auto id = source->getID();
+    TEST_ASSERT(ProjectManager::store());
+    ProjectManager::clearPath();
+    ImHexApi::Provider::remove(source.get(), true);
+    source.reset();
+
+    // Simulate the main-instance messaging transport while exercising the CLI handler.
+    const auto subscription = SendMessageToMainInstance::subscribe([](const std::string &name, const std::vector<u8> &data) {
+        ImHexApi::Messaging::impl::runHandler(name, data);
+    });
+    const std::vector<std::string> args = { fixture.root.string() };
+    handleOpenCommand(args);
+    EventManager::unsubscribe(subscription);
+
+    TEST_ASSERT(waitUntil([&] { return ProjectManager::getPath() == fixture.root; }));
+    const auto providers = ImHexApi::Provider::getProviders();
+    TEST_ASSERT(providers.size() == 1);
+    TEST_ASSERT(providers.front()->getID() == id);
+    TEST_ASSERT(providers.front()->getActualSize() == 8);
+    TEST_SUCCESS();
+};
+
+TEST_SEQUENCE("Project/CommandLineOpenFile") {
+    INIT_PLUGIN("Built-in");
+    const ProjectFixture fixture("command-line-open-file");
+    const auto path = ProjectFixture::write(fixture.external / "source.bin", "original");
+    TEST_ASSERT(!path.empty());
+
+    // Simulate the main-instance messaging transport while exercising the CLI handler.
+    const auto subscription = SendMessageToMainInstance::subscribe([](const std::string &name, const std::vector<u8> &data) {
+        ImHexApi::Messaging::impl::runHandler(name, data);
+    });
+    const std::vector<std::string> args = { path.string() };
+    handleOpenCommand(args);
+    EventManager::unsubscribe(subscription);
+
+    TEST_ASSERT(waitUntil([] { return !ImHexApi::Provider::getProviders().empty() && TaskManager::getRunningTaskCount() == 0; }));
+    const auto providers = ImHexApi::Provider::getProviders();
+    TEST_ASSERT(providers.size() == 1);
+    auto *provider = providers.front();
+    const auto *file = dynamic_cast<prv::IProviderFilePicker *>(provider);
+    TEST_ASSERT(file != nullptr && file->getPickedPath() == path);
+    TEST_ASSERT(provider->isAvailable() && provider->getActualSize() == 8);
+    std::array<char, 8> bytes {};
+    provider->read(0, bytes.data(), bytes.size());
+    TEST_ASSERT(std::string(bytes.begin(), bytes.end()) == "original");
+    TEST_SUCCESS();
+};
 
 TEST_SEQUENCE("Project/CreatePreservesExistingProject") {
     INIT_PLUGIN("Built-in");
