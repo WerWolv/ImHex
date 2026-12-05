@@ -16,12 +16,13 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: ✋ Initialize CodeQL
-      uses: github/codeql-action/init@v4
+      uses: github/codeql-action/init@v4.39.5
       with:
         languages: 'cpp'
 
@@ -34,7 +35,7 @@ jobs:
         save: ${{ github.event_name != 'pull_request' }}
 
     - name: 📜 Restore CMakeCache
-      uses: ./.github/actions/cache
+      uses: $/.github/actions/cache
       with:
         path: |
           build/CMakeCache.txt
@@ -66,4 +67,4 @@ jobs:
         ninja install
 
     - name: 🗯️ Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v4
+      uses: github/codeql-action/analyze@v4.39.5

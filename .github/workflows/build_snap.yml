@@ -25,8 +25,9 @@ jobs:
           sudo apt update && sudo apt install -y git curl snapd ccache
 
       - name: 🧰 Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: 📜 Set version variable
@@ -55,21 +56,21 @@ jobs:
           save: ${{ github.event_name != 'pull_request' }}
 
       - name: 🛠️ Build
-        uses: canonical/craft-actions/snapcraft/pack@main
+        uses: canonical/craft-actions/snapcraft/pack@v1.1.0
 
       - name: 🟩 Rename Snap
         run: |
           mv *.snap imhex-${{ env.IMHEX_VERSION }}-${{ matrix.architecture }}.snap
 
       - name: 🗝️ Generate build provenance attestations
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v4.2.2
         if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
         with:
           subject-path: |
             *.snap
 
       - name: ⬆️ Upload Snap
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           if-no-files-found: error
           name: Snap ${{ matrix.architecture }}

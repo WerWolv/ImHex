@@ -18,7 +18,7 @@ jobs:
     name: 🐧 Flatpak ${{ matrix.architecture }}
     runs-on: ${{ matrix.image }}
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48@sha256:50fea670968fd3ec4aeeb3a91d9d807d0af6eab3c3b44c33d4c40c311832c8fa
       options: --privileged
 
     permissions:
@@ -27,8 +27,9 @@ jobs:
 
     steps:
       - name: 🧰 Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: 📜 Set version variable
@@ -46,14 +47,14 @@ jobs:
 
 
       - name: 🗝️ Generate build provenance attestations
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v4.2.2
         if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
         with:
           subject-path: |
             imhex-${{ env.IMHEX_VERSION }}-${{ matrix.architecture }}.flatpak
 
       - name: ⬆️ Upload Flatpak
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           if-no-files-found: error
           name: Flatpak ${{ matrix.architecture }}

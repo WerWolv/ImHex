@@ -33,19 +33,20 @@ jobs:
 
     steps:
       - name: 🧰 Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: 📁 Cache docker /cache
-        uses: ./.github/actions/cache
+        uses: $/.github/actions/cache
         with:
           path: cache
           key: appimage-ccache-${{ matrix.architecture }}-${{ github.run_id }}
           restore-keys: appimage-ccache-${{ matrix.architecture }}
 
       - name: 🐳 Inject /cache into docker
-        uses: reproducible-containers/buildkit-cache-dance@v3
+        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
         with:
           cache-map: |
             {
@@ -61,7 +62,7 @@ jobs:
           --output out
 
       - name: 🗝️ Generate build provenance attestations
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v4.2.2
         if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
         with:
           subject-path: |
@@ -69,14 +70,14 @@ jobs:
             out/*.AppImage.zsync
 
       - name: ⬆️ Upload AppImage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           if-no-files-found: error
           name: Linux AppImage ${{ matrix.architecture }}
           path: 'out/*.AppImage'
 
       - name: ⬆️ Upload AppImage zsync
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           if-no-files-found: error
           name: Linux AppImage zsync ${{ matrix.architecture }}
@@ -93,12 +94,13 @@ jobs:
 
     steps:
       - name: 🧰 Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: dist/AppImage/test
 
       - name: ⬇️ Download AppImage
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: Linux AppImage x86_64
           path: appimage

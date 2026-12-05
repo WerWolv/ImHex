@@ -19,8 +19,9 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: 📜 Set version variable
@@ -64,7 +65,7 @@ jobs:
         sudo -E port install nettle nlohmann-json ccache freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
 
     - name: ⬇️ Install .NET
-      uses: actions/setup-dotnet@v6
+      uses: actions/setup-dotnet@v6.1.0
       with:
         dotnet-version: '8.0.100'
 
@@ -132,14 +133,14 @@ jobs:
         mv *.dmg ../../imhex-${{ env.IMHEX_VERSION }}-macOS-x86_64.dmg
 
     - name: 🗝️ Generate build provenance attestations
-      uses: actions/attest-build-provenance@v4
+      uses: actions/attest-build-provenance@v4.2.2
       if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
       with:
         subject-path: |
           ./*.dmg
 
     - name: ⬆️ Upload DMG
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         if-no-files-found: error
         name: macOS DMG x86_64
@@ -156,25 +157,26 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: 📁 Restore docker /cache
-      uses: ./.github/actions/cache
+      uses: $/.github/actions/cache
       with:
         path: cache
         key: macos-arm64-build-cache-${{ github.run_id }}
         restore-keys: macos-arm64-build-cache-
 
     - name: 📁 Restore macOS SDK
-      uses: ./.github/actions/cache
+      uses: $/.github/actions/cache
       with:
         path: build-macos-sdk-cache/*.sdk.tar.xz
         key: macos-arm64-sdk
 
     - name: 🐳 Inject /cache into docker
-      uses: reproducible-containers/buildkit-cache-dance@v3
+      uses: reproducible-containers/buildkit-cache-dance@v3.4.0
       with:
         cache-map: |
           {
@@ -191,7 +193,7 @@ jobs:
         tar -cf out.tar -C out .
 
     - name: ⬆️ Upload artifacts
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: macos_arm64_intermediate
         path: out.tar
@@ -213,13 +215,13 @@ jobs:
         run: brew untap --force aws/tap || true
 
       - name: ⬇️ Download artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: macos_arm64_intermediate
           path: out
 
       - name: 🗑️ Delete artifact
-        uses: geekyeggo/delete-artifact@v6
+        uses: geekyeggo/delete-artifact@v6.0.0
         with:
           name: macos_arm64_intermediate
 
@@ -259,14 +261,14 @@ jobs:
           mv *.dmg ../imhex-${{ env.IMHEX_VERSION }}-macOS${{ matrix.file_suffix }}-arm64.dmg
 
       - name: 🗝️ Generate build provenance attestations
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@v4.2.2
         if: ${{ github.event.repository.fork == false && github.event_name != 'pull_request' }}
         with:
           subject-path: |
             ./*.dmg
 
       - name: ⬆️ Upload DMG
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           if-no-files-found: error
           name: macOS DMG arm64

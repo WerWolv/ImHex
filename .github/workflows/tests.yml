@@ -32,8 +32,9 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: 📜 Setup ccache
@@ -109,13 +110,16 @@ jobs:
     #    file: build/coverage_report.xml
 
   langs:
+    permissions:
+      contents: read
     name: 🧪 Langs
     runs-on: ubuntu-26.04
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@v7.0.1
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: Check langs

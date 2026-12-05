@@ -17,7 +17,7 @@ runs:
   steps:
     - name: Restore cache
       if: github.event_name == 'pull_request'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@v6.1.0
       with:
         path: ${{ inputs.path }}
         key: ${{ inputs.key }}
@@ -25,7 +25,7 @@ runs:
 
     - name: Restore and save cache
       if: github.event_name != 'pull_request'
-      uses: actions/cache@v6
+      uses: actions/cache@v6.1.0
       with:
         path: ${{ inputs.path }}
         key: ${{ inputs.key }}
