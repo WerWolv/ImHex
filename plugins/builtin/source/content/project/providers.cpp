@@ -486,7 +486,7 @@ namespace hex::plugin::builtin::project::impl {
 
                 auto provider = ImHexApi::Provider::createProvider(providerType, true, false);
                 if (provider == nullptr) {
-                    log::warn("Failed to create project provider {} of type {}", id, providerType.get());
+                    log::warn("Failed to create project provider {} (name: {}; type: {})", id, getProviderName(providerSettings), providerType.get());
                     continue;
                 }
 
