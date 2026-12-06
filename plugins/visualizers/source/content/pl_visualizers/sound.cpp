@@ -153,7 +153,8 @@ namespace hex::plugin::visualizers {
                 heldSampledIndex = sampledIndex;
             } else if (seekHeld) {
                 seekHeld = false;
-                index = heldSampledIndex * downSampling;
+                // Escape in the slider's text input restores sampledIndex in the release frame, so do not use heldSampledIndex.
+                index = sampledIndex * downSampling;
                 if (resumeAfterSeek && ready)
                     ma_device_start(&audioDevice);
             }
