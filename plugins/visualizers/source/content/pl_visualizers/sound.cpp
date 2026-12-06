@@ -9,6 +9,7 @@
 #include <hex/api/events/events_gui.hpp>
 
 #include <atomic>
+#include <mutex>
 
 #include <hex/ui/imgui_imhex_extensions.h>
 #include <hex/helpers/scaling.hpp>
@@ -24,13 +25,13 @@ namespace hex::plugin::visualizers {
 
         static std::vector<i16> waveData;
         static std::vector<std::vector<i16>> sampledData;
-        sampledData.resize(channels);
         static ma_device audioDevice;
         static ma_device_config deviceConfig;
         static std::atomic<bool> deviceReady = false;
         static bool shouldStop = false;
         static std::atomic<u64> index = 0;
         static TaskHolder resetTask;
+        static std::mutex resetMutex;
         static int lastDrawnFrame = 0;
         static bool seekHeld = false;
         static bool resumeAfterSeek = false;
@@ -63,15 +64,18 @@ namespace hex::plugin::visualizers {
             throw std::logic_error(fmt::format("Invalid down sampling factor: {} / 2400 / {} = {}", wavePattern->getSize(), channels, downSampling));
         u64 sampledIndex;
         if (shouldReset) {
-            // A second ma_device_init without uninit leaks a worker thread that shares this device, and ma_device_stop then hangs.
-            if (deviceReady.exchange(false))
-                ma_device_uninit(&audioDevice);
             seekHeld = false;
             resumeAfterSeek = false;
 
-            waveData.clear();
-
             resetTask = TaskManager::createTask("hex.visualizers.pl_visualizer.task.visualizing"_unlocalized, ProgressValue::None(), [=](Task &) {
+                // A previous reset can still be running when the user picks another sound.
+                std::scoped_lock lock(resetMutex);
+
+                // A second ma_device_init without uninit leaks a worker thread that shares this device, and ma_device_stop then hangs.
+                if (deviceReady.exchange(false))
+                    ma_device_uninit(&audioDevice);
+
+                sampledData.assign(channels, {});
                 waveData = patternToArray<i16>(wavePattern.get());
                 if (waveData.empty())
                     return;
@@ -102,9 +106,12 @@ namespace hex::plugin::visualizers {
         }
         sampledIndex = seekHeld ? heldSampledIndex : index / downSampling;
         bool held = false;
-        ImGui::BeginDisabled(resetTask.isRunning());
-        u32 waveDataSize = waveData.size();
-        u32 sampledDataSize = sampledData[0].size();
+        // The reset task writes the sound buffers, so do not read them until it finishes.
+        const bool loading = resetTask.isRunning();
+        const bool hasData = !loading && sampledData.size() >= channels;
+        ImGui::BeginDisabled(loading);
+        u32 waveDataSize = hasData ? waveData.size() : 0;
+        u32 sampledDataSize = hasData ? sampledData[0].size() : 0;
         auto subplotFlags = ImPlotSubplotFlags_LinkAllX | ImPlotSubplotFlags_LinkCols | ImPlotSubplotFlags_NoResize;
         auto plotFlags = ImPlotFlags_CanvasOnly | ImPlotFlags_NoFrame | ImPlotFlags_NoInputs;
         auto axisFlags = ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_NoMenus | ImPlotAxisFlags_AutoFit;
@@ -124,7 +131,8 @@ namespace hex::plugin::visualizers {
                         sampledIndex = dragPos;
                     }
                     held |= lineHeld;
-                    ImPlot::PlotLine("##audio", sampledData[i].data(), sampledDataSize);
+                    if (hasData)
+                        ImPlot::PlotLine("##audio", sampledData[i].data(), sampledDataSize);
 
                     ImPlot::EndPlot();
                 }
