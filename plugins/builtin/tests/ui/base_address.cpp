@@ -160,6 +160,48 @@ namespace hex::plugin::builtin {
         IM_CHECK(saved.isValid() && saved.readVector() == inserted);
     };
 
+    IMGUI_TEST_SEQUENCE("Hex Editor", "Overwrite with a base address", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const auto path = files.create("base-edit.bin", { 0x11, 0x22, 0x33 });
+        auto *provider = openFileByInjectedDrop(ctx, path);
+        IM_CHECK(provider != nullptr && provider->isResizable() && provider->isWritable());
+
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.set_base"_lang);
+        ctx->SetRef("##hex.builtin.view.hex_editor.menu.edit.set_base");
+        ctx->ItemClick("##base_address_input");
+        ctx->KeyCharsReplace("1000");
+        ctx->ItemClick("hex.ui.common.set"_lang.get());
+        IM_CHECK(provider->getBaseAddress() == 0x1000);
+
+        // The undo snapshot must capture the underlying byte while the overlay is active.
+        auto *overlay = provider->newOverlay();
+        overlay->setAddress(0x1001);
+        overlay->getData() = { 0xFF };
+        IM_CHECK(hasBytes(*provider, { 0x11, 0xFF, 0x33 }));
+
+        ctx->SetRef("###hex.builtin.view.hex_editor.name");
+        ctx->ItemDoubleClick("**/hex-byte-1001", ImGuiTestOpFlags_NoCheckHoveredId);
+        ctx->KeyChars("A5");
+        provider->deleteOverlay(overlay);
+        IM_CHECK(hasBytes(*provider, { 0x11, 0xA5, 0x33 }));
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.undo"_lang);
+        IM_CHECK(hasBytes(*provider, { 0x11, 0x22, 0x33 }));
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.redo"_lang);
+        IM_CHECK(hasBytes(*provider, { 0x11, 0xA5, 0x33 }));
+        IM_CHECK(provider->isDataDirty());
+
+        // Finish the editor's auto-advanced byte edit before saving.
+        ctx->SetRef("###hex.builtin.view.hex_editor.name");
+        ctx->ItemClick("**/hex-byte-1000", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoCheckHoveredId);
+        clickMenu(ctx, "hex.builtin.menu.file"_lang, "hex.builtin.view.hex_editor.menu.file.save"_lang);
+        IM_CHECK(!provider->isDataDirty());
+        closeFile(ctx);
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        wolv::io::File saved(path, wolv::io::File::Mode::Read);
+        IM_CHECK(saved.isValid() && saved.readVector() == std::vector<u8>({ 0x11, 0xA5, 0x33 }));
+    };
+
     IMGUI_TEST_SEQUENCE("Hex Editor", "Remove with a base address", ctx) {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;

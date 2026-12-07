@@ -52,10 +52,9 @@ namespace hex::plugin::builtin {
             if (size == 0)
                 return;
 
-            offset -= provider->getBaseAddress();
-
             std::vector<u8> oldData(size, 0x00);
-            provider->read(offset, oldData.data(), size);
+            provider->read(offset, oldData.data(), size, false);
+            offset -= provider->getBaseAddress();
             provider->getUndoStack().add<undo::OperationWrite>(offset, size, oldData.data(), data);
         });
 
