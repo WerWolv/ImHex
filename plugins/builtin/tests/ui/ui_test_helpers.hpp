@@ -132,7 +132,7 @@ namespace hex::plugin::builtin::ui_test {
 
         std::vector<u8> bytes(expected.size());
         if (!bytes.empty())
-            provider.read(0, bytes.data(), bytes.size());
+            provider.read(provider.getBaseAddress(), bytes.data(), bytes.size());
         return bytes == expected;
     }
 

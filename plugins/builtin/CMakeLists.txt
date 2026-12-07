@@ -163,6 +163,7 @@ endif ()
 
 if (IMHEX_ENABLE_IMGUI_TEST_ENGINE)
     target_sources(builtin PRIVATE
+        tests/ui/base_address.cpp
         tests/ui/file_editing.cpp
         tests/ui/read_only_file.cpp
         tests/ui/project_handling.cpp
