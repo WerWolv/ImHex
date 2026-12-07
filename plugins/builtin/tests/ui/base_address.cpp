@@ -272,6 +272,39 @@ namespace hex::plugin::builtin {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
     };
 
+    IMGUI_TEST_SEQUENCE("Hex Editor", "Reject out of range go to on Enter", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const auto path = files.create("base-goto-invalid.bin", { 0x11, 0x22, 0x33 });
+        auto *provider = openFileByInjectedDrop(ctx, path);
+        IM_CHECK(provider != nullptr);
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.set_base"_lang);
+        ctx->SetRef("##hex.builtin.view.hex_editor.menu.edit.set_base");
+        ctx->ItemClick("##base_address_input");
+        ctx->KeyCharsReplace("1000");
+        ctx->ItemClick("hex.ui.common.set"_lang.get());
+        ctx->SetRef("###hex.builtin.view.hex_editor.name");
+        ctx->ItemClick("**/hex-byte-1001", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoCheckHoveredId);
+
+        clickMenu(ctx, "hex.builtin.menu.file"_lang, "hex.builtin.view.hex_editor.menu.file.goto"_lang);
+        ctx->SetRef("##hex.builtin.view.hex_editor.menu.file.goto");
+        ctx->ItemClick("**/##input");
+        ctx->KeyCharsReplace("0x1003");
+        const auto button = ctx->ItemInfo(fmt::format("**/{} 0x00001003", "hex.builtin.view.hex_editor.menu.file.goto"_lang).c_str());
+        IM_CHECK(button.ID != 0 && (button.ItemFlags & ImGuiItemFlags_Disabled));
+        ctx->KeyPress(ImGuiKey_Enter);
+        const auto selection = ImHexApi::HexEditor::getSelection();
+        IM_CHECK(selection.has_value() && selection->getStartAddress() == 0x1001 && selection->getSize() == 1);
+        IM_CHECK(ctx->ItemExists("**/##input"));
+        ctx->ItemClick("**/##input");
+        ctx->KeyCharsReplace("0x1002");
+        ctx->KeyPress(ImGuiKey_Enter);
+        const auto validSelection = ImHexApi::HexEditor::getSelection();
+        IM_CHECK(validSelection.has_value() && validSelection->getStartAddress() == 0x1002 && validSelection->getSize() == 1);
+        closeFile(ctx);
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+    };
+
     IMGUI_TEST_SEQUENCE("Hex Editor", "Resize an empty file with a base address", ctx) {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;

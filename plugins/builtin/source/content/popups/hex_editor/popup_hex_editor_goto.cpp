@@ -94,7 +94,7 @@ namespace hex::plugin::builtin {
             }
             ImGui::EndDisabled();
 
-            if (executeGoto && m_newAddress.has_value()) {
+            if (executeGoto && m_newAddress.has_value() && isOffsetValid) {
                 editor->setSelection(*m_newAddress, *m_newAddress);
                 editor->jumpToSelection();
 
