@@ -298,7 +298,13 @@ TEST_SEQUENCE("Providers/InvalidResize") {
 TEST_SEQUENCE("Providers/UndoRedoInsertBaseAddress") {
     INIT_PLUGIN("Built-in");
 
-    auto &provider = *ImHexApi::Provider::createProvider("hex.builtin.provider.mem_file"_unlocalized, true);
+    const auto providerPath = std::filesystem::current_path() / "provider_undo_redo_base_address.bin";
+    std::filesystem::remove(providerPath);
+    wolv::io::File(providerPath, wolv::io::File::Mode::Create);
+
+    auto providerPtr = openProjectTestFile(providerPath);
+    TEST_ASSERT(providerPtr != nullptr);
+    auto &provider = *providerPtr;
     provider.setBaseAddress(0x07);
     provider.insert(0x07, 1);
 
