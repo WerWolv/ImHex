@@ -2,12 +2,20 @@
 
 #include <fonts/vscode_icons.hpp>
 #include <hex/providers/provider.hpp>
+#include <hex/providers/matchers/mime.hpp>
+#include <hex/providers/matchers/magic.hpp>
+#include <hex/providers/matchers/provider_type.hpp>
 
 namespace hex::plugin::builtin {
 
     class ViewProvider : public prv::Provider,
                          public prv::IProviderDataDescription,
-                         public prv::IProviderMenuItems {
+                         public prv::IProviderMenuItems,
+                         public prv::ProviderMatchStrategies<
+                             prv::PatternMatcherMIME,
+                             prv::PatternMatcherMagic,
+                             prv::PatternMatcherProviderType
+                         > {
     public:
         ViewProvider() = default;
         ~ViewProvider() override = default;
@@ -30,6 +38,9 @@ namespace hex::plugin::builtin {
         void write(u64 offset, const void *buffer, size_t size) override;
         void readRaw(u64 offset, void *buffer, size_t size) override;
         void writeRaw(u64 offset, const void *buffer, size_t size) override;
+
+        void markDataDirty(bool dirty = true) override;
+        void markMetadataDirty(bool dirty = true) override;
 
         [[nodiscard]] u64 getActualSize() const override;
 
@@ -62,8 +73,8 @@ namespace hex::plugin::builtin {
 
         std::vector<MenuEntry> getMenuEntries() override;
 
-        void undo() override { if (m_provider != nullptr) m_provider->undo(); }
-        void redo() override { if (m_provider != nullptr) m_provider->redo(); }
+        void undo() override { Provider::undo(); if (m_provider != nullptr) m_provider->undo(); }
+        void redo() override { Provider::redo(); if (m_provider != nullptr) m_provider->redo(); }
 
         bool canUndo() const override { return m_provider != nullptr && m_provider->canUndo(); }
         bool canRedo() const override { return m_provider != nullptr && m_provider->canRedo(); }

@@ -4,7 +4,7 @@
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/shortcut_manager.hpp>
 #include <hex/api/task_manager.hpp>
-#include <hex/api/project_file_manager.hpp>
+#include <hex/api/project_manager.hpp>
 #include <hex/api/events/events_gui.hpp>
 #include <hex/api/events/requests_gui.hpp>
 #include <hex/api/events/events_interaction.hpp>
@@ -29,6 +29,12 @@
 #include <random>
 #include <unordered_set>
 
+#if defined(OS_MACOS)
+    extern "C" {
+        void macosClearMenu();
+    }
+#endif
+
 namespace hex::plugin::builtin {
 
     // Function that draws the provider popup, defined in the ui_items.cpp file
@@ -44,6 +50,49 @@ namespace hex::plugin::builtin {
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.interface", "hex.builtin.setting.interface.display_shortcut_highlights"> s_displayShortcutHighlights = true;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.interface", "hex.builtin.setting.interface.use_native_menu_bar"> s_useNativeMenuBar = true;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.interface", "hex.builtin.setting.interface.show_titlebar_backdrop"> s_showTitlebarBackDrop = true;
+
+        struct SidebarState {
+            i32 openWindow = -1;
+            bool pinned = false;
+            float panelWidth = 0.0F;
+        };
+
+        SidebarState s_sidebarState;
+
+        void closeSidebar() {
+            s_sidebarState.openWindow = -1;
+            s_sidebarState.pinned = false;
+        }
+
+        const ContentRegistry::UserInterface::impl::SidebarItem *getOpenSidebarItem() {
+            const auto &items = ContentRegistry::UserInterface::impl::getSidebarItems();
+            if (s_sidebarState.openWindow < 0 || static_cast<size_t>(s_sidebarState.openWindow) >= items.size()) {
+                closeSidebar();
+                return nullptr;
+            }
+
+            const auto &item = items[s_sidebarState.openWindow];
+            if (!item.enabledCallback()) {
+                closeSidebar();
+                return nullptr;
+            }
+
+            return &item;
+        }
+
+        float getPinnedSidebarWidth(float windowWidth, float sidebarWidth) {
+            if (!s_sidebarState.pinned || getOpenSidebarItem() == nullptr)
+                return 0.0F;
+
+            const auto maxWidth = std::max(0.0F, windowWidth - sidebarWidth - 100_scaled);
+            if (maxWidth == 0.0F)
+                return 0.0F;
+
+            const auto minWidth = std::min(180_scaled, maxWidth);
+            const auto width = s_sidebarState.panelWidth > 0.0F ? s_sidebarState.panelWidth : 300_scaled;
+            s_sidebarState.panelWidth = std::clamp(width, minWidth, maxWidth);
+            return s_sidebarState.panelWidth;
+        }
 
         void drawTitleBarBackDrop() {
             if (!s_showTitlebarBackDrop)
@@ -99,10 +148,17 @@ namespace hex::plugin::builtin {
         }
 
         void drawFooter(ImDrawList *drawList, ImVec2 dockSpaceSize) {
+            const auto window = ImGui::GetCurrentWindow();
+            const auto clipRect = window->ClipRect;
+            // Match the dockspace's truncated window position instead of clipping its first fractional pixel row.
+            ImGui::PushClipRect(ImVec2(clipRect.Min.x, ImTrunc(window->DC.CursorPos.y)), clipRect.Max, false);
             auto dockId = ImGui::DockSpace(ImGui::GetID("ImHexMainDock"), dockSpaceSize);
+            ImGui::PopClipRect();
             ImHexApi::System::impl::setMainDockSpaceId(dockId);
 
+            ImGui::PushStyleVar(ImGuiStyleVar_SeparatorSize, 1.0F);
             ImGui::Separator();
+            ImGui::PopStyleVar();
             ImGui::SetCursorPosX(8);
             for (const auto &callback : ContentRegistry::UserInterface::impl::getFooterItems()) {
                 const auto y = ImGui::GetCursorPosY();
@@ -121,67 +177,95 @@ namespace hex::plugin::builtin {
         }
 
         void drawSidebar(ImVec2 dockSpaceSize, ImVec2 sidebarPos, float sidebarWidth) {
-            static i32 openWindow = -1;
-            u32 index = 0;
-            u32 drawIndex = 1;
-            ImGui::PushID("SideBarWindows");
-            for (const auto &[icon, callback, enabledCallback] : ContentRegistry::UserInterface::impl::getSidebarItems()) {
-                ImGui::SetCursorPosY(sidebarPos.y + sidebarWidth * drawIndex);
+            const auto startPos = ImGui::GetWindowPos();
 
-                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetColorU32(ImGuiCol_MenuBarBg));
+            u32 index = 0;
+            u32 drawIndex = 0;
+
+            drawTitleBarBackDrop();
+
+            const auto padding = 4_scaled;
+
+            ImGui::PushID("SideBarWindows");
+            for (const auto &[unlocalizedName, icon, callback, enabledCallback] : ContentRegistry::UserInterface::impl::getSidebarItems()) {
+                std::ignore = callback;
+                ImGui::PushID(index);
+                ImGui::SetCursorPos({ padding, padding + sidebarPos.y + sidebarWidth * drawIndex });
+
+                const bool selected = s_sidebarState.openWindow == static_cast<i32>(index);
+
+                ImGui::PushStyleColor(ImGuiCol_Button, selected ? ImGui::GetColorU32(ImGuiCol_ScrollbarGrab) : ImGui::GetColorU32(ImGuiCol_MenuBarBg));
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetColorU32(ImGuiCol_ScrollbarGrabActive));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetColorU32(ImGuiCol_ScrollbarGrabHovered));
-
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3_scaled);
 
                 if (enabledCallback()) {
                     drawIndex += 1;
-                    ImGui::BeginDisabled(!ImHexApi::Provider::isValid());
-                    {
-                        if (ImGui::Button(icon.c_str(), ImVec2(sidebarWidth, sidebarWidth))) {
-                            if (static_cast<u32>(openWindow) == index)
-                                openWindow = -1;
-                            else
-                                openWindow = index;
+
+                    const bool activated = ImGuiExt::IconButton(icon.c_str(), ImGui::GetStyleColorVec4(ImGuiCol_Text), ImVec2(sidebarWidth - 2 * padding, sidebarWidth - 2 * padding));
+                    if (activated && ImGui::GetIO().KeyShift) {
+                        s_sidebarState.openWindow = index;
+                        s_sidebarState.pinned = selected ? !s_sidebarState.pinned : true;
+                    } else if (activated) {
+                        if (!selected) {
+                            s_sidebarState.openWindow = index;
+                        } else {
+                            closeSidebar();
                         }
                     }
-                    ImGui::EndDisabled();
+                    ImGui::SetItemTooltip("%s", Lang(unlocalizedName).get());
                 }
 
+                ImGui::PopStyleVar();
                 ImGui::PopStyleColor(3);
-
-                auto sideBarFocused = ImGui::IsWindowFocused();
-
-                bool open = static_cast<u32>(openWindow) == index;
-                if (open) {
-                    ImGui::SetNextWindowPos(ImGui::GetWindowPos() + sidebarPos + ImVec2(sidebarWidth - 1_scaled, -1_scaled));
-                    ImGui::SetNextWindowSizeConstraints(ImVec2(0, dockSpaceSize.y + 5_scaled), ImVec2(FLT_MAX, dockSpaceSize.y + 5_scaled));
-
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
-                    ImGui::PushStyleColor(ImGuiCol_WindowShadow, 0x00000000);
-                    if (ImGui::Begin("SideBarWindow", &open, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-                        if (ImGui::BeginChild("##Content", ImGui::GetContentRegionAvail())) {
-                            callback();
-                        }
-                        ImGui::EndChild();
-
-                        if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !sideBarFocused) {
-                            openWindow = -1;
-                        }
-
-                        ImGuiExt::DisableWindowResize(ImGuiDir_Up);
-                        ImGuiExt::DisableWindowResize(ImGuiDir_Down);
-                        ImGuiExt::DisableWindowResize(ImGuiDir_Left);
-
-                    }
-                    ImGui::End();
-                    ImGui::PopStyleVar();
-                    ImGui::PopStyleColor();
-                }
-
                 ImGui::NewLine();
+                ImGui::PopID();
                 index += 1;
             }
             ImGui::PopID();
+
+            const auto sideBarFocused = ImGui::IsWindowFocused();
+            const auto *openItem = getOpenSidebarItem();
+            if (openItem == nullptr)
+                return;
+
+            const auto &g = *ImGui::GetCurrentContext();
+            const auto titleBarHeight = ImHexApi::Provider::isValid() ? g.FontSize + g.Style.FramePadding.y * 2.0F : 0.0F;
+            const auto panelHeight = dockSpaceSize.y + 5_scaled - titleBarHeight;
+            const auto maxWidth = std::max(180_scaled, ImHexApi::System::getMainWindowSize().x - sidebarWidth - 100_scaled);
+            const auto initialWidth = std::min(300_scaled, maxWidth);
+            ImGui::SetNextWindowPos(startPos + sidebarPos + ImVec2(sidebarWidth, titleBarHeight));
+            ImGui::SetNextWindowSizeConstraints(ImVec2(180_scaled, panelHeight), ImVec2(maxWidth, panelHeight));
+            if (s_sidebarState.panelWidth <= 0.0F)
+                ImGui::SetNextWindowSize(ImVec2(initialWidth, panelHeight), ImGuiCond_FirstUseEver);
+
+            bool open = true;
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+            ImGui::PushStyleColor(ImGuiCol_WindowShadow, 0x00000000);
+            if (ImGui::Begin("SideBarWindow", &open, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                s_sidebarState.panelWidth = ImGui::GetWindowSize().x;
+                if (ImGui::BeginChild("##Content", ImGui::GetContentRegionAvail())) {
+                    fonts::Default().pushBold();
+                    ImGui::TextUnformatted(Lang(openItem->unlocalizedName).get());
+                    fonts::Default().pop();
+
+                    openItem->callback();
+                }
+                ImGui::EndChild();
+
+                if (!s_sidebarState.pinned && !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !sideBarFocused)
+                    closeSidebar();
+
+                ImGuiExt::DisableWindowResize(ImGuiDir_Up);
+                ImGuiExt::DisableWindowResize(ImGuiDir_Down);
+                ImGuiExt::DisableWindowResize(ImGuiDir_Left);
+            }
+            ImGui::End();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+
+            if (!open)
+                closeSidebar();
         }
 
         void drawTitleBar() {
@@ -273,7 +357,7 @@ namespace hex::plugin::builtin {
 
             {
                 ImGui::SetCursorPos(searchBoxPos);
-                
+
                 if (s_showSearchBar) {
                     const auto buttonColor = [](float alpha) {
                         return ImU32(ImColor(ImGui::GetStyleColorVec4(ImGuiCol_DockingEmptyBg) * ImVec4(1, 1, 1, alpha)));
@@ -325,11 +409,26 @@ namespace hex::plugin::builtin {
         }
 
         bool isMenuItemVisible(const View *lastFocusedView, const ContentRegistry::UserInterface::impl::MenuItem &menuItem) {
-            if (!menuItem.view)
+            if (menuItem.view == nullptr)
                 return true;
-            if (!lastFocusedView)
+            if (lastFocusedView == nullptr) {
+                if (ImHexApi::Provider::isValid())
+                    return false;
+
                 return menuItem.shortcut.has(ShowOnWelcomeScreen);
-            return menuItem.view == lastFocusedView || menuItem.view == lastFocusedView->getMenuItemInheritView();
+            }
+
+            if (menuItem.view == lastFocusedView)
+                return true;
+
+            const auto inheritedView = lastFocusedView->getMenuItemInheritView();
+            if (inheritedView == nullptr)
+                return false;
+
+            if (menuItem.view == inheritedView)
+                return true;
+
+            return false;
         }
 
         std::set<UnlocalizedString> getVisibleMainMenus() {
@@ -342,6 +441,10 @@ namespace hex::plugin::builtin {
 
             prevLastFocusedView = lastFocusedView;
             result.clear();
+
+            #if defined(OS_MACOS)
+                macosClearMenu();
+            #endif
 
             for (const auto &[priority, menuItem] : ContentRegistry::UserInterface::impl::getMenuItems()) {
                 if (result.contains(menuItem.unlocalizedNames.front())) [[likely]]
@@ -419,7 +522,7 @@ namespace hex::plugin::builtin {
                 }
 
                 if (menu::beginTaskBarMenu()) {
-                    populateMenu(ContentRegistry::UserInterface::impl::TaskBarMenuValue);
+                    populateMenu(UntranslatedString(ContentRegistry::UserInterface::impl::TaskBarMenuValue));
                     menu::endTaskBarMenu();
                 }
             } else {
@@ -500,7 +603,18 @@ namespace hex::plugin::builtin {
             auto window = ImHexApi::System::getMainWindowHandle();
             menu::enableNativeMenuBar(s_useNativeMenuBar);
             if (menu::beginMainMenuBar()) {
-                drawTitleBarBackDrop();
+                #if defined(OS_MACOS)
+                    if (s_useNativeMenuBar) {
+                        if (ImGui::BeginMainMenuBar()) {
+                            drawTitleBarBackDrop();
+                            ImGui::EndMainMenuBar();
+                        }
+                    } else {
+                        drawTitleBarBackDrop();
+                    }
+                #else
+                    drawTitleBarBackDrop();
+                #endif
                 if (ImHexApi::System::isBorderlessWindowModeEnabled()) {
                     #if defined(OS_WINDOWS)
                         ImGui::SetCursorPosX(5_scaled);
@@ -555,7 +669,7 @@ namespace hex::plugin::builtin {
                     if (ImHexApi::System::isBorderlessWindowModeEnabled()) {
                         const auto windowSize = ImHexApi::System::getMainWindowSize();
                         const auto menuUnderlaySize = ImVec2(windowSize.x, ImGui::GetCurrentWindowRead()->MenuBarHeight);
-                        
+
                         ImGui::SetCursorPos(ImVec2());
 
                         // Prevent window from being moved unless title bar is hovered
@@ -573,7 +687,7 @@ namespace hex::plugin::builtin {
                         }
                     }
                 #endif
-                
+
                 ImGui::EndMainMenuBar();
             } else {
                 ImGui::PopStyleVar(2);
@@ -653,8 +767,13 @@ namespace hex::plugin::builtin {
                 const auto shouldDrawSidebar = anySidebarItemsAvailable();
 
                 const auto menuBarHeight = ImGui::GetCurrentWindowRead()->MenuBarHeight;
-                const auto sidebarPos   = ImGui::GetCursorPos();
-                const auto sidebarWidth = shouldDrawSidebar ? 20_scaled : 0;
+                const auto sidebarPos  = ImGui::GetCursorPos();
+                const auto sidebarWidth  = shouldDrawSidebar ? 30_scaled : 0;
+                if (!shouldDrawSidebar)
+                    closeSidebar();
+                const auto pinnedSidebarWidth = shouldDrawSidebar
+                    ? getPinnedSidebarWidth(ImHexApi::System::getMainWindowSize().x, sidebarWidth)
+                    : 0.0F;
 
                 auto footerHeight  = ImGui::GetTextLineHeightWithSpacing() + 1_scaled;
                 #if defined(OS_MACOS)
@@ -663,26 +782,31 @@ namespace hex::plugin::builtin {
                     footerHeight += ImGui::GetStyle().FramePadding.y * 2;
                 #endif
 
-                const auto dockSpaceSize = ImHexApi::System::getMainWindowSize() - ImVec2(sidebarWidth, menuBarHeight * 2 + footerHeight);
+                const auto dockSpaceSize = ImHexApi::System::getMainWindowSize() - ImVec2(sidebarWidth + pinnedSidebarWidth, menuBarHeight * 2 + footerHeight);
 
-                ImGui::SetCursorPosX(sidebarWidth);
+                ImGui::SetCursorPosX(sidebarWidth + pinnedSidebarWidth);
                 drawFooter(drawList, dockSpaceSize);
 
                 if (shouldDrawSidebar) {
                     // Draw sidebar background and separator
+                    const auto window = ImGui::GetCurrentWindow();
+                    const auto clipRect = window->ClipRect;
+                    ImGui::PushClipRect(ImVec2(clipRect.Min.x, ImTrunc(window->Pos.y + sidebarPos.y)), clipRect.Max, false);
                     drawList->AddRectFilled(
                         ImGui::GetWindowPos() - ImVec2(0, ImGui::GetStyle().FramePadding.y + 1_scaled),
-                        ImGui::GetWindowPos() + ImGui::GetWindowSize() - ImVec2(dockSpaceSize.x, footerHeight - ImGui::GetStyle().FramePadding.y + 1_scaled),
+                        ImGui::GetWindowPos() + ImVec2(sidebarWidth + pinnedSidebarWidth, ImGui::GetWindowSize().y - footerHeight + ImGui::GetStyle().FramePadding.y - 1_scaled),
                         ImGui::GetColorU32(ImGuiCol_MenuBarBg)
                     );
+                    ImGui::PopClipRect();
 
                     ImGui::SetCursorPos(sidebarPos);
-                    drawSidebar(dockSpaceSize, sidebarPos, sidebarWidth);
+                    drawSidebar(dockSpaceSize + ImVec2(0, 2_scaled), sidebarPos - ImVec2(0, 2_scaled), sidebarWidth);
 
                     if (ImHexApi::Provider::isValid() && isAnyViewOpen()) {
+                        const auto separatorX = ImGui::GetWindowPos().x + sidebarWidth - 1_scaled;
                         drawList->AddLine(
-                                ImGui::GetWindowPos() + sidebarPos + ImVec2(sidebarWidth - 1_scaled, menuBarHeight - 2_scaled),
-                                ImGui::GetWindowPos() + sidebarPos + ImGui::GetWindowSize() - ImVec2(dockSpaceSize.x + 1_scaled, footerHeight - ImGui::GetStyle().FramePadding.y + 2_scaled + menuBarHeight),
+                                ImVec2(separatorX, ImGui::GetWindowPos().y + sidebarPos.y + menuBarHeight - 2_scaled),
+                                ImVec2(separatorX, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - footerHeight + ImGui::GetStyle().FramePadding.y - 2_scaled),
                                 ImGui::GetColorU32(ImGuiCol_Separator));
                     }
                 }
@@ -716,13 +840,13 @@ namespace hex::plugin::builtin {
             std::string prefix, postfix;
             std::string title = DefaultImHexTitle;
 
-            if (ProjectFile::hasPath()) {
-                // If a project is open, show the project name instead of the file name
-
+            if (ProjectManager::hasPath() && !ProjectManager::isTemporaryProject()) {
                 prefix  = "Project ";
-                title   = ProjectFile::getPath().stem().string();
+                title   = ProjectManager::getPath().filename().string();
+                if (const auto *provider = ImHexApi::Provider::get(); provider != nullptr)
+                    title += " — " + provider->getName();
 
-                if (ImHexApi::Provider::isDirty())
+                if (ImHexApi::Provider::isDataDirty())
                     postfix += " (*)";
 
             } else if (ImHexApi::Provider::isValid()) {
@@ -730,7 +854,7 @@ namespace hex::plugin::builtin {
                 if (provider != nullptr) {
                     title = provider->getName();
 
-                    if (provider->isDirty())
+                    if (provider->isDataDirty())
                         postfix += " (*)";
 
                     if (!provider->isWritable())
@@ -758,7 +882,7 @@ namespace hex::plugin::builtin {
             RequestUpdateWindowTitle::post();
         });
 
-        ContentRegistry::Settings::onChange("hex.builtin.setting.interface", "hex.builtin.setting.interface.randomize_window_title", [](const ContentRegistry::Settings::SettingsValue &value) {
+        ContentRegistry::Settings::onChange("hex.builtin.setting.interface"_unlocalized, "hex.builtin.setting.interface.randomize_window_title"_unlocalized, [](const ContentRegistry::Settings::SettingsValue &value) {
             const bool randomTitle = value.get<bool>(false);
             if (randomTitle) {
                 s_applicationName.clear();

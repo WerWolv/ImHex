@@ -8,7 +8,7 @@ on:
 jobs:
   codeql:
     name: 🐛 CodeQL
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       actions: read
       contents: read
@@ -16,24 +16,25 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: recursive
 
     - name: ✋ Initialize CodeQL
-      uses: github/codeql-action/init@v2
+      uses: github/codeql-action/init@v4
       with:
         languages: 'cpp'
 
     - name: 📜 Setup ccache
-      uses: hendrikmuhs/ccache-action@v1
+      uses: hendrikmuhs/ccache-action@v1.2.26
       with:
         key: ${{ runner.os }}-analysis-build-${{ github.run_id }}
         restore-keys: ${{ runner.os }}-analysis-build
-        max-size: 50M
+        max-size: 200M
+        save: ${{ github.event_name != 'pull_request' }}
 
     - name: 📜 Restore CMakeCache
-      uses: actions/cache@v4
+      uses: $/.github/actions/cache
       with:
         path: |
           build/CMakeCache.txt
@@ -43,14 +44,16 @@ jobs:
       run: |
         sudo apt update
         sudo bash dist/get_deps_debian.sh
+        sudo apt install -y nettle-dev
 
     - name: 🛠️ Build
       run: |
         set -x
         mkdir -p build
         cd build
-        CC=gcc-14 CXX=g++-14 cmake                \
+        CC=gcc-16 CXX=g++-16 cmake                \
           -DCMAKE_BUILD_TYPE=$BUILD_TYPE          \
+          -DCRYPTO_BACKEND=nettle                 \
           -DCMAKE_INSTALL_PREFIX="$PWD/install"   \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache      \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache    \
@@ -63,4 +66,4 @@ jobs:
         ninja install
 
     - name: 🗯️ Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v2
+      uses: github/codeql-action/analyze@v4

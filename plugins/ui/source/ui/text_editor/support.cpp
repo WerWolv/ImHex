@@ -1,8 +1,5 @@
 #include <ui/text_editor.hpp>
 #include <hex/helpers/logger.hpp>
-#include <wolv/utils/string.hpp>
-#include <pl/api.hpp>
-#include <pl/core/preprocessor.hpp>
 
 #include <algorithm>
 
@@ -15,14 +12,29 @@ namespace hex::ui {
     using LineIterator       = TextEditor::LineIterator;
     using Range              = TextEditor::Range;
     using FindReplaceHandler = TextEditor::FindReplaceHandler;
-    using CodeFold           = TextEditor::CodeFold;
-    using EditorState        = TextEditor::EditorState;
 
+    bool Interval::contains(i32 value, Include endsInclusive) const {
+        bool result = true;
+        if (std::to_underlying(endsInclusive) & std::to_underlying(Include::StartMask)) {
+            if (std::to_underlying(endsInclusive) & std::to_underlying(Include::ExtendStart))
+                result &= (m_start <= (value + 1));
+            else
+                result &= m_start <= value;
+        } else
+            result &= m_start < value;
 
-    bool Interval::contains(i32 value, bool inclusive) const {
-        if (inclusive)
-            return value >= m_start && value <= m_end;
-        return value > m_start && value < m_end;
+        if (!result)
+            return false;
+
+        if (std::to_underlying(endsInclusive) & std::to_underlying(Include::EndMask)) {
+            if (std::to_underlying(endsInclusive) & std::to_underlying(Include::ExtendEnd))
+                result &= (value <= (m_end + 1));
+            else
+                result &= value <= m_end;
+        } else
+            result &= value < m_end;
+
+        return result;
     }
 
     bool Interval::contiguous(const Interval &other) const {
@@ -69,6 +81,20 @@ namespace hex::ui {
         return {m_line - o.m_line, m_column - o.m_column};
     }
 
+    Coordinates Coordinates::operator+(const std::string &str) const {
+        auto inc = Lines::stringIndexCoords(str.size(), str);
+        if (inc.m_line == 0)
+            return {m_line, m_column + inc.m_column};
+        return {m_line + inc.m_line, inc.m_column};
+    }
+
+    Coordinates Coordinates::operator-(const std::string &str) const {
+        auto inc = Lines::stringIndexCoords(str.size(), str);
+        if (inc.m_line == 0)
+            return {m_line, m_column - inc.m_column};
+        return {m_line - inc.m_line, inc.m_column};
+    }
+
     bool Range::operator==(const Range &o) const {
         return m_start == o.m_start && m_end == o.m_end;
     }
@@ -76,80 +102,129 @@ namespace hex::ui {
         return m_start != o.m_start || m_end != o.m_end;
     }
 
-    Coordinates Range::getSelectedLines() {
+    Interval Range::getSelectedLines() const {
         return {m_start.m_line, m_end.m_line};
     }
 
-    Coordinates Range::getSelectedColumns() {
-        if (isSingleLine())
-            return {m_start.m_column, m_end.m_column - m_start.m_column};
-        return {m_start.m_column, m_end.m_column};
+    // values returned are:
+    // m_start = the starting column
+    // m_end = m_start plus the number of bytes between the two ends
+    Interval Range::getSelectedColumns(Lines *lines) const {
+        Range sanitized = lines->lineCoordinates(*this);
+        Interval result = InvalidInterval;
+
+        result.m_start = sanitized.m_start.m_column;
+        auto resultLength = sanitized.m_end.m_line - sanitized.m_start.m_line;
+        for (i32 i = sanitized.m_start.m_line; i <= sanitized.m_end.m_line; i++) {
+            auto start = (i == sanitized.m_start.m_line) ? sanitized.m_start.m_column : 0;
+            auto end =   (i == sanitized.m_end.m_line)   ? sanitized.m_end.m_column   : lines->m_unfoldedLines[i].size();
+
+            resultLength += end - start;
+        }
+        result.m_end = result.m_start + resultLength;
+
+        return result;
     }
 
-    bool Range::isSingleLine() {
+    bool Range::isSingleLine() const {
         return m_start.m_line == m_end.m_line;
     }
 
-    bool Range::contains(const Range &range, EndsInclusive endsInclusive) const {
+    bool Range::contains(const Range &range, Include endsInclusive) const {
         return contains(range.m_start, endsInclusive) && contains(range.m_end, endsInclusive);
     }
 
-    bool Range::overlaps(const Range &o, EndsInclusive endsInclusive) const {
-        return contains(o.m_start, endsInclusive) || contains(o.m_end, endsInclusive) ||
-               o.contains(m_start, endsInclusive) || o.contains(m_end, endsInclusive);
+    bool Range::overlaps(const Range &o, Include endsInclusive) const {
+        if (endsInclusive == Include::None)
+            return m_end >= o.m_start && o.m_end >= m_start;
+        return m_end > o.m_start && o.m_end > m_start;
     }
 
-    // 0 = exclude both ends, 1 = include end, exclude start, 2 = include start, exclude end, 3 = include both ends
-    bool Range::contains(const Coordinates &coordinates, EndsInclusive endsInclusive) const {
+    bool Range::interleaves(const Range &o, Include endsInclusive) const {
+        return (contains(o.m_start, endsInclusive) && o.contains(m_end, endsInclusive)) ||
+                (o.contains(m_start, endsInclusive) && contains(o.m_end, endsInclusive));
+    }
+
+    bool Range::contains(const Coordinates &coordinates, Include endsInclusive) const {
         bool result = true;
-        if ((u8)endsInclusive & 2)
-            result &= m_start <= coordinates;
-        else
+        if (std::to_underlying(endsInclusive) & std::to_underlying(Include::StartMask)) {
+            if (std::to_underlying(endsInclusive) & std::to_underlying(Include::ExtendStart))
+                result &= (m_start <= (coordinates + Coordinates(0, 1)));
+            else
+                result &= m_start <= coordinates;
+        } else
             result &= m_start < coordinates;
 
         if (!result)
             return false;
-        if ((u8)endsInclusive & 1)
-            result &= coordinates <= m_end;
-        else
+        if (std::to_underlying(endsInclusive) & std::to_underlying(Include::EndMask)) {
+            if (std::to_underlying(endsInclusive) & std::to_underlying(Include::ExtendEnd))
+                result &= (coordinates <= (m_end + Coordinates(0, 1)));
+            else
+                result &= coordinates <= m_end;
+        } else
             result &= coordinates < m_end;
 
         return result;
     }
 
-    bool Range::containsLine(i32 value, EndsInclusive endsInclusive) const {
+    bool Range::containsLine(i32 value, Include endsInclusive) const {
         bool result = true;
-        if ((u8)endsInclusive & 2)
-            result &= m_start.m_line <= value;
-        else
+        if (std::to_underlying(endsInclusive) & std::to_underlying(Include::StartMask)) {
+            if (std::to_underlying(endsInclusive) & std::to_underlying(Include::ExtendStart))
+                result &= (m_start.m_line <= (value + 1));
+            else
+                result &= m_start.m_line <= value;
+        } else
             result &= m_start.m_line < value;
 
         if (!result)
             return false;
-        if ((u8)endsInclusive & 1)
-            result &= value <= m_end.m_line;
-        else
+
+        if (std::to_underlying(endsInclusive) & std::to_underlying(Include::EndMask)) {
+            if (std::to_underlying(endsInclusive) & std::to_underlying(Include::ExtendEnd))
+                result &= (value <= (m_end.m_line + 1));
+            else
+                result &= value <= m_end.m_line;
+        } else
             result &= value < m_end.m_line;
 
         return result;
     }
 
-    bool Range::containsColumn(i32 value, EndsInclusive endsInclusive) const {
-        bool result = true;
-        if ((u8)endsInclusive & 2)
-            result &= m_start.m_column <= value;
-        else
-            result &= m_start.m_column < value;
-
-        if (!result)
-            return false;
-        if ((u8)endsInclusive & 1)
-            result &= value <= m_end.m_column;
-        else
-            result &= value < m_end.m_column;
-
-        return result;
+    bool Range::containsColumn(Lines *lines, i32 stringIndex, Include endsInclusive) const {
+        auto range = lines->getRange(*this);
+        Interval rangeStringIndices = {Lines::stringCoordsIndex(m_start, range), Lines::stringCoordsIndex(m_end, range)};
+        return rangeStringIndices.contains(stringIndex, endsInclusive);
     }
+
+    bool Range::operator<(const Range &o) const {
+        return o.m_end == m_end ? o.m_start < m_start :  m_end < o.m_end;
+    }
+
+    bool Range::operator>(const Range &o) const {
+        return o.m_end == m_end ? o.m_start > m_start : m_end > o.m_end;
+    }
+
+    bool Range::operator<=(const Range &o) const {
+        return !(*this > o);
+    }
+
+    bool Range::operator>=(const Range &o) const {
+        return !(*this < o);
+    }
+
+    Range Range::operator+(const Range &o) const  {
+        Coordinates newStart = m_start + o.m_start;
+        Coordinates newEnd = m_end + o.m_end;
+        return {newStart, newEnd};
+    };
+
+    Range Range::operator-(const Range &o) const  {
+        Coordinates newStart = m_start - o.m_start;
+        Coordinates newEnd = m_end - o.m_end;
+        return {newStart, newEnd};
+    };
 
     bool Line::operator==(const Line &line) const {
         return m_chars == line.m_chars && m_colors == line.m_colors && m_flags == line.m_flags &&
@@ -236,30 +311,25 @@ namespace hex::ui {
         m_flags = std::move(line.m_flags);
         m_colorized = line.m_colorized;
         m_lineMaxColumn = line.m_lineMaxColumn;
+        m_lineIndex = line.m_lineIndex;
         return *this;
     }
 
-    u64 Line::size() const {
+    std::string::size_type Line::size() const {
         return m_chars.size();
     }
 
-    char Line::front(LinePart part) const {
-        if (part == LinePart::Chars && !m_chars.empty())
-            return m_chars.front();
-        if (part == LinePart::Colors && !m_colors.empty())
-            return m_colors.front();
-        if (part == LinePart::Flags && !m_flags.empty())
-            return m_flags.front();
+    char Line::front(LinePart linePart) const {
+        auto str = part(linePart);
+        if (!str.empty())
+            return str.front();
         return 0x00;
     }
 
-    std::string Line::frontUtf8(LinePart part) const {
-        if (part == LinePart::Chars && !m_chars.empty())
-            return m_chars.substr(0, TextEditor::utf8CharLength(m_chars[0]));
-        if (part == LinePart::Colors && !m_colors.empty())
-            return m_colors.substr(0, TextEditor::utf8CharLength(m_chars[0]));
-        if (part == LinePart::Flags && !m_flags.empty())
-            return m_flags.substr(0, TextEditor::utf8CharLength(m_chars[0]));
+    std::string Line::frontUtf8(LinePart linePart) const {
+        auto str = part(linePart);
+        if (!str.empty())
+            return str.substr(0, TextEditor::utf8CharLength(m_chars[0]));
         return "";
     }
 
@@ -275,27 +345,24 @@ namespace hex::ui {
         return m_chars.empty();
     }
 
-    std::string Line::substr(u64 start, u64 length, LinePart part) const {
-
-        if (part != LinePart::Utf8) {
-            if (start >= m_chars.size() || m_colors.size() != m_chars.size() || m_flags.size() != m_chars.size())
+    std::string Line::substr(u64 start, u64 length, LinePart linePart) const {
+        auto size = m_chars.size();
+        if (linePart != LinePart::Utf8) {
+            if (start >= size || m_colors.size() != size || m_flags.size() != size)
                 return "";
-            if (length == (u64) -1 || start + length >= m_chars.size())
-                length = m_chars.size() - start;
+            if (length == (u64) -1 || start + length >= size)
+                length = size - start;
             if (length == 0)
                 return "";
 
-            if (part == LinePart::Chars)
-                return m_chars.substr(start, length);
-            if (part == LinePart::Colors)
-                return m_colors.substr(start, length);
-            if (part == LinePart::Flags)
-                return m_flags.substr(start, length);
+            auto str = part(linePart);
+            return str.substr(start, length);
         } else {
-            if (start >= (u64) maxColumn())
+            u64 maxColumn = this->maxColumn();
+            if (start >= maxColumn)
                 return "";
-            if (length == (u64) -1 || start + length >= (u64) maxColumn())
-                length = maxColumn() - start;
+            if (length == (u64) -1 || start + length >= maxColumn)
+                length = maxColumn - start;
             if (length == 0)
                 return "";
 
@@ -309,60 +376,55 @@ namespace hex::ui {
             }
             return m_chars.substr(utf8Start, utf8Length);
         }
-        return "";
     }
 
     Line Line::subLine(u64 start, u64 length) {
-        if (start >= m_chars.size())
-            return const_cast<Line &>(m_emptyLine);
-        if (m_colors.size() != m_chars.size())
-            m_colors.resize(m_chars.size(), 0x00);
-        if (m_flags.size() != m_chars.size())
-            m_flags.resize(m_chars.size(), 0x00);
-        if (length == (u64) -1 || start + length >= m_chars.size())
-            length = m_chars.size() - start;
+        auto size = m_chars.size();
+        if (start >= size)
+            return const_cast<Line &>(s_emptyLine);
+        if (m_colors.size() != size)
+            m_colors.resize(size, 0x00);
+        if (m_flags.size() != size)
+            m_flags.resize(size, 0x00);
+        if (length == (u64) -1 || start + length >= size)
+            length = size - start;
         if (length == 0)
-            return const_cast<Line &>(m_emptyLine);
+            return const_cast<Line &>(s_emptyLine);
 
         std::string chars = m_chars.substr(start, length);
         std::string colors = m_colors.substr(start, length);
         std::string flags = m_flags.substr(start, length);
         Line result(chars, colors, flags);
         result.m_colorized = m_colorized;
-        result.m_lineMaxColumn = result.maxColumn();
+        result.m_lineIndex = m_lineIndex;
+        result.maxColumn();
         return result;
     }
 
-    char Line::at(u64 index) const {
-        auto charsSize = (i64) m_chars.size();
-        i64 signedIndex = (i64) index;
-        if (signedIndex < 0)
-            signedIndex = charsSize + signedIndex;
-        if (signedIndex >= (i64)m_chars.size())
-            throw std::out_of_range("Line::at: index out of range");
-        return m_chars[index];
-    }
-
-
-    char Line::operator[](u64 index) const {
-        auto charsSize = (i64) m_chars.size();
+    char Line::at(u64 index, LinePart part) const {
+        auto chars = this->part(part);
+        auto charsSize = chars.size();
         if (charsSize == 0)
             return '\0';
-        i64 signedIndex = std::clamp((i64) index,0 - charsSize,charsSize - 1);
-        if (signedIndex < 0)
-            return m_chars[charsSize + signedIndex];
-        signedIndex = std::clamp(signedIndex, (i64) 0, charsSize - 1);
+        i64 signedIndex = static_cast<i64>(index);
+        signedIndex = mod(signedIndex, charsSize);
+        return chars[signedIndex];
+    }
+
+    char Line::operator[](u64 index) const {
+        auto charsSize = static_cast<i64>(m_chars.size());
+        if (charsSize == 0)
+            return '\0';
+        i64 signedIndex = static_cast<i64>(index);
+        signedIndex = mod(signedIndex, charsSize);
         return m_chars[signedIndex];
     }
 
     std::string Line::at(i64 index) const {
         i64 utf8Length = TextEditor::stringCharacterCount(m_chars);
-        if (utf8Length == 0 || index >= utf8Length || index < -utf8Length)
+        if (utf8Length == 0)
             throw std::out_of_range("Line::at: index out of range");
-        if (index < 0)
-            index = utf8Length + index;
-        if (index < 0 || index >= utf8Length)
-            throw std::out_of_range("Line::at: index out of range");
+        index = mod(index, utf8Length);
         i64 utf8Start = 0;
         for (i64 utf8Index = 0; utf8Index < index; ++utf8Index) {
             if (utf8Start >= (i64) m_chars.size())
@@ -381,10 +443,7 @@ namespace hex::ui {
         i64 utf8Length = TextEditor::stringCharacterCount(m_chars);
         if (utf8Length == 0)
             return "";
-        index = std::clamp(index, -utf8Length, utf8Length - 1);
-        if (index < 0)
-            index = utf8Length + index;
-        index = std::clamp(index, (i64)0, utf8Length - 1);
+        index = mod(index, utf8Length);
         i64 utf8Start = 0;
         for (i64 utf8Index = 0; utf8Index < index; ++utf8Index) {
             utf8Start += TextEditor::utf8CharLength(m_chars[utf8Start]);
@@ -395,8 +454,29 @@ namespace hex::ui {
         return m_chars.substr(utf8Start, utf8CharLen);
     }
 
-    void Line::setNeedsUpdate(bool needsUpdate) {
-        m_colorized = m_colorized && !needsUpdate;
+    std::string Line::part(LinePart part) const {
+        if (part == LinePart::Chars || part == LinePart::Utf8)
+            return m_chars;
+        if (part == LinePart::Colors)
+            return m_colors;
+        if (part == LinePart::Flags)
+            return m_flags;
+        if (part == LinePart::DelimiterFlags) {
+            std::string result;
+            for (char f : m_flags) {
+               result.push_back(f >> delimiterShift);
+            }
+            return result;
+        }
+        if (part == LinePart::CommentDirectiveFlags) {
+            std::string result;
+            for (char f : m_flags) {
+               result.push_back(f & mask);
+            }
+            return result;
+        }
+
+        return "";
     }
 
     void Line::append(const char *text) {
@@ -466,10 +546,11 @@ namespace hex::ui {
     }
 
     void Line::erase(LineIterator begin, u64 count) {
+        u64 maxCount = m_chars.size() - (begin.m_charsIter - m_chars.begin());
         if (count == (u64) -1)
-            count = m_chars.size() - (begin.m_charsIter - m_chars.begin());
+            count = maxCount;
         else
-            count = std::min(count, (u64) (m_chars.size() - (begin.m_charsIter - m_chars.begin())));
+            count = std::min(count, maxCount);
         m_chars.erase(begin.m_charsIter, begin.m_charsIter + count);
         m_colors.erase(begin.m_colorsIter, begin.m_colorsIter + count);
         m_flags.erase(begin.m_flagsIter, begin.m_flagsIter + count);
@@ -477,20 +558,27 @@ namespace hex::ui {
         m_lineMaxColumn = -1;
     }
 
-    void Line::erase(u64 start, i64 length) {
-        if (m_chars.empty() || start >= (u64) maxColumn())
+    // erase using character (utf-8) index, not byte index
+    void Line::erase(i64 start, i64 length) {
+        i64 M = maxColumn();
+        start = mod(start, M + 1);
+        i64 maxCount = M - start;
+        if (length == -1)
+            length = maxCount;
+        else
+            length = std::min(length, maxCount);
+
+        if (M <= 0 || start < 0 || length <= 0)
             return;
-        if (length < 0 || start >= (u64) maxColumn() - length)
-            length = maxColumn() - start;
-        u64 utf8Start = 0;
-        for (u64 utf8Index = 0; utf8Index < start; ++utf8Index) {
+        i64 utf8Start = 0;
+        for (i64 utf8Index = 0; utf8Index < start; ++utf8Index) {
             utf8Start += TextEditor::utf8CharLength(m_chars[utf8Start]);
         }
-        u64 utf8Length = 0;
+        i64 utf8Length = 0;
         for (i64 utf8Index = 0; utf8Index < length; ++utf8Index) {
             utf8Length += TextEditor::utf8CharLength(m_chars[utf8Start + utf8Length]);
         }
-        utf8Length = std::min(utf8Length, (u64) (m_chars.size() - utf8Start));
+        utf8Length = std::min(utf8Length, (i64)m_chars.size() - utf8Start);
         erase(begin() + utf8Start, utf8Length);
     }
 
@@ -532,7 +620,7 @@ namespace hex::ui {
 
     bool TextEditor::ActionableBox::trigger() {
         auto mousePos = ImGui::GetMousePos();
-        return mousePos.x > m_box.Min.x && mousePos.x < m_box.Max.x &&
+        return mousePos.y < m_maxY && mousePos.x > m_box.Min.x && mousePos.x < m_box.Max.x &&
             mousePos.y >= m_box.Min.y && mousePos.y <= m_box.Max.y;
     }
 
@@ -544,17 +632,13 @@ namespace hex::ui {
     void TextEditor::ErrorHoverBox::callback()  {
         ImGui::BeginTooltip();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.2f, 0.2f, 1.0f));
-        ImGui::Text("Error at line %d:", m_pos.m_line);
+        ImGui::Text("Error at line %d:", m_pos.m_line + 1);
         ImGui::PopStyleColor();
         ImGui::Separator();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.2f, 1.0f));
         ImGui::TextUnformatted(m_errorText.c_str());
         ImGui::PopStyleColor();
         ImGui::EndTooltip();
-    }
-
-    bool CodeFold::isDetected() {
-        return lines->m_codeFoldHighlighted == key;
     }
 
     TextEditor *TextEditor::getSourceCodeEditor() {
@@ -576,71 +660,57 @@ namespace hex::ui {
         return m_unfoldedLines.at(0).empty();
     }
 
-    void TextEditor::resetFoldedSelections() {
-        for (auto &[row,foldedLine] : m_lines.m_foldedLines) {
-            foldedLine.m_selection = Range(Invalid, Invalid);
-        }
-    }
-
     bool TextEditor::EditorState::operator==(const EditorState &o) const {
         return m_selection == o.m_selection && m_cursorPosition == o.m_cursorPosition;
     }
 
-    void TextEditor::Lines::setSelection(const Range &selection) {
-        m_state.m_selection = lineCoordinates(const_cast<Range &>(selection));
-    }
-
-    void TextEditor::setSelection(const Range &selection) {
-        m_lines.setSelection(selection);
-    }
-
-    Range TextEditor::Lines::getSelection() const {
-        return m_state.m_selection;
-    }
-
-    Range TextEditor::getSelection() const {
-        return m_lines.getSelection();
-    }
-
-    void TextEditor::selectWordUnderCursor() {
-        auto wordStart = findWordStart(getCursorPosition());
+    void Lines::selectWordUnderCursor() {
+        auto wordStart = findWordStart(m_state.m_cursorPosition);
         setSelection(Range(wordStart, findWordEnd(wordStart)));
     }
 
+    void TextEditor::selectLineUnderCursor() {
+        auto coordinates = m_lines.m_state.m_cursorPosition;
+        auto lineIndex = rowToLineIndex(lineIndexToRow(coordinates.m_line));
+        auto maxColumn = m_lines.lineMaxColumn(lineIndex);
+        m_lines.m_state.m_selection.m_start = m_lines.foldedToUnfoldedCoords(Coordinates(lineIndex, 0));
+        m_lines.m_state.m_selection.m_end = m_lines.foldedToUnfoldedCoords(Coordinates(lineIndex, maxColumn));
+        m_lines.resetInteractiveSelection();
+    }
+
     void TextEditor::selectAll() {
-        setSelection(Range(m_lines.lineCoordinates(0, 0), m_lines.lineCoordinates(-1, -1)));
+        setSelection(Range({0, 0}, m_lines.lineCoordinates(-1, -1)));
     }
 
-    bool TextEditor::Lines::hasSelection()  {
-        return !isEmpty() && m_state.m_selection.m_end > m_state.m_selection.m_start;
+    bool Lines::hasSelection()  {
+        return !getSelectedText().empty();
     }
 
-    void TextEditor::Lines::addUndo(std::vector<UndoRecord> value) {
-        if (m_readOnly)
-            return;
-
-        m_undoBuffer.resize(m_undoIndex + 1);
-        m_undoBuffer.back() = UndoAction(value);
-        m_undoIndex++;
+    void Lines::swapSelectionEnds() {
+        if (m_state.m_cursorPosition == m_interactiveSelection.m_end) {
+            m_interactiveSelection.m_end = m_interactiveSelection.m_start;
+            m_interactiveSelection.m_start = m_state.m_cursorPosition;
+            m_state.m_cursorPosition = m_interactiveSelection.m_end;
+            setSelection(m_interactiveSelection);
+        } else if (m_state.m_cursorPosition == m_interactiveSelection.m_start) {
+            m_interactiveSelection.m_start = m_interactiveSelection.m_end;
+            m_interactiveSelection.m_end = m_state.m_cursorPosition;
+            m_state.m_cursorPosition = m_interactiveSelection.m_start;
+            setSelection(m_interactiveSelection);
+        } else if (m_state.m_cursorPosition == m_state.m_selection.m_end) {
+            m_state.m_selection.m_end = m_state.m_selection.m_start;
+            m_state.m_selection.m_start = m_state.m_cursorPosition;
+            m_state.m_cursorPosition = m_state.m_selection.m_end;
+        } else if (m_state.m_cursorPosition == m_state.m_selection.m_start) {
+            m_state.m_selection.m_start = m_state.m_selection.m_end;
+            m_state.m_selection.m_end = m_state.m_cursorPosition;
+            m_state.m_cursorPosition = m_state.m_selection.m_start;
+        }
     }
 
-    TextEditor::PaletteIndex TextEditor::Lines::getColorIndexFromFlags(Line::Flags flags) {
-        auto commentBits = flags.m_value & inComment;
-        if (commentBits == (i32) Line::FlagValues::Global)
-            return PaletteIndex::GlobalDocComment;
-        if (commentBits == (i32) Line::FlagValues::BlockDoc)
-            return PaletteIndex::DocBlockComment;
-        if (commentBits == (i32) Line::FlagValues::Doc)
-            return PaletteIndex::DocComment;
-        if (commentBits == (i32) Line::FlagValues::Block)
-            return PaletteIndex::BlockComment;
-        if (commentBits == (i32) Line::FlagValues::Line)
-            return PaletteIndex::Comment;
-        if (flags.m_bits.deactivated)
-            return PaletteIndex::PreprocessorDeactivated;
-        if (flags.m_bits.preprocessor)
-            return PaletteIndex::Directive;
-        return PaletteIndex::Default;
+
+    void TextEditor::swapSelectionEnds() {
+        m_lines.swapSelectionEnds();
     }
 
     void TextEditor::handleKeyboardInputs() {
@@ -661,15 +731,15 @@ namespace hex::ui {
             io.WantTextInput = true;
 
             if (!m_lines.m_readOnly && !ctrl && !shift && !alt && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
-                enterCharacter('\n', false);
+                m_lines.insertNewline();
             else if (!m_lines.m_readOnly && !ctrl && !alt && ImGui::IsKeyPressed(ImGuiKey_Tab))
-                enterCharacter('\t', shift);
+                m_lines.insertTab(shift);
 
             if (!m_lines.m_readOnly && !io.InputQueueCharacters.empty()) {
                 for (i32 i = 0; i < io.InputQueueCharacters.Size; i++) {
                     auto c = io.InputQueueCharacters[i];
                     if (c != 0 && (c == '\n' || c >= 32)) {
-                        enterCharacter(c, shift);
+                        insertCharacter(c);
                     }
                 }
                 io.InputQueueCharacters.resize(0);
@@ -683,95 +753,86 @@ namespace hex::ui {
         auto ctrl = io.ConfigMacOSXBehaviors ? io.KeyAlt : io.KeyCtrl;
         auto alt = io.ConfigMacOSXBehaviors ? io.KeyCtrl : io.KeyAlt;
 
-        if (ImGui::IsWindowHovered()) {
-            if (!alt) {
-                auto click = ImGui::IsMouseClicked(0);
-                auto doubleClick = ImGui::IsMouseDoubleClicked(0);
-                auto rightClick = ImGui::IsMouseClicked(1);
-                auto t = ImGui::GetTime();
-                auto tripleClick = click && !doubleClick && (m_lastClick != -1.0f && (t - m_lastClick) < io.MouseDoubleClickTime);
-                bool resetBlinking = false;
+        if (!alt) {
+            auto click = ImGui::IsMouseClicked(0);
+            auto doubleClick = ImGui::IsMouseDoubleClicked(0);
+            auto rightClick = ImGui::IsMouseClicked(1);
+            auto t = ImGui::GetTime();
+            auto tripleClick = click && !doubleClick && (m_lastClick != -1.0f && (t - m_lastClick) < io.MouseDoubleClickTime);
+            bool resetBlinking = false;
+
+            auto window = ImGui::GetCurrentWindow();
+            auto barSize = ImGui::GetStyle().ScrollbarSize;
+            auto rectMin = window->Pos;
+            auto rectMax = rectMin + window->Size - ImVec2(m_scrollY ? barSize : 0, m_scrollX ? barSize : 0);
+            rectMin.y -= m_lines.m_charAdvance.y;
+
+            if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rectMin, rectMax, false)) {
+
+                auto coordinates = screenPosCoordinates(ImGui::GetMousePos());
+                if (coordinates == Invalid)
+                    return;
+
                 /*
                 Left mouse button triple click
                 */
-
                 if (tripleClick) {
-                    auto coordinates = screenPosCoordinates(ImGui::GetMousePos());
-                    if (coordinates == Invalid)
-                        return;
                     if (!ctrl) {
                         m_lines.m_state.m_cursorPosition = coordinates;
-                        auto lineIndex = rowToLineIndex(lineIndexToRow(coordinates.m_line));
-                        auto line = m_lines[lineIndex];
-                        m_lines.m_state.m_selection.m_start = m_lines.foldedToUnfoldedCoords(Coordinates(lineIndex, 0));
-                        m_lines.m_state.m_selection.m_end = m_lines.foldedToUnfoldedCoords(Coordinates(lineIndex, line.maxColumn()));
+                        selectLineUnderCursor();
                     }
 
                     m_lastClick = -1.0f;
                     resetBlinking = true;
                 }
 
-                    /*
-                    Left mouse button double click
-                    */
-
+                /*
+                Left mouse button double click
+                */
                 else if (doubleClick) {
-                    auto coordinates = screenPosCoordinates(ImGui::GetMousePos());
-                    if (coordinates == Invalid)
-                        return;
                     if (!ctrl) {
-                        m_lines.m_state.m_cursorPosition = coordinates;
-                        m_lines.m_state.m_selection.m_start = findWordStart(m_lines.m_state.m_cursorPosition);
-                        m_lines.m_state.m_selection.m_end = findWordEnd(m_lines.m_state.m_cursorPosition);
+                        m_lines.setEditorState(coordinates);
+                        selectWordUnderCursor();
                     }
 
                     m_lastClick = (float) ImGui::GetTime();
                     resetBlinking = true;
                 }
 
-                    /*
-                    Left mouse button click
-                    */
+                /*
+                Left mouse button click
+                */
                 else if (click) {
-                    auto coordinates = screenPosCoordinates(ImGui::GetMousePos());
-                    if (coordinates == Invalid)
-                        return;
                     if (ctrl) {
-                        m_lines.m_state.m_cursorPosition = m_lines.m_interactiveSelection.m_start = m_lines.m_interactiveSelection.m_end = coordinates;
+                        m_lines.setEditorState(coordinates);
                         selectWordUnderCursor();
-                    } else if (shift) {
-                        m_lines.m_state.m_cursorPosition = m_lines.m_interactiveSelection.m_end = coordinates;
-                        setSelection(m_lines.m_interactiveSelection);
-                    } else {
-                        m_lines.m_state.m_cursorPosition = m_lines.m_interactiveSelection.m_end  = m_lines.m_interactiveSelection.m_start = coordinates;
-                        setSelection(m_lines.m_interactiveSelection);
-                    }
-                    m_lines.resetCursorBlinkTime();
+                    } else if (shift)
+                        m_lines.setEditorState(coordinates, false);
+                    else
+                        m_lines.setEditorState(coordinates);
 
+                    m_lines.resetCursorBlinkTime();
                     m_lines.ensureCursorVisible();
                     m_lastClick = (float) ImGui::GetTime();
                 } else if (rightClick) {
-                    auto coordinates = screenPosCoordinates(ImGui::GetMousePos());
-                    if (coordinates == Invalid)
-                        return;
                     auto cursorPosition = coordinates;
 
-                    if (!m_lines.hasSelection() || m_lines.m_state.m_selection.m_start > cursorPosition || cursorPosition > m_lines.m_state.m_selection.m_end) {
-                        m_lines.m_state.m_cursorPosition = m_lines.m_interactiveSelection.m_start = m_lines.m_interactiveSelection.m_end = cursorPosition;
-                        setSelection(m_lines.m_interactiveSelection);
-                    }
-                    m_lines.resetCursorBlinkTime();
+                    if (!m_lines.hasSelection() || !m_lines.m_state.m_selection.contains(cursorPosition, Include::Both))
+                        m_lines.setEditorState(cursorPosition);
+
+                    resetBlinking = true;
                     m_raiseContextMenu = true;
                     ImGui::SetWindowFocus();
                 }
-                    // Mouse left button dragging (=> update selection)
+                // Mouse left button dragging (=> update selection)
                 else if (ImGui::IsMouseDragging(0) && ImGui::IsMouseDown(0)) {
-                    auto coordinates = screenPosCoordinates(ImGui::GetMousePos());
-                    if (coordinates == Invalid)
+                    auto active_id = ImGui::GetActiveID();
+
+                    if (active_id != 0 && (active_id == ImGui::GetWindowScrollbarID(window, ImGuiAxis_X) || active_id == ImGui::GetWindowScrollbarID(window, ImGuiAxis_Y)))
                         return;
+
                     io.WantCaptureMouse = true;
-                    m_lines.m_state.m_cursorPosition = m_lines.m_interactiveSelection.m_end = coordinates;
-                    setSelection(m_lines.m_interactiveSelection);
+                    m_lines.setEditorState(coordinates, false);
                     m_lines.ensureCursorVisible();
                     resetBlinking = true;
                 }
@@ -790,9 +851,9 @@ namespace hex::ui {
         i32 matchedLineSize = m_unfoldedLines[matchedCoords.m_line].size();
         if (nearCoords.m_column >= nearLineSize || matchedCoords.m_column >= matchedLineSize)
             return false;
-        Line::Flags nearFlag(m_unfoldedLines[nearCoords.m_line].m_flags[nearCoords.m_column]);
-        Line::Flags matchedFlag(m_unfoldedLines[matchedCoords.m_line].m_flags[matchedCoords.m_column]);
-        return nearFlag.m_bits.matchedDelimiter && matchedFlag.m_bits.matchedDelimiter;
+        Flags nearFlag(m_unfoldedLines[nearCoords.m_line].m_flags[nearCoords.m_column]);
+        Flags matchedFlag(m_unfoldedLines[matchedCoords.m_line].m_flags[matchedCoords.m_column]);
+        return nearFlag.operator u8() == static_cast<u8>(Line::DelimiterValues::EndClosedNotActionable) && matchedFlag.operator u8() == static_cast<u8>(Line::DelimiterValues::EndClosedNotActionable);
     }
 
     // the index here is array index so zero based
@@ -887,7 +948,7 @@ namespace hex::ui {
         } else {
             for (i32 i = 0; i < count; i++) {
                 auto interval = Range(m_matches[i == 0 ? count - 1 : i - 1].m_selection.m_start,m_matches[i].m_selection.m_start);
-                if (interval.contains(pos, Range::EndsInclusive::Start))
+                if (interval.contains(pos, Include::Start))
                     return i == 0 ? count : i;
             }
         }
@@ -1144,25 +1205,23 @@ namespace hex::ui {
         if (matchIndex != 0) {
             UndoRecord u;
             u.m_before = state;
-            u.m_removed = lines->getSelectedText();
-            u.m_removedRange = state.m_selection;
+            u.m_removedText = lines->getSelectedText();
+            u.m_removedPlace = state.m_selection.m_start;
             lines->deleteSelection();
             if (getFindRegEx()) {
                 std::string replacedText = std::regex_replace(lines->getText(), std::regex(m_findWord), m_replaceWord,std::regex_constants::format_first_only |std::regex_constants::format_no_copy);
-                u.m_added = replacedText;
+                u.m_addedText = replacedText;
             } else
-                u.m_added = m_replaceWord;
+                u.m_addedText = m_replaceWord;
 
-            u.m_addedRange.m_start = lines->lineCoordinates(lines->m_state.m_cursorPosition);
-            lines->insertText(u.m_added);
-
-            u.m_addedRange.m_end = lines->lineCoordinates(lines->m_state.m_cursorPosition);
+            u.m_addedPlace = lines->lineCoordinates(lines->m_state.m_cursorPosition);
+            lines->insertText(u.m_addedText);
 
             lines->ensureCursorVisible();
             ImGui::SetKeyboardFocusHere(0);
 
             u.m_after = state;
-            m_undoBuffer.emplace_back(std::move(u));
+            m_undoRecords.emplace_back(std::move(u));
             lines->m_textChanged = true;
 
             return true;
@@ -1173,372 +1232,251 @@ namespace hex::ui {
 
     bool FindReplaceHandler::replaceAll(Lines *lines) {
         u32 count = m_matches.size();
-        m_undoBuffer.clear();
+        m_undoRecords.clear();
         for (u32 i = 0; i < count; i++)
             replace(lines, true);
 
-        lines->addUndo(m_undoBuffer);
+        lines->addUndo(m_undoRecords);
         return true;
     }
 
-    ImRect TextEditor::Lines::getBoxForRow(u32 row) {
-        auto boxSize = m_charAdvance.x + (((u32) m_charAdvance.x % 2) ? 2.0f : 1.0f);
-        auto lineStartScreenPos = getLineStartScreenPos(0,row);
-        ImVec2 lineNumberStartScreenPos = ImVec2(m_lineNumbersStartPos.x + m_lineNumberFieldWidth, lineStartScreenPos.y);
-        ImRect result;
-        result.Min = ImVec2(lineNumberStartScreenPos.x - (boxSize - 1) / 2, lineNumberStartScreenPos.y);
-        result.Max = result.Min + ImVec2(boxSize - 1, m_charAdvance.y);
-        return result;
-    }
-
-    void CodeFold::callback() {
-        if (isOpen())
-            close();
+    char Lines::at(Coordinates position, Line::LinePart part, Lines::LineType type)  {
+        if (size() != 0)
+            position.m_line = mod(position.m_line, size());
         else
-            open();
+            return '\0';
+        if (at(position.m_line).maxColumn() != 0)
+            position.m_column = mod(position.m_column, at(position.m_line).maxColumn());
+        else
+            return '\0';
+        if (type == LineType::Unfolded)
+            return m_unfoldedLines.at(position.m_line).part(part).at(lineCoordsIndex(position));
+        else if (type == LineType::Auto || type == LineType::Folded) {
+            auto row = lineIndexToRow(position.m_line);
+            if (!m_foldedLines.contains(row) || m_foldedLines.at(row).m_full.m_start.m_line != position.m_line)
+                return m_unfoldedLines.at(position.m_line).part(part).at(lineCoordsIndex(position));
+            return m_foldedLines.at(row).m_foldedLine.part(part).at(lineCoordsIndex(position));
+        }
+        return '\0';
     }
 
-    bool CodeFold::startHovered() {
-        return codeFoldStartCursorBox.trigger();
-    }
-
-    bool CodeFold::endHovered() {
-        if (isOpen())
-            return codeFoldEndCursorBox.trigger();
-        return false;
-    }
-
-    bool CodeFold::isOpen() const {
-        return lines->m_codeFoldState[key];
-    }
-
-    void CodeFold::open() {
-
-        lines->openCodeFold(key);
-    }
-
-    void CodeFold::close() {
-        lines->closeCodeFold(key, true);
-    }
-
-    void CodeFold::moveFold(float lineCount, float lineHeight) {
-        codeFoldStartCursorBox.shiftBoxVertically(lineCount, lineHeight);
-        codeFoldEndActionBox.shiftBoxVertically(lineCount, lineHeight);
-        codeFoldEndCursorBox.shiftBoxVertically(lineCount, lineHeight);
-        shiftBoxVertically(lineCount, lineHeight);
-    }
-
-    Line &Lines::at(i32 index)  {
-        if (index < -size() || index >= size())
-            throw std::out_of_range("Line index out of range");
-        if (index < 0)
-            index += size();
+    Line &Lines::at(i32 index, Lines::LineType type)  {
+        if (size() != 0)
+            index = mod(index, size());
+        else
+            return const_cast<Line &>(s_emptyLine);
         auto row = lineIndexToRow(index);
         if (row < 0 || row > getGlobalRowMax())
-            throw std::out_of_range("Line index out of range");
-        if (!m_foldedLines.contains(row) || m_foldedLines.at(row).m_full.m_start.m_line != index)
+            return const_cast<Line &>(s_emptyLine);
+        if (type == LineType::Unfolded || !m_foldedLines.contains(row) || m_foldedLines.at(row).m_full.m_start.m_line != index)
             return m_unfoldedLines.at(index);
         return m_foldedLines.at(row).m_foldedLine;
     }
 
+    char Lines::operator[](Coordinates position) {
+        if (size() != 0)
+            position.m_line = mod(position.m_line, size());
+        else
+            position.m_line = 0;
+        if (at(position.m_line).maxColumn() != 0)
+            position.m_column = mod(position.m_column, at(position.m_line).maxColumn() + 1);
+        else
+            position.m_column = 0;
+        return m_unfoldedLines[position.m_line].m_chars[lineCoordsIndex(position)];
+    }
+
      Line &Lines::operator[](i32 index)  {
         if (size() != 0)
-            index = std::clamp(index,(i32)-size(), (i32) size()-1);
+            index = mod(index, size());
         else
             index = 0;
-        if (index < 0)
-            index += size();
-         i32 row = lineIndexToRow(index);
-         i32 globalRowMax = getGlobalRowMax();
-         if (globalRowMax > 0)
-             row = std::clamp(row,(i32)0, globalRowMax);
-         else
-             row = 0;
-         if (!m_foldedLines.contains(row) || m_foldedLines[row].m_full.m_start.m_line != index)
-             return m_unfoldedLines.at(index);
-         return m_foldedLines[row].m_foldedLine;
+        i32 globalRowMax = getGlobalRowMax();
+        if (rowToLineIndex(globalRowMax) < size()) {
+            m_globalRowMaxChanged = true;
+            globalRowMax = getGlobalRowMax();
+        }
+
+        i32 row = lineIndexToRow(index);
+
+        if (globalRowMax > 0)
+            row = mod(row, globalRowMax + 1);
+        else
+            row = 0;
+        if (!m_foldedLines.contains(row) || m_foldedLines[row].m_full.m_start.m_line != index)
+            return m_unfoldedLines.at(index);
+        return m_foldedLines[row].m_foldedLine;
+    }
+
+    void Lines::setErrorMarkers(TextEditor::ErrorMarkers markers) {
+        m_errorMarkers = std::move(markers);
     }
 
     i32 Lines::size() const {
         return (i32)m_unfoldedLines.size();
     }
 
-    void clearCodeFolds();
-
-    u32 TextEditor::getfirstNonWhite(u32 lineIndex) {
-        if (lineIndex >= (u64)m_lines.size())
-            return 0;
-        auto line = m_lines[lineIndex];
-        u64 i = 0;
-        while (i < line.size() && line[i] == ' ')
-            i++;
-        return i + 1;
-    }
-
       i32 TextEditor::getTotalLines() const {
         return m_lines.size();
     }
 
-    void TextEditor::Lines::setAllCodeFolds() {
-        initializeCodeFolds();
-        CodeFoldBlocks intervals = foldPointsFromSource();
-        m_codeFoldKeys.clear();
-        m_codeFolds.clear();
-        m_codeFoldKeyMap.clear();
-        m_codeFoldValueMap.clear();
-        m_codeFoldKeyLineMap.clear();
-        m_codeFoldValueLineMap.clear();
-        m_codeFoldDelimiters.clear();
-        for (auto interval : intervals) {
-            Range foldInterval(interval);
-            if (foldInterval.m_start.m_line > size() || foldInterval.m_end.m_line > size())
-                return;
-            std::pair<char,char> foldDelimiters = {};
-            foldDelimiters.second = m_unfoldedLines[foldInterval.m_end.m_line].m_chars[foldInterval.m_end.m_column];
-            if (foldDelimiters.second == '/')
-                foldDelimiters.first = foldDelimiters.second;
+    void TextEditor::setBreakpoints(const Breakpoints &markers) {
+        m_lines.setBreakpoints(markers);
+    }
+
+    void Lines::toggleBreakpoint(i32 lineNumber) {
+        lineNumber = mod(lineNumber, size() + 1);
+        bool toggle = !m_breakpoints.contains(lineNumber);
+        setBreakpoint(lineNumber, toggle);
+    }
+
+    void Lines::setBreakpoints(const Breakpoints &breakpoints) {
+        m_breakpoints = breakpoints;
+    }
+
+    void Lines::setBreakpoint(i32 lineNumber, bool addBreakpoint) {
+        lineNumber = mod(lineNumber, size() + 1);
+        bool lineHasBreakpoint = m_breakpoints.contains(lineNumber);
+        if (addBreakpoint != lineHasBreakpoint)  {
+            m_breakPointsChanged = true;
+            if (addBreakpoint)
+                m_breakpoints.insert(lineNumber);
             else
-                foldDelimiters.first = foldDelimiters.second - 2 + (foldDelimiters.second == ')');
-            m_codeFoldKeys.insert(foldInterval);
-            m_codeFoldDelimiters[foldInterval] = foldDelimiters;
-            if (!m_codeFoldKeyMap.contains(foldInterval.m_start))
-                m_codeFoldKeyMap[foldInterval.m_start] = foldInterval.m_end;
-            if (!m_codeFoldValueMap.contains(foldInterval.m_end))
-                m_codeFoldValueMap[foldInterval.m_end] = foldInterval.m_start;
-            m_codeFoldKeyLineMap.insert(std::make_pair(foldInterval.m_start.m_line,foldInterval.m_start));
-            m_codeFoldValueLineMap.insert(std::make_pair(foldInterval.m_end.m_line,foldInterval.m_end));
-        }
-
-        std::vector<Range> deactivated = getDeactivatedBlocks();
-        for (auto interval : deactivated) {
-            m_codeFoldKeys.insert(interval);
-            if (!m_codeFoldKeyMap.contains(interval.m_start))
-                m_codeFoldKeyMap[interval.m_start] = interval.m_end;
-            if (!m_codeFoldValueMap.contains(interval.m_end))
-                m_codeFoldValueMap[interval.m_end] = interval.m_start;
-            m_codeFoldKeyLineMap.insert(std::make_pair(interval.m_start.m_line,interval.m_start));
-            m_codeFoldValueLineMap.insert(std::make_pair(interval.m_end.m_line,interval.m_end));
-        }
+                m_breakpoints.erase(lineNumber);
+        } else
+            m_breakPointsChanged = false;
     }
 
-    void TextEditor::Lines::removeHiddenLinesFromPattern() {
-        i32 lineIndex = 0;
-        const auto totalLines = (i32)m_unfoldedLines.size();
-        while (lineIndex < totalLines && m_unfoldedLines[lineIndex].m_chars.starts_with("//+-"))
-            lineIndex++;
-        if (lineIndex > 0) {
-            m_hiddenLines.clear();
-            setSelection(Range(lineCoordinates(0, 0), lineCoordinates(lineIndex, 0)));
-            for (i32 i = 0; i < lineIndex; i++) {
-                HiddenLine hiddenLine(i, m_unfoldedLines[i].m_chars);
-                m_hiddenLines.emplace_back(std::move(hiddenLine));
-                m_useSavedFoldStatesRequested = true;
-            }
-            deleteSelection();
-            setTextChanged(false);
-        }
+    TextEditor::Breakpoints &Lines::getBreakpoints() {
+        return m_breakpoints;
     }
 
-    void TextEditor::Lines::addHiddenLinesToPattern() {
-        if (m_hiddenLines.empty())
-            return;
-        for (const auto &hiddenLine : m_hiddenLines) {
-            i32 lineIndex;
-            if (hiddenLine.m_lineIndex < 0)
-                lineIndex = size() + hiddenLine.m_lineIndex;
-            else
-                lineIndex = hiddenLine.m_lineIndex;
-            if (m_unfoldedLines[lineIndex].m_chars.starts_with("//+-"))
-                m_unfoldedLines.erase(m_unfoldedLines.begin() + lineIndex);
-            insertLine(lineIndex, hiddenLine.m_line);
-            setTextChanged(false);
-        }
-    }
-
-    i32 TextEditor::getCodeFoldLevel(i32 line) const {
-        return std::count_if(m_lines.m_codeFoldKeys.begin(), m_lines.m_codeFoldKeys.end(), [line](const Range &key) {
-            return key.m_start.m_line <= line && key.m_end.m_line >= line;
-        });
-    }
-
-    void TextEditor::codeFoldCollapse(i32 level, bool recursive, bool all) {
-
-        for (const auto& [key, codeFold]: m_lines.m_codeFolds) {
-            if (key.containsLine(m_lines.m_state.m_cursorPosition.m_line) || all) {
-                if (getCodeFoldLevel(key.m_start.m_line) >= level || level == 0) {
-                    if (m_lines.m_codeFoldState.contains(key) && m_lines.m_codeFoldState[key]) {
-                        m_lines.m_codeFoldState[key] = false;
-                        m_lines.m_saveCodeFoldStateRequested = true;
-                    }
-                    if (recursive) {
-                        for (const auto &k: m_lines.m_codeFoldKeys) {
-                            if (key.contains(k) && m_lines.m_codeFoldState.contains(k) && m_lines.m_codeFoldState[k]) {
-                                m_lines.m_codeFoldState[k] = false;
-                                m_lines.m_saveCodeFoldStateRequested = true;
-                            }
-                        }
-                    }
-                    if (!all) {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    void TextEditor::codeFoldExpand(i32 level, bool recursive, bool all) {
-        for (const auto& [key, codeFold]: m_lines.m_codeFolds) {
-            if (key.containsLine(m_lines.m_state.m_cursorPosition.m_line) || all) {
-                if (getCodeFoldLevel(key.m_start.m_line) >= level || level == 0) {
-                    if (m_lines.m_codeFoldState.contains(key) && !m_lines.m_codeFoldState[key]) {
-                        m_lines.m_codeFoldState[key] = true;
-                        m_lines.m_saveCodeFoldStateRequested = true;
-                    }
-                    if (recursive) {
-                        for (const auto &k: m_lines.m_codeFoldKeys) {
-                            if (key.contains(k) && m_lines.m_codeFoldState.contains(k) && !m_lines.m_codeFoldState[k]) {
-                                m_lines.m_codeFoldState[k] = true;
-                                m_lines.m_saveCodeFoldStateRequested = true;
-                            }
-                        }
-                    }
-                    if (!all) {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    bool TextEditor::Lines::isTokenIdValid(i32 tokenId) {
-        return tokenId >= 0 && tokenId < (i32) m_tokens.size();
-    }
-
-    bool TextEditor::Lines::isLocationValid(Location location) {
-        const pl::api::Source *source;
-        try {
-            source = location.source;
-        } catch  (const std::out_of_range &e) {
-            log::error("TextHighlighter::IsLocationValid: Out of range error: {}", e.what());
-            return false;
-        }
-        if (source == nullptr)
-            return false;
-        return location > m_tokens.front().location && location < m_tokens.back().location;
-    }
-
-    void TextEditor::Lines::loadFirstTokenIdOfLine() {
-        const u32 tokenCount = m_tokens.size();
-        m_firstTokenIdOfLine.clear();
-        u32 tokenId = 0;
-        u32 lineIndex = m_tokens.at(tokenId).location.line - 1;
-        const u32 count = size();
-        m_firstTokenIdOfLine.resize(count, -1);
-        m_firstTokenIdOfLine.at(lineIndex) = 0;
-        tokenId++;
-        constexpr auto commentType = pl::core::Token::Type::Comment;
-        constexpr auto docCommentType = pl::core::Token::Type::DocComment;
-        u32 currentLine = lineIndex;
-        while (currentLine < count) {
-            while (tokenId < tokenCount && (currentLine >= lineIndex)) {
-                lineIndex = m_tokens.at(tokenId).location.line - 1;
-                tokenId++;
-            }
-            if (tokenId > tokenCount - 1)
-                break;
-            if (tokenId > 0)
-                tokenId--;
-            auto type = m_tokens.at(tokenId).type;
-            if ((type == docCommentType || type == commentType)) {
-                auto *comment = std::get_if<pl::core::Token::Comment>(&(m_tokens.at(tokenId).value));
-                auto *docComment = std::get_if<pl::core::Token::DocComment>(&(m_tokens.at(tokenId).value));
-                if ((comment != nullptr && !comment->singleLine) || (docComment != nullptr && !docComment->singleLine)) {
-                    auto commentTokenId = tokenId;
-                    auto commentStartLine = m_tokens.at(tokenId).location.line - 1;
-                    std::string value = m_tokens.at(tokenId).getFormattedValue();
-                    auto commentEndLine = commentStartLine + std::count(value.begin(), value.end(), '\n');
-                    for (u32 i = commentStartLine; i <= commentEndLine; i++) {
-                        m_firstTokenIdOfLine.at(i) = commentTokenId;
-                    }
-                    lineIndex = commentEndLine;
-                } else
-                    m_firstTokenIdOfLine.at(lineIndex) = tokenId;
-            } else
-                m_firstTokenIdOfLine.at(lineIndex) = tokenId;
-            tokenId++;
-            currentLine = lineIndex;
-        }
-
-        if (tokenCount > 0 && (u32) m_firstTokenIdOfLine.back() != tokenCount - 1)
-            m_firstTokenIdOfLine.push_back(tokenCount - 1);
-
-    }
-
-    pl::core::Location TextEditor::Lines::getLocation(i32 tokenId) {
-
-        if (tokenId >= (i32) m_tokens.size())
-            return Location::Empty();
-        return m_tokens[tokenId].location;
-    }
-
-    i32 TextEditor::Lines::getTokenId(hex::ui::TextEditor::SafeTokenIterator tokenIterator) {
-            auto start = m_tokens.data();
-            auto m_start = &tokenIterator.front();
-            auto m_end = &tokenIterator.back();
-            if (m_start < start || start > m_end) {
-                throw std::out_of_range("iterator out of range");
-            }
-            return m_start - start;
-    }
-
-    i32 TextEditor::Lines::getTokenId() {
-        auto start = m_tokens.data();
-        auto m_start = &m_curr.front();
-        auto m_end = &m_curr.back();
-        if (m_start < start || start > m_end) {
-            throw std::out_of_range("iterator out of range");
-        }
-        return m_start - start;
-    }
-
-// Get the token index for a given location.
-    i32 TextEditor::Lines::getTokenId(pl::core::Location location) {
-        if (location == m_tokens.at(0).location)
-            return 0;
-        if (location == m_tokens.back().location)
-            return (i32) m_tokens.size() - 1;
-
-        if (!isLocationValid(location))
-            return -1;
-        i32 line1 = location.line - 1;
-        i32 line2 = nextLineIndex(line1);
-        auto tokenCount = m_tokens.size();
-        i32 lineCount = m_firstTokenIdOfLine.size();
-        if (line1 < 0 || line1 >= lineCount || tokenCount == 0)
-            return -1;
-        i32 tokenStart = m_firstTokenIdOfLine[line1];
-        i32 tokenEnd = tokenCount - 1;
-        if (line2 < lineCount && line2 >= 0)
-            tokenEnd = m_firstTokenIdOfLine[line2] - 1;
-
-        if (tokenStart == -1 || tokenEnd == -1 || tokenStart >= (i32) tokenCount)
-            return -1;
-
-        for (i32 i = tokenStart; i <= tokenEnd; i++) {
-            auto location2 = m_tokens[i].location;
-            if (location2.column <= location.column && location2.column + location2.length >= location.column)
-                return i + 1;
-        }
-        return -1;
-    }
-
-    i32 TextEditor::Lines::nextLineIndex(i32 lineIndex) {
+    Coordinates Lines::findCommentEdge(Coordinates position, i8 direction) {
+        auto result = Invalid;
+        if (direction == 1)
+            result = InvalidEndCoordinates;
+        auto lineIndex = position.m_line;
         if (lineIndex < 0 || lineIndex >= size())
+            return result;
+        char ch = at(position,Line::LinePart::Flags);
+        i32 lineLength = m_unfoldedLines[lineIndex].size();
+        Flags flag(ch);
+        if (!flag.m_commentDirectiveFlags.isComment())
+            return result;
+        i32 i = lineIndex + direction;
+        std::string::size_type idx = std::string::npos;
+        while (direction * i < (direction + 1) / 2 * size()) {
+            std::string line = m_unfoldedLines[i].m_flags;
+            lineLength = m_unfoldedLines[i].size();
+            if (direction == 1)
+                idx = line.find_last_not_of(ch);
+            else
+                idx = line.find_first_not_of(ch);
+            if (idx != std::string::npos)
+                break;
+            i += direction;
+        }
+        i = std::clamp(i,0,size() - 1);
+        i32 j;
+        if (idx == std::string::npos)
+            j = 0;
+        else
+            j = std::clamp((i32)idx - direction, 0, lineLength - 1);
+        return {i, j};
+    }
+
+    Range Lines::findCommentRange(Coordinates position) {
+        auto start = findCommentEdge(position, -1);
+        auto end = findCommentEdge(position,  1);
+        return {start, end};
+    }
+
+    void Lines::validateCodeBlocks() {
+        Blocks toDelete;
+        for (auto block: m_codeBlocks.m_blocks) {
+            if (block == s_globalScope)
+                continue;
+            bool checkEnd = block.m_end.m_line != s_largestI32;
+
+            if (block.m_start.m_line >= size() || (checkEnd && block.m_end.m_line >= size())) {
+                toDelete.insert(block);
+                continue;
+            }
+            auto maxColumnStart = m_unfoldedLines[block.m_start.m_line].maxColumn();
+            if (block.m_start.m_column > maxColumnStart || (checkEnd && block.m_end.m_column > m_unfoldedLines[block.m_end.m_line].maxColumn())) {
+                toDelete.insert(block);
+                continue;
+            }
+            auto delimiterCoordinates = m_codeBlocks.m_delimiterRanges[block];
+            if (delimiterCoordinates.m_start.m_line >= size() || (checkEnd && delimiterCoordinates.m_end.m_line >= size())) {
+                toDelete.insert(block);
+                continue;
+            }
+            maxColumnStart = m_unfoldedLines[delimiterCoordinates.m_start.m_line].maxColumn();
+            i32 delimiterEndLineIndex = mod(delimiterCoordinates.m_end.m_line, size());
+            if (delimiterCoordinates.m_start.m_column > maxColumnStart || (checkEnd && delimiterCoordinates.m_end.m_column > m_unfoldedLines[delimiterEndLineIndex].maxColumn())) {
+                toDelete.insert(block);
+                continue;
+            }
+        }
+        for (auto block: toDelete)
+            m_codeBlocks.remove(block);
+    }
+
+    void Lines::colorizeLines(i32 startLine, i32 endLine) {
+        startLine = mod(startLine, size());
+        endLine = mod(endLine, size());
+        for (i32 i = startLine; i <= endLine; i++)
+            m_unfoldedLines[i].m_colorized = false;
+    }
+
+    bool Lines::wasLineMoved(i32 lineIndex) {
+        if (!Interval(0, size() - 1).contains(lineIndex))
+            return false;
+
+        return m_unfoldedLines[lineIndex].m_lineIndex != lineIndex;
+    }
+
+    i32 Lines::recurse(i32 firstNotMoved, i32 lastMoved) {
+        if (lastMoved - firstNotMoved <= 1)
+            return lastMoved;
+        auto mid = (firstNotMoved + lastMoved) / 2;
+        if (wasLineMoved(mid))
+            return recurse(firstNotMoved, mid);
+        else
+            return recurse(mid, lastMoved);
+    }
+
+    i32 Lines::firstMovedLineIndex() {
+        if (!wasLineMoved(size() - 1))
             return -1;
-        auto currentTokenId = m_firstTokenIdOfLine[lineIndex];
-        i32 i = 1;
-        while (lineIndex + i < size() &&
-               (m_firstTokenIdOfLine[lineIndex + i] == currentTokenId || m_firstTokenIdOfLine[lineIndex + i] == (i32) 0xFFFFFFFF))
-            i++;
-        return i + lineIndex;
+        if (wasLineMoved(0))
+            return 0;
+        auto lastMoved = size() - 1;
+        auto firstNotMoved = 0;
+        return recurse(firstNotMoved, lastMoved);
+    }
+
+    void Lines::resetMovedLines(i32 lineIndex) {
+        if (lineIndex < 0 || lineIndex >= size())
+            return;
+        while (lineIndex < size()) {
+            m_unfoldedLines[lineIndex].m_lineIndex = lineIndex;
+            lineIndex++;
+        }
+    }
+    void TextEditor::reset()  {
+        m_lines.m_unfoldedLines.resize(1);
+        m_lines.m_unfoldedLines[0].clear();
+        setCursorPosition({0,0});
+        m_lines.m_state.m_selection = Range({0,0},{0,0});
+        m_lines.m_state.m_cursorPosition = {0,0};
+        m_lines.m_codeBlocks.clear();
+        m_lines.m_errorMarkers.clear();
+        m_lines.m_breakpoints.clear();
+        m_lines.m_foldedLines.clear();
+        m_lines.m_textChanged = false;
+        m_lines.m_globalRowMaxChanged = false;
+        m_lines.m_leadingLineSpaces.clear();
+        m_lines.m_lineIndentation.clear();
     }
 }

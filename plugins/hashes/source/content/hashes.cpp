@@ -1,8 +1,9 @@
 #include <hex/api/content_registry/hashes.hpp>
 #include <hex/api/localization_manager.hpp>
-#include <hex/helpers/crypto.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/providers/buffered_reader.hpp>
+#include <hex/providers/concatenated_provider.hpp>
+#include <hex/providers/memory_provider.hpp>
 
 #include <hex/ui/imgui_imhex_extensions.h>
 
@@ -40,105 +41,9 @@ namespace hex::plugin::hashes {
 
     }
 
-    class HashMD5 : public ContentRegistry::Hashes::Hash {
-    public:
-        HashMD5() : Hash("hex.hashes.hash.md5") {}
-
-        Function create(std::string name) override {
-            return Hash::create(name, [](const Region& region, prv::Provider *provider) -> std::vector<u8> {
-                auto array = crypt::md5(provider, region.address, region.size);
-
-                return { array.begin(), array.end() };
-            });
-        }
-
-        [[nodiscard]] nlohmann::json store() const override { return { }; }
-        void load(const nlohmann::json &) override {}
-    };
-
-    class HashSHA1 : public ContentRegistry::Hashes::Hash {
-    public:
-        HashSHA1() : Hash("hex.hashes.hash.sha1") {}
-
-        Function create(std::string name) override {
-            return Hash::create(name, [](const Region& region, prv::Provider *provider) -> std::vector<u8> {
-                auto array = crypt::sha1(provider, region.address, region.size);
-
-                return { array.begin(), array.end() };
-            });
-        }
-
-        [[nodiscard]] nlohmann::json store() const override { return { }; }
-        void load(const nlohmann::json &) override {}
-    };
-
-    class HashSHA224 : public ContentRegistry::Hashes::Hash {
-    public:
-        HashSHA224() : Hash("hex.hashes.hash.sha224") {}
-
-        Function create(std::string name) override {
-            return Hash::create(name, [](const Region& region, prv::Provider *provider) -> std::vector<u8> {
-                auto array = crypt::sha224(provider, region.address, region.size);
-
-                return { array.begin(), array.end() };
-            });
-        }
-
-        [[nodiscard]] nlohmann::json store() const override { return { }; }
-        void load(const nlohmann::json &) override {}
-    };
-
-    class HashSHA256 : public ContentRegistry::Hashes::Hash {
-    public:
-        HashSHA256() : Hash("hex.hashes.hash.sha256") {}
-
-        Function create(std::string name) override {
-            return Hash::create(name, [](const Region& region, prv::Provider *provider) -> std::vector<u8> {
-                auto array = crypt::sha256(provider, region.address, region.size);
-
-                return { array.begin(), array.end() };
-            });
-        }
-
-        [[nodiscard]] nlohmann::json store() const override { return { }; }
-        void load(const nlohmann::json &) override {}
-    };
-
-    class HashSHA384 : public ContentRegistry::Hashes::Hash {
-    public:
-        HashSHA384() : Hash("hex.hashes.hash.sha384") {}
-
-        Function create(std::string name) override {
-            return Hash::create(name, [](const Region& region, prv::Provider *provider) -> std::vector<u8> {
-                auto array = crypt::sha384(provider, region.address, region.size);
-
-                return { array.begin(), array.end() };
-            });
-        }
-
-        [[nodiscard]] nlohmann::json store() const override { return { }; }
-        void load(const nlohmann::json &) override {}
-    };
-
-    class HashSHA512 : public ContentRegistry::Hashes::Hash {
-    public:
-        HashSHA512() : Hash("hex.hashes.hash.sha512") {}
-
-        Function create(std::string name) override {
-            return Hash::create(name, [](const Region& region, prv::Provider *provider) -> std::vector<u8> {
-                auto array = crypt::sha512(provider, region.address, region.size);
-
-                return { array.begin(), array.end() };
-            });
-        }
-
-        [[nodiscard]] nlohmann::json store() const override { return { }; }
-        void load(const nlohmann::json &) override {}
-    };
-
     class HashCRC : public ContentRegistry::Hashes::Hash {
     public:
-        HashCRC() : Hash("Cyclic Redundancy Check (CRC)") {
+        HashCRC() : Hash("hex.hashes.hash.crc"_unlocalized) {
             m_crcs.push_back(HashFactory::Checksum::CreateCRC(3, 0, 0, false, false, 0, 0, { "hex.hashes.hash.common.standard.custom" }));
 
             for (CRCStandard standard = CRC3_GSM; standard < CRC64_XZ; standard = CRCStandard(int(standard) + 1)) {
@@ -182,13 +87,14 @@ namespace hex::plugin::hashes {
             ImGui::EndDisabled();
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 auto crc = HashFactory::Checksum::CreateCRC(hash.m_width, hash.m_polynomial, hash.m_initialValue, hash.m_reflectIn, hash.m_reflectOut, hash.m_xorOut, 0, { "CRC" });
 
                 crc->Initialize();
 
                 auto bytes = hashProviderRegionWithHashLib(region, provider, crc);
+                bytes.resize((hash.m_width + 7) / 8);
 
                 return bytes;
             });
@@ -197,6 +103,7 @@ namespace hex::plugin::hashes {
         [[nodiscard]] nlohmann::json store() const override {
             nlohmann::json result;
 
+            result["width"] = m_width;
             result["polynomial"] = m_polynomial;
             result["initialValue"] = m_initialValue;
             result["xorOut"] = m_xorOut;
@@ -208,6 +115,7 @@ namespace hex::plugin::hashes {
 
         void load(const nlohmann::json &json) override {
             try {
+                m_width           = json.value("width", m_width);
                 m_polynomial      = json.at("polynomial");
                 m_initialValue    = json.at("initialValue");
                 m_xorOut          = json.at("xorOut");
@@ -231,9 +139,9 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHash(*)();
 
-        explicit HashBasic(FactoryFunction function) : Hash(function()->GetName()), m_factoryFunction(function) {}
+        explicit HashBasic(FactoryFunction function) : Hash(UntranslatedString(function()->GetName())), m_factoryFunction(function) {}
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 IHash hashFunction = hash.m_factoryFunction();
 
@@ -255,13 +163,13 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHashWithKey(*)();
 
-        explicit HashWithKey(FactoryFunction function) : Hash(function()->GetName()), m_factoryFunction(function) {}
+        explicit HashWithKey(FactoryFunction function) : Hash(UntranslatedString(function()->GetName())), m_factoryFunction(function) {}
 
         void draw() override {
             ImGui::InputText("hex.hashes.hash.common.key"_lang, m_key, ImGuiInputTextFlags_CharsHexadecimal);
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this, key = hex::parseByteString(m_key)](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 IHashWithKey hashFunction = hash.m_factoryFunction();
 
@@ -297,13 +205,13 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHash(*)(const Int32);
 
-        explicit HashInitialValue(FactoryFunction function) : Hash(function(0)->GetName()), m_factoryFunction(function) {}
+        explicit HashInitialValue(FactoryFunction function) : Hash(UntranslatedString(function(0)->GetName())), m_factoryFunction(function) {}
 
         void draw() override {
             ImGuiExt::InputHexadecimal("hex.hashes.hash.common.iv"_lang, &m_initialValue);
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 IHash hashFunction = hash.m_factoryFunction(Int32(hash.m_initialValue));
 
@@ -337,13 +245,13 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHash(*)(const Int32, const HashRounds&);
 
-        explicit HashTiger(std::string name, FactoryFunction function) : Hash(std::move(name)), m_factoryFunction(function) {}
+        explicit HashTiger(UnlocalizedString name, FactoryFunction function) : Hash(std::move(name)), m_factoryFunction(function) {}
         void draw() override {
             ImGui::Combo("hex.hashes.hash.common.size"_lang, &m_hashSize, "128 Bits\0" "160 Bits\0" "192 Bits\0");
             ImGui::Combo("hex.hashes.hash.common.rounds"_lang, &m_hashRounds, "3 Rounds\0" "4 Rounds\0" "5 Rounds\0" "8 Rounds\0");
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 Int32 hashSize = 16;
                 switch (hash.m_hashSize) {
@@ -396,7 +304,7 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHash(*)(T1 a_Config, T2 a_TreeConfig);
 
-        explicit HashBlake2(std::string name, FactoryFunction function) : Hash(std::move(name)), m_factoryFunction(function) {}
+        explicit HashBlake2(UnlocalizedString name, FactoryFunction function) : Hash(std::move(name)), m_factoryFunction(function) {}
         void draw() override {
             ImGui::InputText("hex.hashes.hash.common.salt"_lang, m_salt, ImGuiInputTextFlags_CharsHexadecimal);
             ImGui::InputText("hex.hashes.hash.common.key"_lang, m_key, ImGuiInputTextFlags_CharsHexadecimal);
@@ -405,7 +313,7 @@ namespace hex::plugin::hashes {
 
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this, key = hex::parseByteString(m_key), salt = hex::parseByteString(m_salt), personalization = hex::parseByteString(m_personalization)](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 u32 hashSize = 16;
                 switch (hash.m_hashSize) {
@@ -461,9 +369,9 @@ namespace hex::plugin::hashes {
 
     class HashSum : public ContentRegistry::Hashes::Hash {
     public:
-        HashSum() : Hash("hex.hashes.hash.sum") {}
+        HashSum() : Hash("hex.hashes.hash.sum"_unlocalized) {}
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 std::array<u8, 8> result = { 0x00 };
 
@@ -553,14 +461,14 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHash(*)(Int32 a_security_level, const HashSize &a_hash_size);
 
-        explicit HashSnefru(FactoryFunction function) : Hash("Snefru"), m_factoryFunction(function) {}
+        explicit HashSnefru(FactoryFunction function) : Hash("hex.hashes.hash.snefru"_unlocalized), m_factoryFunction(function) {}
         void draw() override {
             ImGui::SliderInt("hex.hashes.hash.common.security_level"_lang, &m_securityLevel, 1, 1024);
             ImGui::Combo("hex.hashes.hash.common.size"_lang, &m_hashSize, "128 Bits\0" "256 Bits\0");
 
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 u32 hashSize = 16;
                 switch (hash.m_hashSize) {
@@ -603,14 +511,14 @@ namespace hex::plugin::hashes {
     public:
         using FactoryFunction = IHash(*)(const HashRounds& a_rounds, const HashSize& a_hash_size);
 
-        explicit HashHaval(FactoryFunction function) : Hash("Haval"), m_factoryFunction(function) {}
+        explicit HashHaval(FactoryFunction function) : Hash("hex.hashes.hash.haval"_unlocalized), m_factoryFunction(function) {}
         void draw() override {
             ImGui::Combo("hex.hashes.hash.common.rounds"_lang, &m_hashRounds, "3 Rounds\0" "4 Rounds\0" "5 Rounds\0");
             ImGui::Combo("hex.hashes.hash.common.size"_lang, &m_hashSize, "128 Bits\0" "160 Bits\0" "192 Bits\0" "224 Bits\0" "256 Bits\0");
 
         }
 
-        Function create(std::string name) override {
+        Function create(std::string name) const override {
             return Hash::create(name, [hash = *this](const Region& region, prv::Provider *provider) -> std::vector<u8> {
                 u32 hashSize = 16;
                 switch (hash.m_hashSize) {
@@ -654,6 +562,124 @@ namespace hex::plugin::hashes {
         FactoryFunction m_factoryFunction;
         int m_hashRounds = 0;
         int m_hashSize = 0;
+    };
+
+    class HashHMAC : public ContentRegistry::Hashes::Hash {
+    public:
+        HashHMAC() : Hash("hex.hashes.hash.hmac"_unlocalized) { }
+
+        void draw() override {
+            const auto hashes = this->getAvailableHashes();
+            if (m_hash == nullptr && !hashes.empty())
+                m_hash = hashes.front();
+
+            if (ImGui::BeginCombo("hex.hashes.view.hashes.function"_lang, m_hash != nullptr ? Lang(m_hash->getUnlocalizedName()) : "")) {
+                for (auto hash : hashes) {
+                    const bool selected = hash == m_hash;
+                    if (ImGui::Selectable(Lang(hash->getUnlocalizedName()), selected))
+                        m_hash = hash;
+                    if (selected)
+                        ImGui::SetItemDefaultFocus();
+                }
+
+                ImGui::EndCombo();
+            }
+
+            ImGui::InputText("hex.hashes.hash.common.key"_lang, m_key, ImGuiInputTextFlags_CharsHexadecimal);
+            ImGui::InputScalar("hex.hashes.hash.common.block_size"_lang, ImGuiDataType_U64, &m_blockSize);
+
+            ImGui::PushID("hash_settings");
+            if (m_hash != nullptr) {
+                ImGuiExt::Header("hex.hashes.hash.hmac.hash_settings"_lang);
+                m_hash->draw();
+            }
+            ImGui::PopID();
+        }
+
+        Function create(std::string name) const override {
+            if (m_hash == nullptr || m_blockSize == 0)
+                return Hash::create(name, [](const Region&, prv::Provider*) {
+                    return std::vector<u8>{ };
+                });
+
+            const auto hash = m_hash->create("HMAC");
+            const auto key = hex::parseByteString(m_key);
+            const auto blockSize = m_blockSize;
+
+            return Hash::create(name, [hash, key, blockSize](const Region& region, prv::Provider *provider) -> std::vector<u8> {
+                auto normalizedKey = key;
+                if (normalizedKey.size() > blockSize) {
+                    prv::MemoryProvider keyProvider(normalizedKey);
+                    normalizedKey = hash.get({ 0, normalizedKey.size() }, &keyProvider);
+                }
+                normalizedKey.resize(blockSize, 0x00);
+
+                std::vector<u8> innerPad(blockSize);
+                std::ranges::transform(normalizedKey, innerPad.begin(), [](u8 byte) {
+                    return byte ^ 0x36U;
+                });
+
+                prv::MemoryProvider innerPadProvider(std::move(innerPad));
+                prv::ConcatenatedProvider innerProvider({
+                    { &innerPadProvider, { 0, innerPadProvider.getActualSize() } },
+                    { provider, region }
+                });
+                const auto innerDigest = hash.get({ 0, innerProvider.getActualSize() }, &innerProvider);
+
+                std::vector<u8> outerData(blockSize + innerDigest.size());
+                std::ranges::transform(normalizedKey, outerData.begin(), [](u8 byte) {
+                    return byte ^ 0x5CU;
+                });
+                std::ranges::copy(innerDigest, outerData.begin() + blockSize);
+
+                prv::MemoryProvider outerProvider(std::move(outerData));
+                return hash.get({ 0, outerProvider.getActualSize() }, &outerProvider);
+            });
+        }
+
+        [[nodiscard]] nlohmann::json store() const override {
+            if (m_hash == nullptr)
+                return { { "key", m_key }, { "blockSize", m_blockSize } };
+
+            return {
+                { "key", m_key },
+                { "blockSize", m_blockSize },
+                { "hash", m_hash->getUnlocalizedName() },
+                { "hashSettings", m_hash->store() }
+            };
+        }
+
+        void load(const nlohmann::json &data) override {
+            try {
+                m_key = data.at("key").get<std::string>();
+                m_blockSize = data.at("blockSize").get<u64>();
+                const auto hashName = UntranslatedString(data.at("hash").get<std::string>());
+
+                for (auto hash : this->getAvailableHashes()) {
+                    if (hash->getUnlocalizedName() == hashName) {
+                        m_hash = hash;
+                        if (data.contains("hashSettings"))
+                            m_hash->load(data["hashSettings"]);
+                        break;
+                    }
+                }
+            } catch (const std::exception&) { }
+        }
+
+    private:
+        [[nodiscard]] std::vector<Hash*> getAvailableHashes() const {
+            std::vector<Hash*> result;
+            for (const auto &hash : ContentRegistry::Hashes::impl::getHashes()) {
+                if (hash->getUnlocalizedName() != this->getUnlocalizedName())
+                    result.push_back(hash.get());
+            }
+
+            return result;
+        }
+
+        Hash *m_hash = nullptr;
+        std::string m_key;
+        u64 m_blockSize = 64;
     };
 
     void registerHashes() {
@@ -710,11 +736,11 @@ namespace hex::plugin::hashes {
         ContentRegistry::Hashes::add<HashSnefru>(HashFactory::Crypto::CreateSnefru);
         ContentRegistry::Hashes::add<HashHaval>(HashFactory::Crypto::CreateHaval);
 
-        ContentRegistry::Hashes::add<HashTiger>("Tiger", HashFactory::Crypto::CreateTiger);
-        ContentRegistry::Hashes::add<HashTiger>("Tiger2", HashFactory::Crypto::CreateTiger2);
+        ContentRegistry::Hashes::add<HashTiger>("hex.hashes.hash.tiger"_unlocalized, HashFactory::Crypto::CreateTiger);
+        ContentRegistry::Hashes::add<HashTiger>("hex.hashes.hash.tiger2"_unlocalized, HashFactory::Crypto::CreateTiger2);
 
-        ContentRegistry::Hashes::add<HashBlake2<Blake2BConfig, IBlake2BConfig, IBlake2BTreeConfig>>("Blake2b", HashFactory::Crypto::CreateBlake2B);
-        ContentRegistry::Hashes::add<HashBlake2<Blake2SConfig, IBlake2SConfig, IBlake2STreeConfig>>("Blake2s", HashFactory::Crypto::CreateBlake2S);
+        ContentRegistry::Hashes::add<HashBlake2<Blake2BConfig, IBlake2BConfig, IBlake2BTreeConfig>>("hex.hashes.hash.blake2b"_unlocalized, HashFactory::Crypto::CreateBlake2B);
+        ContentRegistry::Hashes::add<HashBlake2<Blake2SConfig, IBlake2SConfig, IBlake2STreeConfig>>("hex.hashes.hash.blake2s"_unlocalized, HashFactory::Crypto::CreateBlake2S);
 
         ContentRegistry::Hashes::add<HashBasic>(HashFactory::Hash32::CreateAP);
         ContentRegistry::Hashes::add<HashBasic>(HashFactory::Hash32::CreateBKDR);
@@ -750,6 +776,8 @@ namespace hex::plugin::hashes {
         ContentRegistry::Hashes::add<HashWithKey>(HashFactory::Hash128::CreateSipHash128_2_4);
         ContentRegistry::Hashes::add<HashWithKey>(HashFactory::Hash128::CreateMurmurHash3_x86_128);
         ContentRegistry::Hashes::add<HashWithKey>(HashFactory::Hash128::CreateMurmurHash3_x64_128);
+
+        ContentRegistry::Hashes::add<HashHMAC>();
     }
 
 }

@@ -1,5 +1,7 @@
 #include "window.hpp"
 
+#include "hex/api/theme_manager.hpp"
+
 #include <hex.hpp>
 
 #include <hex/api/plugin_manager.hpp>
@@ -99,6 +101,8 @@ namespace hex {
 
             ImHexApi::System::impl::setMainWindowSize(width, height);
             glfwSetWindowSize(m_window, width, height);
+
+            ThemeManager::reapplyCurrentTheme();
         });
 
         RequestSetPostProcessingShader::subscribe(this, [this](const std::string &vertexShader, const std::string &fragmentShader) {
@@ -118,6 +122,8 @@ namespace hex {
                 });
             }
         });
+
+        EventDPIChanged::post(1.0F, ImHexApi::System::getGlobalScale());
     }
 
     void Window::setupEmergencyPopups() {
@@ -136,6 +142,8 @@ namespace hex {
             for (const auto &[argument, value] : ImHexApi::System::getInitArguments()) {
                 if (argument == "no-plugins") {
                     openEmergencyPopup("No Plugins");
+                } else if (argument == "bad-plugin") {
+                    openEmergencyPopup("Bad Plugin");
                 } else if (argument == "duplicate-plugins") {
                     openEmergencyPopup("Duplicate Plugins loaded");
                 }
@@ -507,6 +515,25 @@ namespace hex {
 
                 ImGui::EndPopup();
             }
+
+            // Bad Plugin Popup
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5F, 0.5F));
+            if (ImGui::BeginPopupModal("Bad Plugin", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar)) {
+                ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindowRead());
+                ImGui::TextUnformatted("ImHex tried to load a Plugin but failed to do so!");
+                ImGui::TextUnformatted("This is usually caused by a badly built plugin or missing dependencies.");
+                ImGui::TextUnformatted("Check logs for more information.");
+
+                ImGui::NewLine();
+
+                drawPluginFolderTable();
+
+                ImGui::NewLine();
+                if (ImGuiExt::DimmedButton("Close ImHex", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+                    ImHexApi::System::closeImHex(true);
+
+                ImGui::EndPopup();
+            }
         }
 
         // Draw popup stack
@@ -518,7 +545,7 @@ namespace hex {
             static bool popupClosed = true;
 
             static AutoReset<std::unique_ptr<impl::PopupBase>> currPopupStorage;
-            static Lang name("");
+            static std::string popupName;
 
             auto &currPopup = *currPopupStorage;
 
@@ -528,13 +555,13 @@ namespace hex {
                         popupDelay = 0.2;
                     } else {
                         popupDelay -= io.DeltaTime;
-                        if (popupDelay < 0 || popups.size() == 1) {
+                        if (currPopup == nullptr && (popupDelay < 0 || popups.size() == 1)) {
                             popupDelay = -2.0;
                             currPopup = std::move(popups.back());
-                            name = Lang(currPopup->getUnlocalizedName());
+                            popupName = fmt::format("{} {}", currPopup->getIcon(), Lang(currPopup->getUnlocalizedName()));
                             displayFrameCount = 0;
 
-                            ImGui::OpenPopup(name);
+                            ImGui::OpenPopup(popupName.c_str());
                             popupClosed = false;
 
                             popups.pop_back();
@@ -592,18 +619,17 @@ namespace hex {
                     }
                 };
 
-                std::string localizedName = name.get();
                 if (currPopup->isModal())
-                    createPopup(ImGui::BeginPopupModal(localizedName.c_str(), closeButton, flags));
+                    createPopup(ImGui::BeginPopupModal(popupName.c_str(), closeButton, flags));
                 else
-                    createPopup(ImGui::BeginPopup(localizedName.c_str(), flags));
+                    createPopup(ImGui::BeginPopup(popupName.c_str(), flags));
 
-                if (!ImGui::IsPopupOpen(localizedName.c_str()) && displayFrameCount < 5) {
-                    ImGui::OpenPopup(localizedName.c_str());
+                if (!ImGui::IsPopupOpen(popupName.c_str()) && displayFrameCount < 5) {
+                    ImGui::OpenPopup(popupName.c_str());
                 }
 
                 if (currPopup->shouldClose() || !open) {
-                    log::debug("Closing popup '{}'", localizedName);
+                    log::debug("Closing popup '{}'", popupName);
                     positionSet = sizeSet = false;
 
                     currPopup = nullptr;
@@ -618,7 +644,10 @@ namespace hex {
         {
             u32 index = 0;
             float yOffset = 0;
-            for (const auto &toast : impl::ToastBase::getQueuedToasts() | std::views::take(4)) {
+            auto &toasts = impl::ToastBase::getQueuedToasts();
+            while (toasts.size() > 4)
+                toasts.pop_front();
+            for (const auto &toast : toasts) {
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 5_scaled);
                 ImGui::SetNextWindowSize(ImVec2(350_scaled, 0));
                 ImGui::SetNextWindowPos((ImHexApi::System::getMainWindowPosition() + ImHexApi::System::getMainWindowSize()) - scaled({ 10, 10 }) - scaled({ 0, yOffset }), ImGuiCond_Always, ImVec2(1, 1));
@@ -627,6 +656,14 @@ namespace hex {
                     auto drawList = ImGui::GetWindowDrawList();
 
                     const auto min = ImGui::GetWindowPos();
+
+                    if (toast->isPersistent()) {
+                        const auto cursor = ImGui::GetCursorPos();
+                        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.x);
+                        if (ImGui::SmallButton("X"))
+                            toast->close();
+                        ImGui::SetCursorPos(cursor);
+                    }
 
                     ImGui::Indent(5_scaled);
                     toast->draw();
@@ -650,7 +687,8 @@ namespace hex {
             }
 
             std::erase_if(impl::ToastBase::getQueuedToasts(), [](const auto &toast){
-                return toast->getAppearTime() > 0 && (toast->getAppearTime() + impl::ToastBase::VisibilityTime) < ImGui::GetTime();
+                return toast->shouldClose() || (!toast->isPersistent() && toast->getAppearTime() > 0 &&
+                    (toast->getAppearTime() + impl::ToastBase::VisibilityTime) < ImGui::GetTime());
             });
         }
 
@@ -670,7 +708,11 @@ namespace hex {
                 startY += 2 * ImGui::GetStyle().FramePadding.y;
             #endif
 
-            for (const auto &banner : impl::BannerBase::getOpenBanners() | std::views::take(3)) {
+            auto bannersToDisplay =
+                impl::BannerBase::getOpenBanners()
+                | std::views::filter([](const auto &banner) { return banner->isVisible(); })
+                | std::views::take(3);
+            for (const auto &banner : bannersToDisplay) {
                 auto &style = ImGui::GetStyle();
                 ImGui::SetNextWindowPos(ImVec2(windowPos.x + 1_scaled, startY));
                 ImGui::SetNextWindowSize(ImVec2(ImHexApi::System::getMainWindowSize().x - 2_scaled, height));
@@ -844,7 +886,7 @@ namespace hex {
 
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     totalVtxDataSize += drawData->CmdLists[n]->VtxBuffer.size() * sizeof(ImDrawVert);
                 }
             }
@@ -858,7 +900,7 @@ namespace hex {
             size_t offset = 0;
             for (const auto *viewport : ImGui::GetPlatformIO().Viewports) {
                 const auto drawData = viewport->DrawData;
-                for (int n = 0; n < drawData->CmdListsCount; n++) {
+                for (int n = 0; n < drawData->CmdLists.Size; n++) {
                     const auto& vtxBuffer = drawData->CmdLists[n]->VtxBuffer;
                     const std::size_t bufSize = vtxBuffer.size() * sizeof(ImDrawVert);
 
@@ -895,6 +937,7 @@ namespace hex {
 
         #if defined(IMGUI_TEST_ENGINE)
             ImGuiTestEngine_PostSwap(m_testEngine);
+
         #endif
 
         // Process layout load requests
@@ -1046,8 +1089,10 @@ namespace hex {
             }
         }
 
-        float maxWindowCreationWidth = monitorWidth / 1_scaled;
-        float maxWindowCreationHeight = monitorHeight / 1_scaled;
+
+        const auto nativeScale = ImHexApi::System::getNativeScale();
+        float maxWindowCreationWidth = monitorWidth / nativeScale;
+        float maxWindowCreationHeight = monitorHeight / nativeScale;
 
         // Wayland auto-maximizes windows that take up 80% or more of the monitor size
         // Limit the size to take up slightly less than that at max
@@ -1073,6 +1118,8 @@ namespace hex {
         );
 
         ImHexApi::System::impl::setMainWindowHandle(m_window);
+        EventWindowOpening::post(m_window);
+
 
         glfwSetWindowUserPointer(m_window, this);
 
@@ -1093,6 +1140,8 @@ namespace hex {
         if (monitorWidth != std::numeric_limits<int>::max() && monitorHeight != std::numeric_limits<int>::max()) {
             int windowWidth, windowHeight;
             glfwGetWindowSize(m_window, &windowWidth, &windowHeight);
+            windowWidth  = std::min<int>(monitorWidth  * 0.9F, windowWidth);
+            windowHeight = std::min<int>(monitorHeight * 0.9F, windowHeight);
 
             glfwSetWindowPos(m_window, monitorX + (monitorWidth - windowWidth) / 2, monitorY + (monitorHeight - windowHeight) / 2);
         }
@@ -1332,13 +1381,13 @@ namespace hex {
 
         io.UserData = &m_imguiCustomData;
 
-        style.ScaleAllSizes(ImHexApi::System::getGlobalScale());
         auto scale = ImHexApi::System::getNativeScale();
         io.DisplayFramebufferScale = ImVec2(scale, scale);
 
         style.WindowMenuButtonPosition = ImGuiDir_None;
         style.IndentSpacing            = 10.0F;
         style.DisplaySafeAreaPadding  = ImVec2(0.0F, 0.0F);
+
 
         style.Colors[ImGuiCol_TabSelectedOverline]          = ImVec4(0.0F, 0.0F, 0.0F, 0.0F);
         style.Colors[ImGuiCol_TabDimmedSelectedOverline]    = ImVec4(0.0F, 0.0F, 0.0F, 0.0F);
@@ -1401,6 +1450,10 @@ namespace hex {
     }
 
     void Window::exitImGui() {
+        #if defined(IMGUI_TEST_ENGINE)
+            ImGuiTestEngine_Stop(m_testEngine);
+        #endif
+
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplGlfw_Shutdown();
 
@@ -1408,6 +1461,10 @@ namespace hex {
         ImPlot3D::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
+
+        #if defined(IMGUI_TEST_ENGINE)
+            ImGuiTestEngine_DestroyContext(m_testEngine);
+        #endif
     }
 
 }

@@ -154,6 +154,10 @@ namespace ImGuiExt {
     bool ToolBarButton(const char *symbol, ImVec4 color);
     bool IconButton(const char *symbol, ImVec4 color, ImVec2 size_arg = ImVec2(0, 0), ImVec2 iconOffset = ImVec2(0, 0));
 
+    bool BeginWrappingTabBar(const char *label, std::size_t maximumRows = 3);
+    bool WrappingTabItem(const char *label, bool selected = false);
+    void EndWrappingTabBar();
+
     bool InputPrefix(const char* label, const char *prefix, std::string &buffer, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None);
     bool InputIntegerPrefix(const char* label, const char *prefix, void *value, ImGuiDataType type, const char *format, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None);
     bool InputHexadecimal(const char* label, u32 *value, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None);
@@ -253,37 +257,13 @@ namespace ImGuiExt {
             ImGui::PopTextWrapPos();
     }
 
+    /**
+     * @brief Draws read-only, selectable text that wraps to the available width
+     * @param text The text to draw
+     */
+    void TextUnformattedWrappedSelectable(const std::string &text);
     void TextFormattedWrappedSelectable(std::string_view fmt, auto &&...args) {
-        using namespace hex;
-        // Manually wrap text, using the letter M (generally the widest character in non-monospaced fonts) to calculate the character width to use.
-        auto text = wolv::util::trim(wolv::util::wrapMonospacedString(
-                fmt::format(fmt::runtime(fmt), std::forward<decltype(args)>(args)...),
-                ImGui::CalcTextSize("M").x,
-                std::max(100_scaled, ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - ImGui::GetStyle().FrameBorderSize)
-        ));
-
-        auto textSize = ImGui::CalcTextSize(text.c_str());
-
-        ImGui::PushID(text.c_str());
-
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2());
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0F);
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4());
-
-        ImGui::PushItemWidth(textSize.x + ImGui::GetStyle().FramePadding.x * 2);
-        ImGui::InputTextMultiline(
-                "##",
-                const_cast<char *>(text.c_str()),
-                text.size() + 1,
-                ImVec2(0, textSize.y),
-                ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_NoHorizontalScroll
-        );
-        ImGui::PopItemWidth();
-
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar(2);
-
-        ImGui::PopID();
+        TextUnformattedWrappedSelectable(wolv::util::trim(fmt::format(fmt::runtime(fmt), std::forward<decltype(args)>(args)...)));
     }
 
     void TextUnformattedCentered(const char *text);
@@ -332,11 +312,11 @@ namespace ImGuiExt {
     void ConfirmButtons(const char *textLeft, const char *textRight, const auto &leftButtonCallback, const auto &rightButtonCallback) {
         auto width = ImGui::GetWindowWidth();
         ImGui::SetCursorPosX(width / 9);
-        if (ImGui::Button(textLeft, ImVec2(width / 3, 0)))
+        if (DimmedButton(textLeft, ImVec2(width / 3, 0)))
             leftButtonCallback();
         ImGui::SameLine();
         ImGui::SetCursorPosX(width / 9 * 5);
-        if (ImGui::Button(textRight, ImVec2(width / 3, 0)))
+        if (DimmedButton(textRight, ImVec2(width / 3, 0)))
             rightButtonCallback();
     }
 

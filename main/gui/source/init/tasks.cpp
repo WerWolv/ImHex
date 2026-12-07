@@ -9,6 +9,7 @@
 #include <hex/helpers/logger.hpp>
 #include <hex/helpers/default_paths.hpp>
 
+#include <hex/api/content_registry/background_services.hpp>
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/plugin_manager.hpp>
 #include <hex/api/achievement_manager.hpp>
@@ -26,8 +27,18 @@ namespace hex::init {
 
     using namespace std::literals::string_literals;
 
+    static std::atomic_bool exitCompleted = false;
+
     bool setupEnvironment() {
+        exitCompleted = false;
         hex::log::debug("Using romfs: '{}'", romfs::name());
+
+        std::atexit([] {
+            for (const auto &task : getExitTasks()) {
+                std::ignore = task.callback();
+            }
+            exitCompleted = true;
+        });
 
         return true;
     }
@@ -51,10 +62,10 @@ namespace hex::init {
         bool result = true;
 
         // Try to create all default directories
-        for (auto path : paths::All) {
-            for (auto &folder : path->write()) {
+        for (const auto &path : paths::All) {
+            for (auto &folder : path->all()) {
                 try {
-                    if (isSubPathWritable(folder.parent_path())) {
+                    if (!wolv::io::fs::exists(folder.parent_path()) || isSubPathWritable(folder.parent_path())) {
                         if (wolv::io::fs::exists(folder) || wolv::io::fs::createDirectories(folder))
                             break;
                     }
@@ -101,6 +112,9 @@ namespace hex::init {
             log::fatal("To the person fixing this, read the comment above this message for more information.");
         });
 
+        // A service thread must not reach an AutoReset object that cleanup() already reset.
+        ContentRegistry::BackgroundServices::impl::stopServices();
+
         ImHexApi::System::impl::cleanup();
 
         EventImHexClosing::post();
@@ -116,8 +130,10 @@ namespace hex::init {
                 PluginManager::addLoadPath(dir);
             }
 
-            PluginManager::loadLibraries();
-            PluginManager::load();
+            if (!PluginManager::loadLibraries())
+                ImHexApi::System::impl::addInitArgument("bad-plugin");
+            if (!PluginManager::load())
+                ImHexApi::System::impl::addInitArgument("bad-plugin");
         #endif
 
         // Get loaded plugins
@@ -239,7 +255,6 @@ namespace hex::init {
         };
 
         keepNewest(10, paths::Logs);
-        keepNewest(25, paths::Backups);
 
         // Remove all old update files
         for (const auto &path : paths::Updates.all()) {
@@ -295,6 +310,9 @@ namespace hex::init {
     }
 
     std::vector<Task> getExitTasks() {
+        if (exitCompleted)
+            return {};
+
         return {
             { "Prepare exit",            prepareExit,      false, false },
             { "Unloading plugins",       unloadPlugins,    false, false },

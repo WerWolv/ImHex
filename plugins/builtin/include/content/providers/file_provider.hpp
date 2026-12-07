@@ -1,6 +1,10 @@
 #pragma once
 
 #include <hex/providers/provider.hpp>
+#include <hex/providers/matchers/mime.hpp>
+#include <hex/providers/matchers/magic.hpp>
+#include <hex/providers/matchers/filename.hpp>
+#include <hex/providers/matchers/provider_type.hpp>
 
 #include <wolv/io/file.hpp>
 
@@ -14,7 +18,13 @@ namespace hex::plugin::builtin {
                          public prv::IProviderDataDescription,
                          public prv::IProviderFilePicker,
                          public prv::IProviderMenuItems,
-                         public prv::IProviderDataBackupable {
+                         public prv::IProviderDataBackupable,
+                         public prv::ProviderMatchStrategies<
+                             prv::PatternMatcherMIME,
+                             prv::PatternMatcherMagic,
+                             prv::PatternMatcherFileName,
+                             prv::PatternMatcherProviderType
+                         > {
     public:
         FileProvider() : IProviderDataBackupable(this) {}
         ~FileProvider() override = default;
@@ -39,19 +49,20 @@ namespace hex::plugin::builtin {
         std::variant<std::string, i128> queryInformation(const std::string &category, const std::string &argument) override;
 
         [[nodiscard]] std::vector<Description> getDataDescription() const override;
-        [[nodiscard]] bool handleFilePicker() override;
-        std::vector<MenuEntry> getMenuEntries() override;
+        [[nodiscard]] std::vector<fs::ItemFilter> getValidExtensions() const override;
 
-        void setPath(const std::fs::path &path);
+        std::vector<MenuEntry> getMenuEntries() override;
 
         [[nodiscard]] OpenResult open() override;
         void close() override;
+        bool relocateFile(const std::fs::path &path) override;
+        bool flushFile() override;
 
         void loadSettings(const nlohmann::json &settings) override;
         [[nodiscard]] nlohmann::json storeSettings(nlohmann::json settings) const override;
 
         [[nodiscard]] UnlocalizedString getTypeName() const override {
-            return "hex.builtin.provider.file";
+            return "hex.builtin.provider.file"_unlocalized;
         }
 
         [[nodiscard]] const char* getIcon() const override {
@@ -69,21 +80,19 @@ namespace hex::plugin::builtin {
         OpenResult open(bool directAccess);
 
     protected:
-        std::fs::path m_path;
         wolv::io::File m_file;
         size_t m_fileSize = 0;
 
         wolv::io::ChangeTracker m_changeTracker;
         std::vector<u8> m_data;
         bool m_loadedIntoMemory = false;
+        bool m_writeFailed = false;
         bool m_ignoreNextChangeEvent = false;
         bool m_changeEventAcknowledgementPending = false;
 
         std::optional<struct stat> m_fileStats;
 
         bool m_readable = false, m_writable = false;
-
-        static std::set<FileProvider*> s_openedFiles;
     };
 
 }

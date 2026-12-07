@@ -3,6 +3,7 @@
 #include <hex.hpp>
 #include <hex/api/content_registry/hex_editor.hpp>
 #include <hex/providers/provider.hpp>
+#include <hex/helpers/codepage.hpp>
 #include <hex/helpers/encoding_file.hpp>
 
 #include <hex/api/events/events_interaction.hpp>
@@ -113,6 +114,40 @@ namespace hex::ui {
         void drawMinimap(ImVec2 characterSize);
         void drawMinimapPopup();
 
+        struct CollapsedRegion {
+            u64 firstRow;
+            u64 endRow;
+        };
+
+        struct CollapsedState {
+            std::vector<CollapsedRegion> regions;
+            u64 bytesPerRow = 0;
+            u64 pageAddress = 0;
+        };
+
+        class CollapsedStateStorage {
+        public:
+            CollapsedStateStorage() = default;
+            CollapsedStateStorage(const CollapsedStateStorage&) { }
+            CollapsedStateStorage(CollapsedStateStorage&&) noexcept { }
+            CollapsedStateStorage& operator=(const CollapsedStateStorage&) { return *this; }
+            CollapsedStateStorage& operator=(CollapsedStateStorage&&) noexcept { return *this; }
+
+            CollapsedState& get(const prv::Provider *provider) { return m_states.get(provider); }
+            const CollapsedState& get(const prv::Provider *provider) const { return m_states.get(provider); }
+
+        private:
+            PerProvider<CollapsedState> m_states;
+        };
+
+        [[nodiscard]] u64 getPhysicalNumberOfRows() const;
+        [[nodiscard]] u64 displayRowToPhysicalRow(u64 row, bool *collapsed = nullptr) const;
+        [[nodiscard]] u64 physicalRowToDisplayRow(u64 row) const;
+        [[nodiscard]] std::optional<CollapsedRegion> getCollapsibleRegion(const Region &region) const;
+        [[nodiscard]] std::optional<CollapsedRegion> getCollapsibleRegion(u64 row) const;
+        void initializeCollapsedRegions();
+        void expandCollapsedRegion(u64 row);
+
         void handleSelection(u64 address, u32 bytesPerCell, const u8 *data, bool cellHovered);
         std::optional<color_t> applySelectionColor(u64 byteAddress, std::optional<color_t> color);
 
@@ -130,6 +165,9 @@ namespace hex::ui {
                 return;
             u64 size = m_provider->getActualSize();
             u64 baseAddress = m_provider->getBaseAddress();
+
+            if (m_mode == Mode::Insert)
+                size += 1;
 
             if (size == 0 || size - 1 > std::numeric_limits<u64>::max() - baseAddress)
                 return;
@@ -163,7 +201,7 @@ namespace hex::ui {
 
             m_selectionStart = std::clamp<u64>(start, 0, maxAddress);
             m_selectionEnd = std::clamp<u64>(end, 0, maxAddress);
-            m_cursorPosition = m_selectionStart;
+            m_cursorPosition = m_selectionEnd;
 
             if (m_selectionChanged) {
                 auto selection = this->getSelection();
@@ -176,6 +214,8 @@ namespace hex::ui {
                 m_cursorBlinkTimer = -0.3F;
             }
         }
+
+        void swapCursorStartEnd();
 
         [[nodiscard]] Region getSelection() const {
             if (!isSelectionValid())
@@ -199,6 +239,8 @@ namespace hex::ui {
         [[nodiscard]] bool isSelectionValid() const {
             return m_selectionStart.has_value() && m_selectionEnd.has_value();
         }
+
+        u64 getNumberOfRows() const;
 
         void jumpToSelection(float pivot = 0.0F) {
             m_shouldJumpToSelection = true;
@@ -258,12 +300,12 @@ namespace hex::ui {
             return m_showAscii;
         }
 
-        void enableShowExtendedAscii(bool showExtendedAscii) {
-            m_showExtendedAscii = showExtendedAscii;
+        void enableShowControlPictures(bool showControlPictures) {
+            m_showControlPictures = showControlPictures;
         }
 
-        bool shouldShowExtendedAscii() const {
-            return m_showExtendedAscii;
+        bool shouldShowControlPictures() const {
+            return m_showControlPictures;
         }
 
         void enableSyncScrolling(bool syncScrolling) {
@@ -311,6 +353,18 @@ namespace hex::ui {
             }
         }
 
+        /**
+         * @brief Sets the codepage the text column reads the data with
+         *
+         * Unlike the custom encoding below, this is not a separate view the user switches on.
+         * ASCII is simply no longer the only possible codepage.
+         *
+         * @param codepage The codepage to read with
+         */
+        void setCodepage(const Codepage &codepage) {
+            m_codepage = codepage;
+        }
+
         [[nodiscard]] const std::optional<EncodingFile>& getCustomEncoding() const {
             return m_currCustomEncoding;
         }
@@ -322,6 +376,11 @@ namespace hex::ui {
 
         void setCustomEncoding(EncodingFile &&encoding) {
             m_currCustomEncoding = std::move(encoding);
+            m_encodingLineStartAddresses.clear();
+        }
+
+        void clearCustomEncoding() {
+            m_currCustomEncoding.reset();
             m_encodingLineStartAddresses.clear();
         }
 
@@ -354,7 +413,8 @@ namespace hex::ui {
         }
 
         void setScrollPosition(i64 scrollPosition) {
-            m_scrollPosition.get() = scrollPosition;
+            const auto numberOfRows = getNumberOfRows();
+            m_scrollPosition.get() = std::clamp<i64>(scrollPosition, 0x00, numberOfRows == 0x00 ? 0x00 : (numberOfRows - 1));
         }
 
         void setEditingAddress(u64 address) {
@@ -364,7 +424,7 @@ namespace hex::ui {
 
             m_editingBytes.resize(m_currDataVisualizer->getBytesPerCell());
             if (m_mode == Mode::Overwrite) {
-                m_provider->read(address + m_provider->getBaseAddress(), m_editingBytes.data(), m_editingBytes.size());
+                m_provider->read(address, m_editingBytes.data(), m_editingBytes.size());
             } else if (m_mode == Mode::Insert) {
                 std::memset(m_editingBytes.data(), 0x00, m_editingBytes.size());
                 m_provider->insert(address, m_editingBytes.size());
@@ -444,7 +504,7 @@ namespace hex::ui {
         bool m_upperCaseHex = true;
         bool m_grayOutZero = true;
         bool m_showAscii = true;
-        bool m_showExtendedAscii = false;
+        bool m_showControlPictures = false;
         bool m_showCustomEncoding = true;
         bool m_showMiniMap = false;
         bool m_showSelectionInFooter = false;
@@ -454,7 +514,9 @@ namespace hex::ui {
         bool m_footerCollapsed = true;
 
         std::optional<EncodingFile> m_currCustomEncoding;
+        Codepage m_codepage = Codepage::ascii();
         std::vector<u64> m_encodingLineStartAddresses;
+        mutable CollapsedStateStorage m_collapsedState;
 
         std::pair<Region, bool> m_currValidRegion = { Region::Invalid(), false };
 

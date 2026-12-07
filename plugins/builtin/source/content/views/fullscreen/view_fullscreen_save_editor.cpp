@@ -66,7 +66,7 @@ namespace hex::plugin::builtin {
 
             if (ImGuiExt::DimmedButton(fmt::format("{} {}", ICON_VS_OPEN_PREVIEW, "hex.builtin.view.fullscreen.save_editor.select_file"_lang).c_str(), ImVec2(-1, 0))) {
                 fs::openFileBrowser(fs::DialogMode::Open, {}, [this](const std::fs::path &path) {
-                    this->m_provider.setPath(path);
+                    this->m_provider.setPickedPath(path);
                     if (this->m_provider.open().isFailure()) {
                         ui::ToastError::open("hex.builtin.view.fullscreen.save_editor.error.not_readable"_lang);
                         return;
@@ -109,7 +109,7 @@ namespace hex::plugin::builtin {
             }
             ImGui::SameLine();
             if (ImGuiExt::DimmedIconButton(ICON_VS_CLOSE, ImGuiExt::GetCustomColorVec4(ImGuiCustomCol_ToolbarRed))) {
-                ui::PopupQuestion::open("hex.builtin.view.fullscreen.save_editor.should_close"_lang, [this] {
+                ui::PopupQuestion::open("hex.builtin.view.fullscreen.save_editor.should_close"_unlocalized, [this] {
                     this->m_provider.close();
                 }, []{});
             }

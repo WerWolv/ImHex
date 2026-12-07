@@ -1,12 +1,9 @@
 #include <hex/plugin.hpp>
 
-#include <hex/api/events/events_gui.hpp>
 #include <hex/helpers/logger.hpp>
 
 #include <romfs/romfs.hpp>
-#include <font_settings.hpp>
 #include <fonts/fonts.hpp>
-#include <hex/api/task_manager.hpp>
 #include <hex/api/events/events_lifecycle.hpp>
 
 namespace hex::fonts {
@@ -35,7 +32,4 @@ IMHEX_LIBRARY_SETUP("Fonts") {
         hex::ImHexApi::Fonts::setDefaultFont(hex::fonts::Default());
     });
 
-    hex::EventDPIChanged::subscribe([](float, float newScale) {
-        ImGui::GetIO().ConfigDpiScaleFonts = newScale;
-    });
 }

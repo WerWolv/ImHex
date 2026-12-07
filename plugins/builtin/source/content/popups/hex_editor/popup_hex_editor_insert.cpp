@@ -1,10 +1,7 @@
 #include "content/popups/hex_editor/popup_hex_editor_insert.hpp"
 #include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/user_interface.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
 namespace hex::plugin::builtin {
 
@@ -30,7 +27,7 @@ namespace hex::plugin::builtin {
     }
 
     UnlocalizedString PopupInsert::getTitle() const {
-        return "hex.builtin.view.hex_editor.menu.edit.insert";
+        return "hex.builtin.view.hex_editor.menu.edit.insert"_unlocalized;
     }
 
     void PopupInsert::insert(u64 address, size_t size) {

@@ -9,6 +9,7 @@
 #include <wolv/io/file.hpp>
 #include <wolv/utils/string.hpp>
 
+#include <atomic>
 #include <mutex>
 #include <chrono>
 #include <fmt/chrono.h>
@@ -24,8 +25,12 @@ namespace hex::log {
         wolv::io::File s_loggerFile;
         bool s_colorOutputEnabled = false;
         std::recursive_mutex s_loggerMutex;
-        bool s_loggingSuspended = false;
-        bool s_debugLoggingEnabled = false;
+        std::atomic<bool> s_loggingSuspended = false;
+#if defined(DEBUG)
+        std::atomic<bool> s_debugLoggingEnabled = true;
+#else
+        std::atomic<bool> s_debugLoggingEnabled = false;
+#endif
 
     }
 
@@ -57,11 +62,7 @@ namespace hex::log {
         }
 
         bool isDebugLoggingEnabled() {
-            #if defined(DEBUG)
-                return true;
-            #else
-                return s_debugLoggingEnabled;
-            #endif
+            return s_debugLoggingEnabled;
         }
 
         FILE *getDestination() {
@@ -116,6 +117,7 @@ namespace hex::log {
         }
 
         void addLogEntry(std::string_view project, std::string_view level, std::string message) {
+            std::scoped_lock lock(s_loggerMutex);
             s_logEntries->emplace_back(
                 project,
                 level,

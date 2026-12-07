@@ -1,3 +1,4 @@
+#include <content/project.hpp>
 #include <hex/api/content_registry/user_interface.hpp>
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/imhex_api/system.hpp>
@@ -36,7 +37,7 @@ namespace hex::plugin::builtin {
 
     void addTitleBarButtons() {
         if (dbg::debugModeEnabled()) {
-            ContentRegistry::UserInterface::addTitleBarButton(ICON_VS_DEBUG, ImGuiCustomCol_ToolbarGray, "hex.builtin.title_bar_button.debug_build", []{
+            ContentRegistry::UserInterface::addTitleBarButton(ICON_VS_DEBUG, ImGuiCustomCol_ToolbarGray, "hex.builtin.title_bar_button.debug_build"_unlocalized, []{
                 if (ImGui::GetIO().KeyShift) {
                     RequestOpenPopup::post("DebugMenu");
                 } else {
@@ -45,11 +46,11 @@ namespace hex::plugin::builtin {
             });
         }
 
-        ContentRegistry::UserInterface::addTitleBarButton(ICON_VS_SMILEY, ImGuiCustomCol_ToolbarGray, "hex.builtin.title_bar_button.feedback", []{
+        ContentRegistry::UserInterface::addTitleBarButton(ICON_VS_SMILEY, ImGuiCustomCol_ToolbarGray, "hex.builtin.title_bar_button.feedback"_unlocalized, []{
             hex::openWebpage("https://github.com/WerWolv/ImHex/discussions/categories/feedback");
         });
 
-        ContentRegistry::UserInterface::addTitleBarButton(ICON_TA_HELP, ImGuiCustomCol_ToolbarGray, "hex.builtin.title_bar_button.interactive_help", []{
+        ContentRegistry::UserInterface::addTitleBarButton(ICON_TA_HELP, ImGuiCustomCol_ToolbarGray, "hex.builtin.title_bar_button.interactive_help"_unlocalized, []{
             TutorialManager::startHelpHover();
         });
     }
@@ -78,7 +79,7 @@ namespace hex::plugin::builtin {
                     ImGuiExt::TextSpinner("");
 
                     ImGui::NewLine();
-                    const auto progress = task->getMaxValue() == 0 ? -1 : float(task->getValue()) / float(task->getMaxValue());
+                    const auto progress = task->getProgressType() == ProgressValue::Type::None ? -1 : float(task->getValue()) / float(task->getMaxValue());
                     ImGuiExt::ProgressBar(progress, ImVec2(0, 10_scaled));
                     break;
                 }
@@ -110,7 +111,7 @@ namespace hex::plugin::builtin {
                         ImGui::Checkbox("Show Debug Variables", &dbg::impl::getDebugWindowState());
                         if (ImGui::Button("Request a restart")) {
                             TaskManager::doLater([] {
-                                ui::PopupQuestion::open("hex.builtin.view.settings.restart_question"_lang,
+                                ui::PopupQuestion::open("hex.builtin.view.settings.restart_question"_unlocalized,
                                     ImHexApi::System::restartImHex,
                                     []{}
                                 );
@@ -203,7 +204,7 @@ namespace hex::plugin::builtin {
             {
                 const ImVec2 margin = scaled({ 15, 15 });
                 drawList->AddRectFilled(windowPos, windowPos + windowSize, ImGui::GetColorU32(ImGuiCol_WindowBg, 200.0F / 255.0F));
-                drawList->AddRect(windowPos + margin, (windowPos + windowSize) - margin, ImGuiExt::GetCustomColorU32(ImGuiCustomCol_Highlight), 10_scaled, ImDrawFlags_None, 7.5_scaled);
+                drawList->AddRect(windowPos + margin, (windowPos + windowSize) - margin, ImGuiExt::GetCustomColorU32(ImGuiCustomCol_Highlight), 10_scaled, 7.5_scaled, ImDrawFlags_None);
             }
 
             // Draw drag n drop icon
@@ -217,8 +218,8 @@ namespace hex::plugin::builtin {
 
                 drawList->AddShadowRect(center - ImVec2(textSize.x, iconSize.y + 40_scaled) / 2.0F - offset - margin, center + ImVec2(textSize.x, iconSize.y + 75_scaled) / 2.0F + offset + ImVec2(0, textSize.y) + margin, ImGui::GetColorU32(ImGuiCol_WindowShadow), 20_scaled, ImVec2(), ImDrawFlags_None, 10_scaled);
                 drawList->AddRectFilled(center - ImVec2(textSize.x, iconSize.y + 40_scaled) / 2.0F - offset - margin, center + ImVec2(textSize.x, iconSize.y + 75_scaled) / 2.0F + offset + ImVec2(0, textSize.y) + margin, ImGui::GetColorU32(ImGuiCol_MenuBarBg, 10), 1_scaled, ImDrawFlags_None);
-                drawList->AddRect(center - iconSize / 2.0F - offset, center + iconSize / 2.0F - offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, ImDrawFlags_None, 7.5_scaled);
-                drawList->AddRect(center - iconSize / 2.0F + offset, center + iconSize / 2.0F + offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, ImDrawFlags_None, 7.5_scaled);
+                drawList->AddRect(center - iconSize / 2.0F - offset, center + iconSize / 2.0F - offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, 7.5_scaled, ImDrawFlags_None);
+                drawList->AddRect(center - iconSize / 2.0F + offset, center + iconSize / 2.0F + offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, 7.5_scaled, ImDrawFlags_None);
 
                 drawList->AddText(center + ImVec2(-textSize.x / 2, 85_scaled), ImGui::GetColorU32(ImGuiCol_Text), text);
             }
@@ -245,6 +246,7 @@ namespace hex::plugin::builtin {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGuiExt::GetCustomColorU32(ImGuiCustomCol_Highlight));
                 ImGui::TextUnformatted(ICON_VS_SHIELD);
                 ImGui::PopStyleColor();
+                ImGui::SetItemTooltip("%s", "hex.builtin.footer.elevated"_lang.get());
             });
         }
 
@@ -371,10 +373,21 @@ namespace hex::plugin::builtin {
                 ImGui::SetCursorPos(widgetEnd);
 
                 std::string progressString;
-                if (progress < 0)
+                if (progress < 0) {
                     progressString = "";
-                else
-                    progressString = fmt::format("[ {}/{} ({:.1f}%) ] ", frontTask->getValue(), frontTask->getMaxValue(), std::min(progress, 1.0F) * 100.0F);
+                } else {
+                    switch (frontTask->getProgressType()) {
+                        case ProgressValue::Type::None:
+                            progressString = "";
+                            break;
+                        case ProgressValue::Type::Size:
+                            progressString = fmt::format("[ {}/{} ({:.1f}%) ] ", toByteString(frontTask->getValue()), toByteString(frontTask->getMaxValue()), std::min(progress, 1.0F) * 100.0F);
+                            break;
+                        case ProgressValue::Type::Count:
+                            progressString = fmt::format("[ {}/{} ({:.1f}%) ] ", frontTask->getValue(), frontTask->getMaxValue(), std::min(progress, 1.0F) * 100.0F);
+                            break;
+                    }
+                }
 
                 ImGuiExt::InfoTooltip(fmt::format("{}{}", progressString, Lang(frontTask->getUnlocalizedName())).c_str());
 
@@ -389,7 +402,7 @@ namespace hex::plugin::builtin {
                         ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
                         ImGui::SameLine();
                         ImGuiExt::ProgressBar(
-                            task->getMaxValue() == 0 ? -1 : (float(task->getValue()) / float(task->getMaxValue())),
+                            task->getProgressType() == ProgressValue::Type::None ? -1 : (float(task->getValue()) / float(task->getMaxValue())),
                             scaled({ 100, 5 }),
                             (ImGui::GetTextLineHeightWithSpacing() - 5_scaled) / 2
                         );
@@ -425,7 +438,7 @@ namespace hex::plugin::builtin {
     static void drawProviderContextMenu(prv::Provider *provider) {
         if (auto *menuItemProvider = dynamic_cast<prv::IProviderMenuItems*>(provider); menuItemProvider != nullptr) {
             for (const auto &menuEntry : menuItemProvider->getMenuEntries()) {
-                if (ImGui::MenuItemEx(menuEntry.name.c_str(), menuEntry.icon)) {
+                if (ImGui::MenuItemEx(Lang(menuEntry.name), menuEntry.icon)) {
                     menuEntry.callback();
                 }
             }
@@ -470,14 +483,14 @@ namespace hex::plugin::builtin {
     }
 
     void addToolbarItems() {
-        ShortcutManager::addGlobalShortcut(AllowWhileTyping + ALT + CTRLCMD + Keys::Left, "hex.builtin.shortcut.prev_provider", []{
+        ShortcutManager::addGlobalShortcut(AllowWhileTyping + ALT + CTRLCMD + Keys::Left, "hex.builtin.shortcut.prev_provider"_unlocalized, []{
             auto currIndex = ImHexApi::Provider::getCurrentProviderIndex();
 
             if (currIndex > 0)
                 ImHexApi::Provider::setCurrentProvider(currIndex - 1);
         });
 
-        ShortcutManager::addGlobalShortcut(AllowWhileTyping + ALT + CTRLCMD + Keys::Right, "hex.builtin.shortcut.next_provider", []{
+        ShortcutManager::addGlobalShortcut(AllowWhileTyping + ALT + CTRLCMD + Keys::Right, "hex.builtin.shortcut.next_provider"_unlocalized, []{
             auto currIndex = ImHexApi::Provider::getCurrentProviderIndex();
 
             const auto &providers = ImHexApi::Provider::getProviders();
@@ -570,6 +583,7 @@ namespace hex::plugin::builtin {
                 ImGui::PopStyleColor(2);
 
                 if (providerSelectorVisible) {
+                    std::vector<std::pair<int, u32>> tabOrder;
                     for (size_t i = 0; i < providers.size(); i++) {
                         if (providers.size() == 1 && !alwaysShowProviderTabs)
                             break;
@@ -585,7 +599,7 @@ namespace hex::plugin::builtin {
                         ImGui::PushID(tabProvider);
 
                         ImGuiTabItemFlags flags = ImGuiTabItemFlags_NoTooltip;
-                        if (tabProvider->isDirty())
+                        if (tabProvider->isDataDirty())
                             flags |= ImGuiTabItemFlags_UnsavedDocument;
                         if (i64(i) == selectedProviderIndex && providerJustChanged) {
                             flags |= ImGuiTabItemFlags_SetSelected;
@@ -598,6 +612,8 @@ namespace hex::plugin::builtin {
                             isSelected = true;
                             ImGui::EndTabItem();
                         }
+                        if (auto *tab = ImGui::TabBarFindTabByID(ImGui::GetCurrentTabBar(), ImGui::GetItemID()); tab != nullptr)
+                            tabOrder.emplace_back(ImGui::TabBarGetTabOrder(ImGui::GetCurrentTabBar(), tab), tabProvider->getID());
 
                         if (isSelected && lastSelectedProvider != i && !providerJustChanged) {
                             ImHexApi::Provider::setCurrentProvider(i);
@@ -618,6 +634,15 @@ namespace hex::plugin::builtin {
                             RequestOpenPopup::post("ProviderMenu");
                         }
                     }
+                    if (tabOrder.size() == providers.size()) {
+                        std::ranges::sort(tabOrder);
+                        std::vector<u32> ids;
+                        for (const auto &[order, id] : tabOrder) {
+                            std::ignore = order;
+                            ids.push_back(id);
+                        }
+                        project::rememberProviderTabOrder(ids);
+                    }
                     ImGui::EndTabBar();
 
                     providerJustChanged = false;
@@ -627,13 +652,13 @@ namespace hex::plugin::builtin {
         });
 
         EventImHexStartupFinished::subscribe([] {
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.edit", "hex.builtin.view.hex_editor.menu.edit.undo" }, ImGuiCustomCol_ToolbarBlue);
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.edit", "hex.builtin.view.hex_editor.menu.edit.redo" }, ImGuiCustomCol_ToolbarBlue);
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file", "hex.builtin.menu.file.create_file" }, ImGuiCustomCol_ToolbarGray);
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file", "hex.builtin.menu.file.open_file" }, ImGuiCustomCol_ToolbarBrown);
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file", "hex.builtin.view.hex_editor.menu.file.save" }, ImGuiCustomCol_ToolbarBlue);
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file", "hex.builtin.view.hex_editor.menu.file.save_as" }, ImGuiCustomCol_ToolbarBlue);
-            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.edit", "hex.builtin.menu.edit.bookmark.create" }, ImGuiCustomCol_ToolbarGreen);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.hex_editor.menu.edit.undo"_unlocalized }, ImGuiCustomCol_ToolbarBlue);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.hex_editor.menu.edit.redo"_unlocalized }, ImGuiCustomCol_ToolbarBlue);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.create_file"_unlocalized }, ImGuiCustomCol_ToolbarGray);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.open_file"_unlocalized }, ImGuiCustomCol_ToolbarBrown);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.hex_editor.menu.file.save"_unlocalized }, ImGuiCustomCol_ToolbarBlue);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.hex_editor.menu.file.save_as"_unlocalized }, ImGuiCustomCol_ToolbarBlue);
+            ContentRegistry::UserInterface::addMenuItemToToolbar({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.menu.edit.bookmark.create"_unlocalized }, ImGuiCustomCol_ToolbarGreen);
         });
     }
 

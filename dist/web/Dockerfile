@@ -1,11 +1,14 @@
-FROM emscripten/emsdk:4.0.21 AS build
+FROM emscripten/emsdk:6.0.6 AS build
 
 # Used to invalidate layer cache but not mount cache
 # See https://github.com/moby/moby/issues/41715#issuecomment-733976493
 ARG UNIQUEKEY=1
 
+ARG APT_MIRROR
+RUN [ -z "$APT_MIRROR" ] || sed -i -e "s|archive.ubuntu.com|${APT_MIRROR}|g" -e "s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources
+
 RUN apt update
-RUN apt install -y git ccache autoconf automake libtool pkg-config ninja-build
+RUN apt install -y git ccache autoconf autoconf-archive automake libtool pkg-config ninja-build
 
 RUN <<EOF
 # Install vcpkg
@@ -35,13 +38,13 @@ set -xe
 
 mkdir -p $VCPKG_DEFAULT_BINARY_CACHE
 
-/vcpkg/vcpkg install --triplet=wasm32-emscripten libmagic
-/vcpkg/vcpkg install --triplet=wasm32-emscripten freetype
-/vcpkg/vcpkg install --triplet=wasm32-emscripten mbedtls
-/vcpkg/vcpkg install --triplet=wasm32-emscripten zlib
-/vcpkg/vcpkg install --triplet=wasm32-emscripten bzip2
-/vcpkg/vcpkg install --triplet=wasm32-emscripten liblzma
-/vcpkg/vcpkg install --triplet=wasm32-emscripten zstd
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release libmagic
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release freetype
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release mbedtls
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release zlib
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release bzip2
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release liblzma
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release zstd
 EOF
 
 # Build ImHex

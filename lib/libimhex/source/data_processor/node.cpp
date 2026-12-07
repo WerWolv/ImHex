@@ -3,7 +3,6 @@
 #include <hex/helpers/fmt.hpp>
 
 #include <hex/api/localization_manager.hpp>
-#include <hex/providers/provider.hpp>
 
 namespace hex::dp {
 
@@ -15,8 +14,10 @@ namespace hex::dp {
             attr.setParentNode(this);
     }
 
-    void Node::draw() {
+    bool Node::draw() {
+        m_persistentDataChanged = false;
         this->drawNode();
+        return m_persistentDataChanged;
     }
 
 

@@ -6,7 +6,6 @@
 #include <hex/ui/imgui_imhex_extensions.h>
 
 #include <content/yara_rule.hpp>
-#include <romfs/romfs.hpp>
 #include <wolv/io/file.hpp>
 
 #include <set>
@@ -16,7 +15,7 @@ namespace hex::plugin::yara {
 
     class InformationAdvancedFileInformation : public ContentRegistry::DataInformation::InformationSection {
     public:
-        InformationAdvancedFileInformation() : InformationSection("hex.yara.information_section.advanced_data_info") { }
+        InformationAdvancedFileInformation() : InformationSection("hex.yara.information_section.advanced_data_info"_unlocalized) { }
         ~InformationAdvancedFileInformation() override = default;
 
         struct Category {

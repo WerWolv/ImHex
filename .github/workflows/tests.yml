@@ -15,8 +15,16 @@ on:
 
 jobs:
   tests:
-    name: 🧪 Unit Tests
-    runs-on: ubuntu-24.04
+    name: 🧪 Unit Tests (${{ matrix.crypto_backend }})
+    if: >-
+      ${{
+        !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'WerWolvTranslationBot')
+      }}
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        crypto_backend: [mbedtls, nettle]
     permissions:
       actions: read
       contents: read
@@ -24,31 +32,38 @@ jobs:
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: recursive
 
     - name: 📜 Setup ccache
-      uses: hendrikmuhs/ccache-action@v1
+      uses: hendrikmuhs/ccache-action@v1.2.26
       with:
-        key: ${{ runner.os }}-tests-build-${{ github.run_id }}
-        restore-keys: ${{ runner.os }}-tests-build
-        max-size: 50M
+        key: ${{ runner.os }}-tests-${{ matrix.crypto_backend }}-build-${{ github.run_id }}
+        restore-keys: ${{ runner.os }}-tests-${{ matrix.crypto_backend }}-build
+        max-size: 200M
+        save: ${{ github.event_name != 'pull_request' }}
 
     - name: ⬇️ Install dependencies
       run: |
         sudo apt update
         sudo bash dist/get_deps_debian.sh
+        sudo apt install -y xvfb xauth
+        if [ "${{ matrix.crypto_backend }}" = "nettle" ]; then
+          sudo apt install -y nettle-dev
+        fi
 
     - name: 🛠️ Build
       run: |
         set -x
         mkdir -p build
         cd build
-        CC=gcc-14 CXX=g++-14 cmake                                                                                 \
+        CC=gcc-16 CXX=g++-16 cmake                                                                                 \
           -DCMAKE_BUILD_TYPE=Debug                                                                                 \
           -DIMHEX_ENABLE_UNIT_TESTS=ON                                                                             \
           -DIMHEX_ENABLE_PLUGIN_TESTS=ON                                                                           \
+          -DIMHEX_ENABLE_IMGUI_TEST_ENGINE=ON                                                                       \
+          -DCRYPTO_BACKEND=${{ matrix.crypto_backend }}                                                            \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache                                                                       \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache                                                                     \
           -DCMAKE_C_FLAGS="-fuse-ld=lld -fsanitize=address,leak,undefined -fno-sanitize-recover=all --coverage"    \
@@ -67,7 +82,11 @@ jobs:
     - name: 🧪 Perform Unit Tests
       run: |
         cd build
-        ctest --output-on-failure
+        ctest --output-on-failure -E '^ui_tests$'
+
+    - name: 🧪 Perform UI Tests
+      run: |
+        ctest --test-dir build --output-on-failure --no-tests=error -R '^ui_tests$'
 
     # Generate report from all gcov .gcda files
     #- name: 🧪 Generate coverage report
@@ -83,22 +102,27 @@ jobs:
     #  env:
     #      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     #  if: ${{ env.CODECOV_TOKEN }}
-    #  uses: codecov/codecov-action@v4
+    #  uses: codecov/codecov-action@v7
     #  with:
     #    fail_ci_if_error: true
     #    token: ${{ secrets.CODECOV_TOKEN }}
     #    file: build/coverage_report.xml
 
   langs:
+    permissions:
+      contents: read
     name: 🧪 Langs
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
 
     steps:
     - name: 🧰 Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: recursive
 
     - name: Check langs
-      run:
-        python3 tests/check_langs.py
+      run: |
+        python3 dist/langtool.py remove-unused
+        python3 dist/langtool.py sync-sublangs
+        python3 dist/langtool.py check-nonexistent
+        git diff --exit-code

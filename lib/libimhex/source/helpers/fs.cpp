@@ -9,11 +9,24 @@
     #include <windows.h>
     #include <shlobj.h>
     #include <shellapi.h>
-#elif defined(OS_LINUX) || defined(OS_WEB)
+
+    #define GLFW_EXPOSE_NATIVE_WIN32
+#elif defined(OS_MACOS)
+    #define GLFW_EXPOSE_NATIVE_COCOA
+#elif defined(OS_LINUX)
     #include <xdg.hpp>
-# if defined(OS_FREEBSD)
-    #include <sys/syslimits.h>
-# endif
+
+    #if __has_include(<X11/Xlib.h>)
+        #define GLFW_EXPOSE_NATIVE_X11
+    #endif
+
+    #if __has_include(<wayland-client.h>)
+        #define GLFW_EXPOSE_NATIVE_WAYLAND
+    #endif
+
+    #if defined(OS_FREEBSD)
+        #include <sys/syslimits.h>
+    #endif
 #endif
 
 #if defined(OS_WEB)
@@ -21,7 +34,9 @@
 #else
     #include <GLFW/glfw3.h>
     #include <nfd.hpp>
+    #include <nfd_glfw3.h>
 #endif
+
 
 #include <filesystem>
 
@@ -242,19 +257,22 @@ namespace hex::fs {
             NFD::UniquePathSet outPaths;
             nfdresult_t result = NFD_ERROR;
 
+            nfdwindowhandle_t windowHandle = {};
+            NFD_GetNativeWindowFromGLFWWindow(ImHexApi::System::getMainWindowHandle(), &windowHandle);
+
             // Open the correct file dialog based on the mode
             switch (mode) {
                 case DialogMode::Open:
                     if (multiple)
-                        result = NFD::OpenDialogMultiple(outPaths, validExtensionsNfd.data(), validExtensionsNfd.size(), defaultPath.empty() ? nullptr : defaultPath.c_str());
+                        result = NFD::OpenDialogMultiple(outPaths, validExtensionsNfd.data(), validExtensionsNfd.size(), defaultPath.empty() ? nullptr : defaultPath.c_str(), windowHandle);
                     else
-                        result = NFD::OpenDialog(outPath, validExtensionsNfd.data(), validExtensionsNfd.size(), defaultPath.empty() ? nullptr : defaultPath.c_str());
+                        result = NFD::OpenDialog(outPath, validExtensionsNfd.data(), validExtensionsNfd.size(), defaultPath.empty() ? nullptr : defaultPath.c_str(), windowHandle);
                     break;
                 case DialogMode::Save:
-                    result = NFD::SaveDialog(outPath, validExtensionsNfd.data(), validExtensionsNfd.size(), defaultPath.empty() ? nullptr : defaultPath.c_str());
+                    result = NFD::SaveDialog(outPath, validExtensionsNfd.data(), validExtensionsNfd.size(), defaultPath.empty() ? nullptr : defaultPath.c_str(), nullptr, windowHandle);
                     break;
                 case DialogMode::Folder:
-                    result = NFD::PickFolder(outPath, defaultPath.empty() ? nullptr : defaultPath.c_str());
+                    result = NFD::PickFolder(outPath, defaultPath.empty() ? nullptr : defaultPath.c_str(), windowHandle);
                     break;
             }
 

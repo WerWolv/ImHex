@@ -5,7 +5,6 @@
 #include <implot.h>
 #include <imgui.h>
 
-#include <hex/ui/imgui_imhex_extensions.h>
 
 namespace hex::plugin::visualizers {
 

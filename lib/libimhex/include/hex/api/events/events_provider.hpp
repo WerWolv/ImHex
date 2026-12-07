@@ -56,6 +56,14 @@ namespace hex {
     EVENT_DEF(EventProviderClosing, prv::Provider *, bool *);
 
     /**
+     * @brief Signals that an approved provider removal is about to happen.
+     *
+     * The provider is still active and can safely be inspected. Unlike EventProviderClosing, this event is also
+     * emitted for forced removals and cannot cancel the operation.
+     */
+    EVENT_DEF(EventProviderRemoving, prv::Provider *);
+
+    /**
      * @brief Signals that a provider was closed
      *
      * As this is a closure information broadcast, the provider should generally not be accessed, as it could
@@ -80,10 +88,11 @@ namespace hex {
 namespace hex {
 
     /**
-     * @brief Signals the dirtying of a provider
+     * @brief Signals that a provider's dirty state has changed
      *
-     * Any data modification that occurs in a provider dirties it, until its state is either saved or restored.
-     * This event signals that fact to subscribers so additional code can be executed for certain cases.
+     * Fired when either the data dirty flag or the metadata dirty flag is set on a provider.
+     * Data dirty indicates binary data was modified; metadata dirty indicates things like
+     * patterns, bookmarks, etc.. were modified.
      */
     EVENT_DEF(EventProviderDirtied, prv::Provider *);
 

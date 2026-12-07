@@ -1,4 +1,5 @@
 #include <ui/text_editor.hpp>
+#include <ui/line_comment.hpp>
 #include <algorithm>
 #include <ranges>
 #include <string>
@@ -6,23 +7,30 @@
 #include <cmath>
 #include <utility>
 #include <wolv/utils/string.hpp>
+#include <hex/helpers/logger.hpp>
+#ifndef IMHEX_TESTS
 #include <popups/popup_question.hpp>
+#endif
+#include <hex/helpers/formatting.hpp>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
 
 namespace hex::ui {
-    using StringVector  = TextEditor::StringVector;
-    using Range         = TextEditor::Range;
-    using EditorState  = TextEditor::EditorState;
+    using StringVector          = TextEditor::StringVector;
+    using Range                 = TextEditor::Range;
+    using FindReplaceHandler    = TextEditor::FindReplaceHandler;
+    using Lines                 = TextEditor::Lines;
+    using Line                  = TextEditor::Line;
+    using UndoRecord            = TextEditor::UndoRecord;
+    using UndoAction            = TextEditor::UndoAction;
+    using StringPair            = std::pair<std::string, std::string>;
 
-    TextEditor::FindReplaceHandler::FindReplaceHandler() : m_matchCase(false), m_wholeWord(false), m_findRegEx(false), m_optionsChanged(false) {}
+    FindReplaceHandler::FindReplaceHandler() : m_matchCase(false), m_wholeWord(false), m_findRegEx(false), m_optionsChanged(false) {}
 
     TextEditor::TextEditor() {
         m_lines.m_startTime = ImGui::GetTime() * 1000;
-        m_lines.setLanguageDefinition(LanguageDefinition::HLSL());
         m_lines.m_unfoldedLines.emplace_back();
         m_lineSpacing = 1.0f;
-        m_tabSize = 4;
 
         m_lines.m_state.m_cursorPosition = lineCoordinates( 0, 0);
         m_lines.m_state.m_selection.m_start = m_lines.m_state.m_selection.m_end = lineCoordinates( 0, 0);
@@ -30,606 +38,600 @@ namespace hex::ui {
 
     TextEditor::~TextEditor() = default;
 
-    std::string TextEditor::Lines::getRange(const Range &rangeToGet) {
+    std::string Lines::getRange(const Range &rangeToGet, Line::LinePart part) {
         std::string result;
+        Range wholeFile = {{0, 0}, lineCoordinates(-1, -1)};
+        if (rangeToGet.m_start == rangeToGet.m_end || !wholeFile.contains(rangeToGet, Include::Both))
+            return result;
+
         auto selection = lineCoordinates(const_cast<Range &>(rangeToGet));
-        selection.m_end = rangeToGet.m_end;
-        auto columns = selection.getSelectedColumns();
+        std::vector<std::string> lines;
+        std::ranges::transform(m_unfoldedLines | std::views::drop(selection.m_start.m_line) | std::views::take(selection.m_end.m_line - selection.m_start.m_line + 1),
+                               std::back_inserter(lines), [part](const Line &line) { return line.part(part); }
+        );
+        auto text = wolv::util::combineStrings(lines, "\n");
+        auto columns = selection.getSelectedColumns(this);
+        if (columns == InvalidInterval)
+            return result;
+        result = text.substr(columns.m_start, columns.m_end - columns.m_start);
+        return result;
+    }
 
-        if (selection.isSingleLine()) {
-            result = m_unfoldedLines[selection.m_start.m_line].substr(columns.m_line, columns.m_column, Line::LinePart::Utf8);
-        } else {
-            auto lines = selection.getSelectedLines();
-            StringVector lineContents;
-            lineContents.push_back(m_unfoldedLines[lines.m_line].substr(columns.m_line, (u64) -1, Line::LinePart::Utf8));
-            for (i32 i = lines.m_line + 1; i < lines.m_column; i++) {
-                lineContents.push_back(m_unfoldedLines[i].m_chars);
-            }
-            lineContents.push_back(m_unfoldedLines[lines.m_column].substr(0, columns.m_column, Line::LinePart::Utf8));
-            result = wolv::util::combineStrings(lineContents, "\n");
+    StringVector Lines::getTextLines() const {
+        StringVector result;
+
+        result.reserve(size());
+
+        for (const auto &line: m_unfoldedLines) {
+            std::string text = line.m_chars;
+            result.emplace_back(std::move(text));
         }
 
         return result;
     }
 
-    void TextEditor::Lines::deleteRange(const Range &rangeToDelete) {
-        if (m_readOnly)
-            return;
-        Range selection = lineCoordinates(const_cast<Range &>(rangeToDelete));
-        auto columns = selection.getSelectedColumns();
-
-        if (selection.isSingleLine()) {
-            auto &line = m_unfoldedLines[selection.m_start.m_line];
-            line.erase(columns.m_line, columns.m_column);
-        } else {
-            auto lines = selection.getSelectedLines();
-            auto &firstLine = m_unfoldedLines[lines.m_line];
-            auto &lastLine = m_unfoldedLines[lines.m_column];
-            firstLine.erase(columns.m_line,(u64) -1);
-            lastLine.erase(0, columns.m_column);
-
-            if (!lastLine.empty()) {
-                firstLine.insert(firstLine.end(), lastLine.begin(), lastLine.end());
-                firstLine.m_colorized = false;
-            }
-            if (lines.m_line + 1 < lines.m_column)
-                removeLines(lines.m_line + 1, lines.m_column);
-            else
-                removeLine(lines.m_column);
-        }
-
-        m_textChanged = true;
+    StringVector TextEditor::getTextLines() const {
+        return m_lines.getTextLines();
     }
 
-    void TextEditor::Lines::appendLine(const std::string &value) {
-        auto text = wolv::util::replaceStrings(wolv::util::preprocessText(value), "\000", ".");
-        if (text.empty())
-            return;
-        if (isEmpty()) {
-            m_unfoldedLines[0].m_chars = text;
-            m_unfoldedLines[0].m_colors = std::string(text.size(), 0);
-            m_unfoldedLines[0].m_flags = std::string(text.size(), 0);
-        } else {
-            m_unfoldedLines.emplace_back(text);
-            auto line = m_unfoldedLines.back();
-            line.m_lineMaxColumn = line.maxColumn();
-        }
-        m_unfoldedLines.back().m_colorized = false;
+    std::string TextEditor::getLineText(i32 lineIndex) {
+        return m_lines.getRange({lineCoordinates(lineIndex, 0), lineCoordinates(lineIndex, -1)});
     }
 
-    void TextEditor::appendLine(const std::string &value) {
-       m_lines.appendLine(value);
-        m_lines.setCursorPosition(m_lines.lineCoordinates(m_lines.size() - 1, 0), false);
-        m_lines.m_unfoldedLines.back().m_colorized = false;
-        m_lines.ensureCursorVisible();
-        m_lines.m_textChanged = true;
-    }
 
-    i32 TextEditor::Lines::insertTextAtCursor(const std::string &value) {
-        if (value.empty())
-            return 0;
-        auto start = lineCoordinates(m_state.m_cursorPosition);
-        if (start == Invalid)
-            return 0;
-        auto &line = m_unfoldedLines[start.m_line];
-        auto stringVector = wolv::util::splitString(value, "\n", false);
-        auto lineCount = (i32) stringVector.size();
-        auto state = m_state;
-        state.m_cursorPosition.m_line  += lineCount - 1;
-        state.m_cursorPosition.m_column += stringCharacterCount(stringVector[lineCount - 1]);
-        m_state = state;
-        stringVector[lineCount - 1].append(line.substr(start.m_column,(u64) -1, Line::LinePart::Utf8));
-        line.erase(start.m_column, (u64) -1);
-
-        line.append(stringVector[0]);
-        line.m_colorized = false;
-        for (i32 i = 1; i < lineCount; i++) {
-            insertLine(start.m_line + i, stringVector[i]);
-            m_unfoldedLines[start.m_line + i].m_colorized =false;
-        }
-        m_textChanged = true;
-        return lineCount;
-    }
-
-    i32 TextEditor::Lines::insertTextAt(Coordinates /* inout */ &where, const std::string &value) {
-        if (value.empty())
-            return 0;
-        auto start = lineCoordinates(where);
-        if (start == Invalid)
-            return 0;
-        auto &line = m_unfoldedLines[start.m_line];
-        auto stringVector = wolv::util::splitString(value, "\n", false);
-        auto lineCount = (i32) stringVector.size();
-        where.m_line += lineCount - 1;
-        where.m_column += stringCharacterCount(stringVector[lineCount - 1]);
-        stringVector[lineCount - 1].append(line.substr(start.m_column,(u64) -1, Line::LinePart::Utf8));
-        line.erase(start.m_column, (u64) -1);
-
-        line.append(stringVector[0]);
-        line.m_colorized = false;
-        for (i32 i = 1; i < lineCount; i++) {
-            insertLine(start.m_line + i, stringVector[i]);
-            m_unfoldedLines[start.m_line + i].m_colorized = false;
-        }
-        m_textChanged = true;
-        return lineCount;
-    }
-
-    void TextEditor::deleteWordLeft() {
-        const auto wordEnd = getCursorPosition();
-        setSelection(Range(m_lines.findPreviousWord(wordEnd), wordEnd));
-        backspace();
-    }
-
-    void TextEditor::deleteWordRight() {
-        const auto wordStart = getCursorPosition();
-        setSelection(Range(wordStart, m_lines.findNextWord(wordStart)));
-        backspace();
-    }
-
-    void TextEditor::Lines::removeLines(i32 lineStart, i32 lineEnd) {
-        ErrorMarkers errorMarkers;
-        for (auto &errorMarker : m_errorMarkers) {
-            if (errorMarker.first.m_line <= lineStart || errorMarker.first.m_line > lineEnd + 1) {
-                if (errorMarker.first.m_line >= lineEnd + 1) {
-                    auto newRow = errorMarker.first.m_line - (lineEnd - lineStart + 1);
-                    auto newCoord = lineCoordinates(newRow, errorMarker.first.m_column);
-                    errorMarkers.insert(ErrorMarkers::value_type(newCoord, errorMarker.second));
-                } else
-                    errorMarkers.insert(errorMarker);
-            }
-        }
-        m_errorMarkers = std::move(errorMarkers);
-
-        u32 uLineStart = static_cast<u32>(lineStart);
-        u32 uLineEnd = static_cast<u32>(lineEnd);
-        Breakpoints breakpoints;
-        for (auto breakpoint : m_breakpoints) {
-            if (breakpoint <= uLineStart || breakpoint > uLineEnd + 1) {
-                if (breakpoint > uLineEnd + 1) {
-                    breakpoints.insert(breakpoint - (uLineEnd - uLineStart + 1));
-                    m_breakPointsChanged = true;
-                } else
-                    breakpoints.insert(breakpoint);
-            }
-        }
-
-        m_breakpoints = std::move(breakpoints);
-
-        CodeFoldKeys folds;
-        bool foldsChanged = false;
-        CodeFoldState codeFoldState;
-        Range fold;
-        for (auto interval : m_codeFoldKeys) {
-            fold = interval;
-            if (interval.m_end.m_line < lineStart) {
-                folds.insert(fold);
-                codeFoldState[fold] = m_codeFoldState[interval];
-            } else if (interval.m_start.m_line > lineEnd) {
-                fold.m_start.m_line -= (lineEnd - lineStart + 1);
-                fold.m_end.m_line -= (lineEnd - lineStart + 1);
-                codeFoldState[fold] = m_codeFoldState[interval];
-                foldsChanged = true;
-                folds.insert(fold);
-            } else if (interval.m_start.m_line < lineStart && interval.m_end.m_line > lineEnd) {
-                fold.m_end.m_line -=  (lineEnd - lineStart + 1);
-                codeFoldState[fold] = m_codeFoldState[interval];
-                foldsChanged = true;
-                folds.insert(fold);
-            } else
-                foldsChanged = true;
-        }
-        if (foldsChanged) {
-            m_codeFoldState = std::move(codeFoldState);
-            m_codeFoldKeys = std::move(folds);
-            m_saveCodeFoldStateRequested = true;
-        }
-
-        // use clamp to ensure valid results instead of assert.
-        auto start = std::clamp(lineStart, 0, size() - 1);
-        auto end = std::clamp(lineEnd, 0, size());
-        if (start > end)
-            std::swap(start, end);
-
-        m_unfoldedLines.erase(m_unfoldedLines.begin() + lineStart, m_unfoldedLines.begin() + lineEnd + 1);
-
-        m_textChanged = true;
-        m_globalRowMaxChanged = true;
-    }
-
-    void TextEditor::Lines::removeLine(i32 index) {
-        removeLines(index, index);
-    }
-
-    void TextEditor::Lines::insertLine(i32 index, const std::string &text) {
-        if (index < 0 || index > size())
-            return;
-        auto &line = insertLine(index);
-        line.append(text);
-        line.m_colorized = false;
-        m_textChanged = true;
-    }
-
-    TextEditor::Line &TextEditor::Lines::insertLine(i32 index) {
-        m_globalRowMaxChanged = true;
-        if (isEmpty())
-            return *m_unfoldedLines.insert(m_unfoldedLines.begin(), Line());
-
-        if (index == size())
-            return *m_unfoldedLines.insert(m_unfoldedLines.end(), Line());
-
-        TextEditor::Line &result = *m_unfoldedLines.insert(m_unfoldedLines.begin() + index, Line());
-
-        result.m_colorized = false;
-
-        ErrorMarkers errorMarkers;
-        bool errorMarkerChanged = false;
-        for (auto &errorMarker : m_errorMarkers) {
-            if (errorMarker.first.m_line > index) {
-                auto newCoord = lineCoordinates(errorMarker.first.m_line + 1, errorMarker.first.m_column);
-                errorMarkers.insert(ErrorMarkers::value_type(newCoord, errorMarker.second));
-                errorMarkerChanged = true;
-            } else
-                errorMarkers.insert(errorMarker);
-        }
-        if (errorMarkerChanged)
-            m_errorMarkers = std::move(errorMarkers);
-
-        Breakpoints breakpoints;
-        for (auto breakpoint : m_breakpoints) {
-            if (breakpoint > (u32) index) {
-                breakpoints.insert(breakpoint + 1);
-                m_breakPointsChanged = true;
-            } else
-                breakpoints.insert(breakpoint);
-        }
-        if (m_breakPointsChanged)
-            m_breakpoints = std::move(breakpoints);
-
-        CodeFoldKeys folds;
-        Range fold;
-        CodeFoldState codeFoldState;
-        bool foldsChanged = false;
-        for (auto key : m_codeFoldKeys) {
-            fold = key;
-            if (index <= key.m_start.m_line) {
-                fold.m_start.m_line++;
-                fold.m_end.m_line++;
-                foldsChanged = true;
-            } else if (index <= key.m_end.m_line) {
-                fold.m_end.m_line++;
-                foldsChanged = true;
-            }
-            codeFoldState[fold] = m_codeFoldState[key];
-            folds.insert(fold);
-        }
-        if (foldsChanged) {
-            m_codeFoldState = std::move(codeFoldState);
-            m_codeFoldKeys = std::move(folds);
-            m_saveCodeFoldStateRequested = true;
-        }
-
-        return result;
+    std::string Lines::getText() {
+        return getRange({{0, 0}, lineCoordinates(-1, -1)});
     }
 
     void TextEditor::setText(const std::string &text, bool undo) {
         UndoRecord u;
         if (!m_lines.m_readOnly && undo) {
             u.m_before = m_lines.m_state;
-            u.m_removed = m_lines.getText();
-            u.m_removedRange.m_start = m_lines.lineCoordinates(0, 0);
-            u.m_removedRange.m_end = m_lines.lineCoordinates(-1, -1);
-            if (u.m_removedRange.m_start == Invalid || u.m_removedRange.m_end == Invalid)
-                return;
+            u.m_removedText = m_lines.getText();
+            u.m_removedPlace = {0, 0};
         }
         auto vectorString = wolv::util::splitString(text, "\n", false);
         auto lineCount = vectorString.size();
         if (lineCount == 0) {
             m_lines.m_unfoldedLines.resize(1);
             m_lines.m_unfoldedLines[0].clear();
+            m_lines.m_unfoldedLines[0].m_lineIndex = 0;
         } else {
-            lineCount = vectorString.size();
             u64 i = 0;
             m_lines.m_unfoldedLines.clear();
             m_lines.m_unfoldedLines.resize(lineCount);
 
             for (const auto &line: vectorString) {
+                auto maxColumn = stringCharacterCount(line);
                 auto &unfoldedLine = m_lines.m_unfoldedLines[i];
 
                 unfoldedLine.setLine(line);
+                unfoldedLine.m_lineIndex = i;
                 unfoldedLine.m_colorized = false;
-                unfoldedLine.m_lineMaxColumn = unfoldedLine.maxColumn();
+                unfoldedLine.m_lineMaxColumn = maxColumn;
                 i++;
             }
         }
         if (!m_lines.m_readOnly && undo) {
-            u.m_added = text;
-            u.m_addedRange.m_start = m_lines.lineCoordinates(0, 0);
-            u.m_addedRange.m_end = m_lines.lineCoordinates(-1, -1);
-            if (u.m_addedRange.m_start == Invalid || u.m_addedRange.m_end == Invalid)
-                return;
-        }
-        if (!m_lines.m_readOnly && undo) {
+            u.m_addedText = text;
+            u.m_addedPlace = {0, 0};
             u.m_after = m_lines.m_state;
             UndoRecords v;
             v.push_back(u);
             m_lines.addUndo(v);
         }
-        m_lines.colorize();
     }
 
-    void TextEditor::enterCharacter(ImWchar character, bool shift) {
-        if (m_lines.m_readOnly)
+    // This function is deigned to be used on the console.
+    void Lines::appendLine(const std::string &value) {
+        auto text = wolv::util::replaceStrings(wolv::util::preprocessText(value), "\000", ".");
+        if (text.empty())
             return;
-        if (!m_lines.m_codeFoldsDisabled) {
-            auto row = lineIndexToRow(m_lines.m_state.m_cursorPosition.m_line);
-            if (m_lines.m_foldedLines.contains(row)) {
-                auto foldedLine = m_lines.m_foldedLines[row];
-                auto foldedCoords = m_lines.unfoldedToFoldedCoords(m_lines.m_state.m_cursorPosition);
-                if (foldedLine.m_foldedLine.m_chars[foldedCoords.m_column] == '.') {
-                    auto keyCount = foldedLine.m_keys.size();
-                    for (u32 i = 0; i < keyCount; i++) {
-                        if (foldedCoords.m_column >= foldedLine.m_ellipsisIndices[i] &&
-                            foldedCoords.m_column <= foldedLine.m_ellipsisIndices[i] + 3) {
-                            m_lines.openCodeFold(m_lines.m_foldedLines[row].m_keys[i]);
-                            return;
+
+        auto size = this->size();
+        if (size == 1 && m_unfoldedLines[0].empty()) {
+            m_unfoldedLines[0].setLine(text);
+            m_unfoldedLines[0].m_lineIndex = 0;
+        } else
+            insertLine(size, text, false);
+    }
+
+    void TextEditor::appendLine(const std::string &value) {
+        m_lines.appendLine(value);
+        if (m_lines.m_numberOfLinesDisplayed > m_lines.size())
+            m_lines.m_topRowToSet = 0;
+        else
+            m_lines.m_topRowToSet = m_lines.size() - m_lines.m_numberOfLinesDisplayed;
+        m_lines.setFirstRow();
+    }
+
+    void Lines::appendLines(std::vector<std::string> lines) {
+        auto index = size();
+        for (const auto& line : lines) {
+            m_unfoldedLines.emplace_back(line, index);
+            index++;
+        }
+        m_globalRowMaxChanged = true;
+    }
+
+    // Does not check bounds. Should be called from insertLine(i32 index, const std::string &text) or createNewLines() only
+    TextEditor::Line &Lines::createNewLine(i32 index, const std::string &text) {
+
+        TextEditor::Line &result = *m_unfoldedLines.insert(m_unfoldedLines.begin() + index, Line(text, index));
+
+        m_globalRowMaxChanged = true;
+        syncBlockEnds();
+
+        if (isEmpty() || (index == size() && text.empty()))
+            return result;
+
+        result.m_colorized = false;
+
+        return result;
+    }
+
+    void Lines::createNewLines(i32 index, const std::vector<std::string> &lines) {
+        for (const auto& line : lines) {
+            createNewLine(index, line);
+            index++;
+        }
+    }
+
+    void Lines::insertLine(i32 insertIndex, const std::string &text, bool indent) {
+
+        if (insertIndex < 0 || insertIndex > size())
+            return;
+
+        auto &line = createNewLine(insertIndex, text);
+        updateLineInfo();
+        setFlags();
+
+        if (indent) {
+            auto idx = text.find_first_not_of(' ');
+            if (idx == std::string::npos)
+                idx = text.size();
+            auto enclosing = m_codeBlocks.insertBlockLine(insertIndex);
+            if (enclosing != InvalidRange)
+                findIndentBlocksLocally(enclosing);
+            else
+                findIndentBlocks();
+            stateFromFlags();
+            calculateLineIndentations();
+            i64 whitespaceSize = getLineIndentation(insertIndex);
+            if (whitespaceSize >= 0) {
+                auto trimmedLine = line.subLine(idx);
+                line.clear();
+                line.append(std::string(whitespaceSize, ' '));
+                line.append(trimmedLine);
+                m_leadingLineSpaces[insertIndex] = whitespaceSize;
+            } else
+                whitespaceSize = i32(idx);
+
+            auto pos = lineCoordinates(insertIndex, whitespaceSize);
+            setCursorPosition(pos);
+        }
+
+        line.m_colorized = false;
+        m_textChanged = true;
+    }
+
+    i32 Lines::insertTextAt(Coordinates /* inout */ &where, const std::string &value, bool indent) {
+        auto start = lineCoordinates(where);
+        if (start == Invalid)
+            return 0;
+
+        auto &firstLine = m_unfoldedLines[start.m_line];
+        bool lineClosedComment = firstLine.m_chars.contains("*/");
+        bool lineContainedEndif = firstLine.m_chars.contains("#endif");
+        bool lineClosesComment;
+        bool lineContainsEndif;
+
+        auto lines = wolv::util::splitString(value, "\n", false);
+        auto lineCount = (i32) lines.size();
+        Coordinates cursorFinal = start;
+        if (lineCount == 1) {
+            cursorFinal.m_column += (i32) lines[0].size();
+            firstLine.insert(start.m_column, lines[0]);
+            firstLine.m_colorized = false;
+            lines.clear();
+        } else {
+            cursorFinal.m_line += lineCount - 1;
+            cursorFinal.m_column = (i32) lines[lineCount - 1].size();
+            if (firstLine.size() > (u32) start.m_column) {
+                lines[lineCount - 1].append(firstLine.substr(start.m_column));
+                firstLine.erase(start.m_column);
+            }
+            firstLine.append(lines[0]);
+            lines.erase(lines.begin());
+        }
+
+        lineClosesComment = firstLine.m_chars.contains("*/");
+        lineContainsEndif = firstLine.m_chars.contains("#endif");
+        if (!lines.empty()) {
+            for (const auto &line: lines) {
+                if (!lineClosesComment)
+                    lineClosesComment = line.contains("*/");
+                if (!lineContainsEndif)
+                    lineContainsEndif = line.contains("#endif");
+            }
+            createNewLines(start.m_line + 1, lines);
+            updateLineInfo();
+            setFlags();
+
+            if (indent) {
+                auto inserted = insertOrRemoveBlockLines({start.m_line, start.m_line + lineCount - 1}, true);
+                if (inserted != InvalidRange || !inserted.isSingleLine()) {
+                    findIndentBlocksLocally(inserted);
+                    calculateLineIndentations();
+                }
+
+                for (i32 i = 0; i < lineCount; i++) {
+                    auto lineIndex = start.m_line + i;
+                    auto &line = m_unfoldedLines[lineIndex];
+                    auto whitespaceSize = getLineIndentation(lineIndex);
+                    auto leadingSpaces = m_leadingLineSpaces[lineIndex];
+
+                    if (whitespaceSize >= 0) {
+                        if (whitespaceSize > leadingSpaces) {
+                            line.insert(line.begin(), std::string(whitespaceSize - leadingSpaces, ' '));
+                            line.m_colorized = false;
+                        } else if (whitespaceSize < leadingSpaces) {
+                            line.erase(0, leadingSpaces - whitespaceSize);
+                            line.m_colorized = false;
                         }
+                        m_leadingLineSpaces[lineIndex] = whitespaceSize;
                     }
                 }
             }
         }
 
+        if ((!lineClosedComment && lineClosesComment) || (!lineContainedEndif && lineContainsEndif)) {
+            for (auto block : m_codeBlocks.m_blocks) {
+                if (block.contains(start) && block != s_globalScope) {
+                    colorizeLines(block.m_start.m_line, -1);
+                    break;
+                } else if (block == s_globalScope) {
+                    colorizeLines(start.m_line, -1);
+                }
+            }
+        }
+        m_textChanged = true;
+        setCursorPosition(cursorFinal);
+        setSelection({cursorFinal, cursorFinal});
+        return lineCount;
+    }
+
+    void Lines::insertText(const std::string &value) {
+        insertTextAt(m_state.m_cursorPosition, value);
+
+        refreshSearchResults();
+    }
+
+    void Lines::insertTab(bool shift) {
+        if (m_readOnly)
+            return;
+
+        resetCursorBlinkTime();
+        openFoldsWhenTyping();
+
         UndoRecord u;
+        u.m_before = m_state;
+        ON_SCOPE_EXIT {
+                          u.m_after = m_state;
+                          UndoRecords v;
+                          v.push_back(u);
+                          addUndo(v);
+                      };
 
-        u.m_before =m_lines. m_state;
+        if (hasSelection()) {
 
-        m_lines.resetCursorBlinkTime();
+            auto start = m_state.m_selection.m_start;
+            auto end = m_state.m_selection.m_end;
+            auto originalEnd = end;
 
-        if (m_lines.hasSelection()) {
-            if (character == '\t') {
+            start.m_column = 0;
 
-                auto start = m_lines.m_state.m_selection.m_start;
-                auto end = m_lines.m_state.m_selection.m_end;
-                auto originalEnd = end;
+            if (end.m_column == 0 && end.m_line > 0)
+                --end.m_line;
+            if (end.m_line >= (i32) getGlobalRowMax())
+                end.m_line = isEmpty() ? 0 : (i32) getGlobalRowMax();
+            end.m_column = lineMaxColumn(end.m_line);
 
-                start.m_column = 0;
+            auto removedRange = Range(start, end);
+            u.m_removedPlace = start;
+            u.m_removedText = getRange(removedRange);
 
-                if (end.m_column == 0 && end.m_line > 0)
-                    --end.m_line;
-                if (end.m_line >= (i32) m_lines.getGlobalRowMax())
-                    end.m_line = m_lines.isEmpty() ? 0 : (i32) m_lines.getGlobalRowMax();
-                end.m_column = m_lines.lineMaxColumn(end.m_line);
+            bool modified = false;
 
-                u.m_removedRange = Range(start, end);
-                u.m_removed = m_lines.getRange(u.m_removedRange);
+            for (i32 i = start.m_line; i <= end.m_line; i++) {
+                auto &line = m_unfoldedLines[i];
+                if (shift) {
+                    if (!line.empty()) {
+                        auto index = line.m_chars.find_first_not_of(' ', 0);
+                        if (index == std::string::npos)
+                            index = line.size() - 1;
+                        if (index == 0) continue;
+                        u64 spacesToRemove  = index % (u64) m_tabSize;
+                        if (spacesToRemove == 0) spacesToRemove = m_tabSize;
 
-                bool modified = false;
-
-                for (i32 i = start.m_line; i <= end.m_line; i++) {
-                    auto &line = m_lines.m_unfoldedLines[i];
-                    if (shift) {
-                        if (!line.empty()) {
-                            auto index = line.m_chars.find_first_not_of(' ', 0);
-                            if (index == std::string::npos)
-                                index = line.size() - 1;
-                            if (index == 0) continue;
-                            u64 spacesToRemove = (index % (u64) m_tabSize) ? (index % (u64) m_tabSize) : (u64) m_tabSize;
-                            spacesToRemove = std::min(spacesToRemove, line.size());
-                            line.erase(line.begin(), spacesToRemove);
-                            line.m_colorized = false;
-                            modified = true;
-                        }
-                    } else {
-                        auto spacesToInsert = m_tabSize - (start.m_column % m_tabSize);
-                        std::string spaces(spacesToInsert, ' ');
-                        line.insert(line.begin(), spaces.begin(), spaces.end());
+                        spacesToRemove = std::min(spacesToRemove, (u64) line.size());
+                        line.erase(line.begin(), spacesToRemove);
                         line.m_colorized = false;
                         modified = true;
                     }
-                }
-
-                if (modified) {
-                    Coordinates rangeEnd;
-                    if (originalEnd.m_column != 0) {
-                        end = m_lines.lineCoordinates(end.m_line, -1);
-                        if (end == Invalid)
-                            return;
-                        rangeEnd = end;
-                        u.m_added = m_lines.getRange(Range(start, end));
-                    } else {
-                        end = m_lines.lineCoordinates(originalEnd.m_line, 0);
-                        rangeEnd = m_lines.lineCoordinates(end.m_line - 1, -1);
-                        if (end == Invalid || rangeEnd == Invalid)
-                            return;
-                        u.m_added = m_lines.getRange(Range(start, rangeEnd));
-                    }
-
-                    u.m_addedRange = Range(start, rangeEnd);
-                    u.m_after = m_lines.m_state;
-
-                    m_lines.m_state.m_selection = Range(start, end);
-                    UndoRecords v;
-                    v.push_back(u);
-                    m_lines.addUndo(v);
-
-                    m_lines.m_textChanged = true;
-
-                    m_lines.ensureCursorVisible();
-                }
-
-                return;
-            }    // c == '\t'
-            else {
-                u.m_removed = m_lines.getSelectedText();
-                u.m_removedRange = Range(m_lines.m_state.m_selection);
-                m_lines.deleteSelection();
-            }
-        }    // HasSelection
-
-        auto coord = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-        u.m_addedRange.m_start = coord;
-
-        if (m_lines.m_unfoldedLines.empty())
-            m_lines.m_unfoldedLines.emplace_back();
-
-        if (character == '\n') {
-            m_lines.insertLine(coord.m_line + 1);
-            m_lines.updateLinesSize();
-            auto &line = m_lines.m_unfoldedLines[coord.m_line];
-            auto &newLine = m_lines.m_unfoldedLines[coord.m_line + 1];
-
-            if (m_lines.m_languageDefinition.m_autoIndentation)
-                newLine.append(std::string(m_lines.m_leadingLineSpaces[coord.m_line], ' '));
-
-            const u64 whitespaceSize = newLine.size();
-            i32 charStart;
-            i32 charPosition;
-            auto charIndex = m_lines.lineCoordsIndex(coord);
-            if (charIndex < (i32) whitespaceSize && m_lines.m_languageDefinition.m_autoIndentation) {
-                charStart = (i32) whitespaceSize;
-                charPosition = charIndex;
-            } else {
-                charStart = charIndex;
-                charPosition = (i32) whitespaceSize;
-            }
-            newLine.insert(newLine.end(), line.begin() + charStart, line.end());
-            line.erase(line.begin() + charStart,(u64) -1);
-            line.m_colorized = false;
-            m_lines.setCursorPosition(m_lines.lineIndexCoords(coord.m_line + 2, charPosition), false);
-            u.m_added = (char) character + std::string(charPosition, ' ');
-            u.m_addedRange.m_end = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-        } else if (character == '\t') {
-            auto &line = m_lines.m_unfoldedLines[coord.m_line];
-            auto charIndex = m_lines.lineCoordsIndex(coord);
-
-            if (!shift) {
-                auto spacesToInsert = m_tabSize - (charIndex % m_tabSize);
-                std::string spaces(spacesToInsert, ' ');
-                line.insert(line.begin() + charIndex, spaces.begin(), spaces.end());
-                line.m_colorized = false;
-                m_lines.setCursorPosition(m_lines.lineIndexCoords(coord.m_line + 1, charIndex + spacesToInsert), false);
-                u.m_added = spaces;
-                u.m_addedRange.m_end = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-            } else {
-                auto spacesToRemove = (charIndex % m_tabSize);
-                if (spacesToRemove == 0) spacesToRemove = m_tabSize;
-                spacesToRemove = std::min(spacesToRemove, (i32) line.size());
-                auto spacesRemoved = 0;
-                for (i32 j = 0; j < spacesToRemove; j++) {
-                    if (*(line.begin() + (charIndex - 1)) == ' ') {
-                        line.erase(line.begin() + (charIndex - 1));
-                        charIndex -= 1;
-                        spacesRemoved++;
-                    }
-                }
-                std::string spaces(spacesRemoved, ' ');
-                u.m_removed = spaces;
-                u.m_removedRange = Range(lineCoordinates( coord.m_line, charIndex), lineCoordinates( coord.m_line, charIndex + spacesRemoved));
-                line.m_colorized = false;
-                m_lines.setCursorPosition(m_lines.lineIndexCoords(coord.m_line + 1, std::max(0, charIndex)), false);
-            }
-            u.m_addedRange.m_end = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-        } else {
-            std::string buf;
-            imTextCharToUtf8(buf, character);
-            if (!buf.empty()) {
-                auto &line = m_lines.m_unfoldedLines[coord.m_line];
-                auto charIndex = m_lines.lineCoordsIndex(coord);
-
-                if (m_overwrite && charIndex < (i32) line.size()) {
-                    i64 column = coord.m_column;
-                    std::string c = line[column];
-                    auto charCount = stringCharacterCount(c);
-                    auto d = c.size();
-
-                    u.m_removedRange = Range(m_lines.m_state.m_cursorPosition, m_lines.lineIndexCoords(coord.m_line + 1, coord.m_column + charCount));
-                    u.m_removed = std::string(line.m_chars.begin() + charIndex, line.m_chars.begin() + charIndex + d);
-                    line.erase(line.begin() + charIndex, d);
+                } else {
+                    auto spacesToInsert = m_tabSize - (start.m_column % m_tabSize);
+                    std::string spaces(spacesToInsert, ' ');
+                    line.insert(line.begin(), spaces.begin(), spaces.end());
                     line.m_colorized = false;
+                    modified = true;
                 }
-                auto charCount = stringCharacterCount(buf);
-                if (buf == "{")
-                    buf += "}";
-                else if (buf == "[")
-                    buf += "]";
-                else if (buf == "(")
-                    buf += ")";
-                if ((buf == "}" || buf == "]" || buf == ")") && buf == line.substr(charIndex, charCount))
-                    buf = "";
+            }
 
-                if (buf == "\"") {
-                    if (buf == line.substr(charIndex, charCount)) {
-                        if (line.m_colors[charIndex + 1] == (char) PaletteIndex::StringLiteral)
-                            buf += "\"";
-                        else
-                            buf = "";
-                    } else
-                        buf += "\"";
-                }
-
-                if (buf == "'") {
-                    if (buf == line.substr(charIndex, charCount)) {
-                        if (line.m_colors[charIndex + 1] == (char) PaletteIndex::CharLiteral)
-                            buf += "'";
-                        else
-                            buf = "";
-                    } else
-                        buf += "'";
+            if (modified) {
+                Coordinates rangeEnd;
+                if (originalEnd.m_column != 0) {
+                    end = lineCoordinates(end.m_line, -1);
+                    if (end == Invalid)
+                        return;
+                    rangeEnd = end;
+                    u.m_addedText = getRange(Range(start, end));
+                } else {
+                    end = lineCoordinates(originalEnd.m_line, 0);
+                    rangeEnd = lineCoordinates(end.m_line - 1, -1);
+                    if (end == Invalid || rangeEnd == Invalid)
+                        return;
+                    u.m_addedText = getRange(Range(start, rangeEnd));
                 }
 
-                line.insert(line.begin() + charIndex, buf.begin(), buf.end());
-                line.m_colorized = false;
-                u.m_added = buf;
-                u.m_addedRange.m_end = m_lines.lineIndexCoords(coord.m_line + 1, charIndex + buf.size());
-                m_lines.setCursorPosition(m_lines.lineIndexCoords(coord.m_line + 1, charIndex + charCount), false);
-            } else
-                return;
+                u.m_addedPlace = start;
+
+                m_state.m_selection = Range(start, end);
+
+                m_textChanged = true;
+                ensureCursorVisible();
+            }
+            return;
         }
 
-        u.m_after = m_lines.m_state;
-        m_lines.m_textChanged = true;
+        auto coord = lineCoordinates(m_state.m_cursorPosition);
+        u.m_addedPlace = coord;
+
+        if (m_unfoldedLines.empty())
+            m_unfoldedLines.emplace_back();
+
+        auto &line = m_unfoldedLines[coord.m_line];
+        auto charIndex = lineCoordsIndex(coord);
+        if (!shift) {
+            auto spacesToInsert = m_tabSize - (charIndex % m_tabSize);
+            std::string spaces(spacesToInsert, ' ');
+            line.insert(line.begin() + charIndex, spaces.begin(), spaces.end());
+            line.m_colorized = false;
+            setCursorPosition(lineIndexCoords(coord.m_line + 1, charIndex + spacesToInsert), false);
+            u.m_addedText = spaces;
+        } else {
+            auto spacesToRemove = (charIndex % m_tabSize);
+            if (spacesToRemove == 0) spacesToRemove = m_tabSize;
+            spacesToRemove = std::min(spacesToRemove, (i32) line.size());
+            auto removedSpaceCount = 0;
+            for (i32 j = 0; j < spacesToRemove; j++) {
+                if (*(line.begin() + (charIndex - 1)) == ' ') {
+                    line.erase(line.begin() + (charIndex - 1));
+                    charIndex -= 1;
+                    removedSpaceCount++;
+                }
+            }
+            std::string removedSpaces(removedSpaceCount, ' ');
+            u.m_removedText = removedSpaces;
+            u.m_removedPlace = lineCoordinates(coord.m_line, charIndex);
+            line.m_colorized = false;
+            setCursorPosition(lineIndexCoords(coord.m_line + 1, std::max(0, charIndex)), false);
+        }
+        m_textChanged = true;
+
+        refreshSearchResults();
+        ensureCursorVisible();
+    }
+
+    void Lines::insertNewline() {
+        if (m_readOnly)
+            return;
+
+        resetCursorBlinkTime();
+        openFoldsWhenTyping();
 
         UndoRecords v;
-        v.push_back(u);
-        m_lines.addUndo(v);
-        m_lines.colorize();
-        m_lines.refreshSearchResults();
-        m_lines.ensureCursorVisible();
-    }
+        UndoRecord u;
 
-    void TextEditor::Lines::refreshSearchResults() {
-        std::string findWord = m_findReplaceHandler.getFindWord();
-        if (!findWord.empty()) {
-            m_findReplaceHandler.resetMatches();
-            m_findReplaceHandler.findAllMatches(this, findWord);
+        ON_SCOPE_EXIT {
+                          u.m_after = m_state;
+                          v.push_back(u);
+                          addUndo(v);
+                      };
+
+        if (hasSelection()) {
+            u.m_before = m_state;
+            u.m_removedText = getSelectedText();
+            u.m_removedPlace = m_state.m_selection.m_start;
+            deleteSelection();
+            u.m_after = m_state;
+            v.push_back(u);
+            u.clear();
         }
+        auto coord = lineCoordinates(m_state.m_cursorPosition);
+        u.m_before = m_state;
+        u.m_addedPlace = coord;
+
+        if (m_unfoldedLines.empty())
+            m_unfoldedLines.emplace_back();
+
+        auto &line = m_unfoldedLines[coord.m_line];
+        line.m_colorized = false;
+        auto columnIndex = lineCoordsIndex(coord);
+        auto leadingLineSpaces = m_leadingLineSpaces[coord.m_line];
+
+        if (columnIndex <= leadingLineSpaces) {
+            if (line.size() > (u32) leadingLineSpaces) {
+                insertLine(coord.m_line, "");
+                m_state.m_cursorPosition = lineIndexCoords(coord.m_line + 2, coord.m_column);
+            } else
+                insertLine(coord.m_line + 1, "");
+        } else if (columnIndex == line.maxColumn()) {
+            insertLine(coord.m_line + 1, "");
+        } else {
+            auto toInsert = line.substr(columnIndex, (u64) -1);
+            line.erase(line.begin() + columnIndex, (u64) -1);
+            insertLine(coord.m_line + 1, toInsert);
+        }
+        u.m_addedText = "\n" + std::string(m_leadingLineSpaces[coord.m_line + 1], ' ');
+
+        m_textChanged = true;
+        refreshSearchResults();
+        ensureCursorVisible();
     }
 
-    void TextEditor::Lines::insertText(const std::string &value) {
-        insertText(value.c_str());
-    }
-
-    void TextEditor::Lines::insertText(const char *value) {
-        if (value == nullptr)
+    void Lines::insertCharacter(ImWchar character) {
+        if (m_readOnly)
             return;
 
-        insertTextAtCursor(value);
+        resetCursorBlinkTime();
+        openFoldsWhenTyping();
 
-        refreshSearchResults();
-        colorize();
-    }
+        UndoRecords v;
+        UndoRecord u;
 
-    void TextEditor::Lines::deleteSelection() {
+        ON_SCOPE_EXIT {
+                          addUndo(v);
+                      };
 
-        if (m_state.m_selection.m_end == m_state.m_selection.m_start)
+        if (hasSelection()) {
+            u.m_before = m_state;
+            u.m_removedText = getSelectedText();
+            u.m_removedPlace = m_state.m_selection.m_start;
+            deleteSelection();
+            u.m_after = m_state;
+            v.push_back(u);
+            u.clear();
+        }
+
+        auto coord = lineCoordinates(m_state.m_cursorPosition);
+
+        if (m_unfoldedLines.empty())
+            m_unfoldedLines.emplace_back();
+
+        std::string buf;
+        imTextCharToUtf8(buf, character);
+        if (buf.empty())
             return;
 
-        deleteRange(m_state.m_selection);
+        auto &line = m_unfoldedLines[coord.m_line];
+        auto charIndex = lineCoordsIndex(coord);
+        bool inCommentOrString;
+        auto tmpCoord = Coordinates(coord.m_line, charIndex);
+        inCommentOrString = this->inCommentOrString(tmpCoord);
 
-        setSelection(Range(m_state.m_selection.m_start, m_state.m_selection.m_start));
-        setCursorPosition(m_state.m_selection.m_start, false);
+        if (m_overwrite && charIndex < (i32) line.size()) {
+            u.m_before = m_state;
+            i64 column = coord.m_column;
+            std::string c = line[column];
+            auto d = c.size();
+
+            u.m_removedPlace = m_state.m_cursorPosition;
+            u.m_removedText = std::string(line.m_chars.begin() + charIndex, line.m_chars.begin() + charIndex + d);
+            line.erase(line.begin() + charIndex, d);
+            u.m_after = m_state;
+            line.m_colorized = false;
+            v.push_back(u);
+            u.clear();
+        }
+        u.m_before = m_state;
+        u.m_addedPlace = coord;
+        auto charCount = stringCharacterCount(buf);
+        bool stepBack =  false;
+        if (m_autocompleteDelimiters && !inCommentOrString) {
+            if (buf.size() == 1 && s_openDelimiters.contains(buf)) {
+                auto idx = s_openDelimiters.find(buf);
+                if (idx != std::string::npos) {
+                    buf += s_closeDelimiters[idx];
+                    stepBack = true;
+                }
+            }
+            if (buf.size() == 1 && s_closeDelimiters.contains(buf) && buf == line.substr(charIndex, charCount))
+                buf = "";
+
+            std::map<char, char> quotes = {{'\"', (char) PaletteIndex::StringLiteral},
+                                           {'\'', (char) PaletteIndex::CharLiteral}};
+            for (auto [quote, color]: quotes) {
+                if (buf[0] == quote) {
+                    if ((buf != line.substr(charIndex, charCount) || line.m_colors[charIndex + 1] == color))  {
+                        buf += quote;
+                        stepBack = true;
+                    } else
+                        buf = "";
+                    break;
+                }
+            }
+        }
+        bool lineClosedComment = line.m_chars.contains("*/");
+        bool lineContainedEndif = line.m_chars.contains("#endif");
+        auto lineCopy = line.m_chars;
+        lineCopy.insert(charIndex, buf);
+        bool lineClosesComment = lineCopy.contains("*/");
+        bool lineContainsEndif = lineCopy.contains("#endif");
+        bool found = false;
+        i32 targetIndentation = 0;
+        if ((m_languageDefinition.m_autoIndentation && s_closeDelimiters.contains(buf[0]) && !inCommentOrString) ||
+            (!lineClosedComment && lineClosesComment) || (!lineContainedEndif && lineContainsEndif)) {
+
+            auto idx = s_closeDelimiters.find(buf[0]);
+            Range block;
+            for (auto currentBlock: m_codeBlocks.m_blocks) {
+                Flags flags(at(currentBlock.m_start, Line::LinePart::Flags, LineType::Unfolded));
+                bool blockIsBlockComment = flags.m_commentDirectiveFlags.isBlockComment() && !lineClosedComment && lineClosesComment;
+                bool blockIsDeactivated = flags.m_commentDirectiveFlags.isDeactivatedDirective() && !lineContainedEndif && lineContainsEndif;
+                if (currentBlock.contains(coord) && m_codeBlocks.m_actionable.contains(currentBlock) && ((m_codeBlocks.m_actionable[currentBlock]
+                                                                                                          && idx != std::string::npos && m_codeBlocks.m_delimiters[currentBlock].first[0] == s_openDelimiters[idx]) ||
+                                                                                                         (!m_codeBlocks.m_actionable[currentBlock] && (blockIsBlockComment || blockIsDeactivated)))) {
+                    block = currentBlock;
+                    found = true;
+                    break;
+                }
+            }
+
+            if (found) {
+                auto delimiters = m_codeBlocks.m_delimiters[block];
+                delimiters.second = buf;
+                auto delimiterRange = m_codeBlocks.m_delimiterRanges[block];
+                delimiterRange.m_end = coord;
+                m_codeBlocks.remove(block);
+                block.m_end = coord;
+                m_codeBlocks.insert(block, true, delimiters, delimiterRange, this);
+                targetIndentation = m_leadingLineSpaces[block.m_start.m_line];
+                if (m_lineIndentation.size() > (u32) coord.m_line)
+                    m_lineIndentation[coord.m_line] = m_lineIndentation[block.m_start.m_line];
+            }
+        }
+
+        insertTextAt(coord, buf, true);
+        auto currentIndentation = m_leadingLineSpaces[coord.m_line];
+        if (found) {
+            if (targetIndentation < currentIndentation)
+                line.erase(line.begin(), currentIndentation - targetIndentation);
+            else if (currentIndentation < targetIndentation)
+                line.insert(line.begin(), std::string(targetIndentation - currentIndentation, ' '));
+        }
+        if (stepBack)
+            m_state.m_cursorPosition.m_column -= 1;
+        u.m_addedText = buf;
+        u.m_after = m_state;
+        v.push_back(u);
+        u.clear();
+
+        u.m_after = m_state;
+        v.push_back(u);
+        m_textChanged = true;
         refreshSearchResults();
-        colorize();
+        ensureCursorVisible();
     }
 
     void TextEditor::deleteChar() {
@@ -642,8 +644,8 @@ namespace hex::ui {
         u.m_before = m_lines.m_state;
 
         if (m_lines.hasSelection()) {
-            u.m_removed = m_lines.getSelectedText();
-            u.m_removedRange = m_lines.m_state.m_selection;
+            u.m_removedText = m_lines.getSelectedText();
+            u.m_removedPlace = m_lines.m_state.m_selection.m_start;
             m_lines.deleteSelection();
         } else {
             auto pos = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
@@ -654,9 +656,9 @@ namespace hex::ui {
                 if (pos.m_line == m_lines.size() - 1)
                     return;
 
-                u.m_removed = '\n';
-                u.m_removedRange.m_start = u.m_removedRange.m_end = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-                advance(u.m_removedRange.m_end);
+                u.m_removedText = '\n';
+                u.m_removedPlace = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
+                advance(u.m_removedPlace);
 
                 auto &nextLine = m_lines.m_unfoldedLines[pos.m_line + 1];
                 line.insert(line.end(), nextLine.begin(), nextLine.end());
@@ -665,9 +667,8 @@ namespace hex::ui {
 
             } else {
                 i64 charIndex = m_lines.lineCoordsIndex(pos);
-                u.m_removedRange.m_start = u.m_removedRange.m_end = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-                u.m_removedRange.m_end.m_column++;
-                u.m_removed = m_lines.getRange(u.m_removedRange);
+                u.m_removedPlace = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
+                u.m_removedText = m_lines.getRange({u.m_removedPlace,u.m_removedPlace+Coordinates(0, 1)});
 
                 auto d = utf8CharLength(line[charIndex][0]);
                 line.erase(line.begin() + charIndex, d);
@@ -675,8 +676,6 @@ namespace hex::ui {
             }
 
             m_lines.m_textChanged = true;
-
-            m_lines.colorize();
         }
 
         u.m_after = m_lines.m_state;
@@ -686,89 +685,451 @@ namespace hex::ui {
         m_lines.refreshSearchResults();
     }
 
-    void TextEditor::backspace() {
-        m_lines.resetCursorBlinkTime();
-        if (m_lines.isEmpty() || m_lines.m_readOnly)
+    void Lines::backspace(bool undoSelectionFromState) {
+        resetCursorBlinkTime();
+        if (isEmpty() || m_readOnly)
             return;
 
         UndoRecord u;
-        u.m_before = m_lines.m_state;
-
-        if (m_lines.hasSelection()) {
-            u.m_removed = m_lines.getSelectedText();
-            u.m_removedRange = m_lines.m_state.m_selection;
-            m_lines.deleteSelection();
-        } else {
-            auto pos = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-            auto &line = m_lines.m_unfoldedLines[pos.m_line];
-
-            if (pos.m_column == 0) {
-                if (pos.m_line == 0)
-                    return;
-
-                u.m_removed = '\n';
-                u.m_removedRange.m_start = u.m_removedRange.m_end = m_lines.lineCoordinates(pos.m_line - 1, -1);
-                advance(u.m_removedRange.m_end);
-
-                auto &prevLine = m_lines.m_unfoldedLines[pos.m_line - 1];
-                auto prevSize = prevLine.maxColumn();
-                if (prevSize == 0)
-                    prevLine = line;
-                else
-                    prevLine.insert(prevLine.end(), line.begin(), line.end());
-                prevLine.m_colorized = false;
-
-
-                ErrorMarkers errorMarker;
-                for (auto &i: m_lines.m_errorMarkers)
-                    errorMarker.insert(ErrorMarkers::value_type(i.first.m_line - 1 == m_lines.m_state.m_cursorPosition.m_line ? m_lines.lineCoordinates(i.first.m_line - 1, i.first.m_column) : i.first, i.second));
-                m_lines.m_errorMarkers = std::move(errorMarker);
-                m_lines.removeLine(m_lines.m_state.m_cursorPosition.m_line);
-                m_lines.m_state.m_cursorPosition.m_line--;
-                m_lines.m_state.m_cursorPosition.m_column = prevSize;
-            } else {
-                pos.m_column -= 1;
-                i64 column = pos.m_column;
-                std::string charToRemove = line[column];
-                if (pos.m_column < (i32) line.size() - 1) {
-                    std::string charToRemoveNext = line[column + 1];
-                    if (charToRemove == "{" && charToRemoveNext == "}") {
-                        charToRemove += "}";
-                        m_lines.m_state.m_cursorPosition.m_column += 1;
-                    } else if (charToRemove == "[" && charToRemoveNext == "]") {
-                        charToRemove += "]";
-                        m_lines.m_state.m_cursorPosition.m_column += 1;
-                    } else if (charToRemove == "(" && charToRemoveNext == ")") {
-                        charToRemove += ")";
-                        m_lines.m_state.m_cursorPosition.m_column += 1;
-                    } else if (charToRemove == "\"" && charToRemoveNext == "\"") {
-                        charToRemove += "\"";
-                        m_lines.m_state.m_cursorPosition.m_column += 1;
-                    } else if (charToRemove == "'" && charToRemoveNext == "'") {
-                        charToRemove += "'";
-                        m_lines.m_state.m_cursorPosition.m_column += 1;
-                    }
-                }
-                u.m_removedRange = Range(pos, m_lines.m_state.m_cursorPosition);
-                u.m_removed = charToRemove;
-                auto charStart = m_lines.lineCoordsIndex(pos);
-                auto charEnd = m_lines.lineCoordsIndex(m_lines.m_state.m_cursorPosition);
-                line.erase(line.begin() + charStart, charEnd - charStart);
-                m_lines.m_state.m_cursorPosition = pos;
-                line.m_colorized = false;
-            }
-
-            m_lines.m_textChanged = true;
-
-            m_lines.ensureCursorVisible();
-            m_lines.colorize();
+        if (undoSelectionFromState)
+            u.m_before = m_state;
+        else {
+            u.m_before.m_cursorPosition = m_state.m_cursorPosition;
+            u.m_before.m_selection = {m_state.m_cursorPosition,m_state.m_cursorPosition};
         }
 
-        u.m_after = m_lines.m_state;
-        UndoRecords v;
-        v.push_back(u);
-        m_lines.addUndo(v);
-        m_lines.refreshSearchResults();
+        bool indent = m_languageDefinition.m_autoIndentation;
+
+        ON_SCOPE_EXIT {
+                          u.m_after = m_state;
+                          m_textChanged = true;
+                          UndoRecords v;
+                          v.push_back(u);
+                          addUndo(v);
+                          refreshSearchResults();
+                      };
+
+        if (hasSelection()) {
+            u.m_removedText = getSelectedText();
+            u.m_removedPlace = m_state.m_selection.m_start;
+            deleteSelection();
+        } else {
+            auto pos = lineCoordinates(m_state.m_cursorPosition);
+            auto &line = m_unfoldedLines[pos.m_line];
+            auto charIndex = lineCoordsIndex(pos);
+            if (!indent) {
+                if (charIndex > 0) {
+                    u.m_removedText = line.substr(charIndex - 1, 1);
+                    u.m_removedPlace = lineCoordinates(pos.m_line, charIndex - 1);
+                    line.erase(line.begin() + (charIndex - 1), 1);
+                    m_state.m_cursorPosition.m_column--;
+                    line.m_colorized = false;
+                    return;
+                }
+                if (pos.m_line > 0) {
+                    u.m_removedText = "\n";
+                    u.m_removedPlace = lineCoordinates(pos.m_line - 1, -1);
+                    auto &previousLine = m_unfoldedLines[pos.m_line-1];
+                    auto cursorIndex = previousLine.size();
+                    previousLine.append(line);
+                    previousLine.m_colorized = false;
+                    removeLine(pos.m_line);
+                    m_state.m_cursorPosition.m_line--;
+                    m_state.m_cursorPosition.m_column = cursorIndex;
+                    return;
+                }
+                return;
+            }
+
+            calculateLineIndentations();
+            auto indentSize = std::floor(m_lineIndentation[pos.m_line]) * m_tabSize;
+            auto leadingLineSpaces = m_leadingLineSpaces[pos.m_line];
+            // cursor is amid leading spaces
+            if (charIndex <= leadingLineSpaces) {
+                // line is over-indented
+                if (indentSize < leadingLineSpaces) {
+                    auto spacesToRemove = leadingLineSpaces - indentSize;
+                    u.m_removedText = std::string(spacesToRemove, ' ');
+                    u.m_removedPlace = lineCoordinates(pos.m_line, indentSize);
+                    line.erase(line.begin() + indentSize, spacesToRemove);
+                    m_state.m_cursorPosition.m_column = indentSize;
+                    m_leadingLineSpaces[pos.m_line] = indentSize;
+                    // indentSize >= leadingLineSpaces
+                } else {
+                    auto spacesToRemove = std::string(leadingLineSpaces, ' ');
+                    // move line to previous line if it exists
+                    if (pos.m_line > 0) {
+                        auto &previousLine = m_unfoldedLines[pos.m_line - 1];
+                        // if previous line is more than just spaces move current line to its end and remove current line.
+                        if (auto idx = previousLine.m_chars.find_first_not_of(' ', 0); idx != std::string::npos) {
+                            u.m_removedText = "\n" + spacesToRemove;
+                            u.m_removedPlace = lineCoordinates(pos.m_line - 1, -1);
+                            setCursorPosition(u.m_removedPlace, false);
+
+                            previousLine.append(line.subLine(leadingLineSpaces));
+                            removeLine(pos.m_line);
+                        }  else {
+                            u.m_removedText = m_unfoldedLines[pos.m_line - 1].m_chars + "\n";
+                            u.m_removedPlace = selectLineRange(pos.m_line - 1).m_start;
+                            removeLine(pos.m_line - 1);
+
+                            i32 spacesToAdd = indentSize - leadingLineSpaces;
+                            if (spacesToAdd != 0) {
+                                auto spacesToInsert = std::string(spacesToAdd, ' ');
+                                previousLine.insert(previousLine.begin(), spacesToInsert.begin(), spacesToInsert.end());
+                                m_state.m_cursorPosition.m_column = indentSize;
+                                u.m_addedText = spacesToInsert;
+                                u.m_addedPlace = lineCoordinates(pos.m_line - 1, 0);
+                            }
+                            if (pos.m_line < (i32) m_unfoldedLines.size())
+                                m_leadingLineSpaces[pos.m_line] = indentSize;
+
+                            m_state.m_cursorPosition.m_line -= 1;
+                        }
+                        // We are at the first line
+                    } else {
+                        i32 spacesToDelete = leadingLineSpaces;
+                        line.erase(line.begin(), spacesToDelete);
+                        u.m_removedText += std::string(spacesToDelete, ' ');
+                        auto start = lineCoordinates(pos.m_line, 0);
+                        u.m_removedPlace = start;
+                        m_leadingLineSpaces[pos.m_line] = 0;
+                    }
+                }
+                // cursor is amid text
+            } else {
+                pos.m_column -= 1;
+                i64 columnIndex = lineCoordsIndex(pos);
+                std::string charToRemove = line[columnIndex];
+                if (pos.m_column < (i32) line.size() - 1 && m_autocompleteDelimiters) {
+                    std::string charToRemoveNext = line[columnIndex + 1];
+                    std::string openDelimiters = s_openDelimiters + "\"'";
+                    std::string closeDelimiters = s_closeDelimiters + "\"'";
+                    if (openDelimiters.contains(charToRemove)) {
+                        auto idx = openDelimiters.find(charToRemove);
+                        if (idx != std::string::npos && charToRemoveNext == std::string(1, closeDelimiters[idx])) {
+                            charToRemove += charToRemoveNext;
+                            m_state.m_cursorPosition.m_column += 1;
+                        }
+                    }
+                }
+                u.m_removedPlace = pos;
+                u.m_removedText = charToRemove;
+                auto charStart = lineCoordsIndex(pos);
+                auto charEnd = lineCoordsIndex(m_state.m_cursorPosition);
+                line.erase(line.begin() + charStart, charEnd - charStart);
+                m_state.m_cursorPosition = pos;
+            }
+            m_textChanged = true;
+            line.m_colorized = false;
+            ensureCursorVisible();
+        }
+    }
+
+
+    void Lines::deleteRange(const Range &rangeToDelete) {
+        if (m_readOnly)
+            return;
+        Range selection = lineCoordinates(const_cast<Range &>(rangeToDelete));
+
+        if (selection.isSingleLine()) {
+            auto columns = selection.getSelectedColumns(this);
+            auto &line = m_unfoldedLines[selection.m_start.m_line];
+            line.erase(columns.m_start, columns.m_end - columns.m_start);
+        } else {
+            auto lines = selection.getSelectedLines();
+            auto &firstLine = m_unfoldedLines[lines.m_start];
+            auto &lastLine = m_unfoldedLines[lines.m_end];
+            auto firstColumn = selection.m_start.m_column;
+            auto lastColumn = selection.m_end.m_column;
+            firstLine.erase(firstColumn, -1);
+            lastLine.erase(0, lastColumn);
+
+            if (!lastLine.empty()) {
+                firstLine.insert(firstLine.end(), lastLine.begin(), lastLine.end());
+                firstLine.m_colorized = false;
+            }
+            if (lines.m_start + 1 < lines.m_end)
+                removeLines(Interval(lines.m_start + 1, lines.m_end));
+            else
+                removeLine(lines.m_end);
+            m_globalRowMaxChanged = true;
+        }
+
+        m_textChanged = true;
+    }
+
+    void TextEditor::deleteWordLeft() {
+        const auto wordEnd = getCursorPosition();
+        setSelection(Range(m_lines.findPreviousWord(wordEnd), wordEnd));
+        backspace(false);
+    }
+
+    void TextEditor::deleteWordRight() {
+        const auto wordStart = getCursorPosition();
+        setSelection(Range(wordStart, m_lines.findNextWord(wordStart)));
+        backspace(false);
+    }
+
+    void Lines::removeLines(Interval lines) {
+
+        // use clamp to ensure valid results instead of assert.
+        auto start = std::clamp(lines.m_start, 0, size() - 1);
+        auto end = std::clamp(lines.m_end, 0, size() - 1);
+
+        m_unfoldedLines.erase(m_unfoldedLines.begin() + start, m_unfoldedLines.begin() + end + 1);
+        syncBlockEnds();
+
+        auto linesToUpdate = insertOrRemoveBlockLines(lines, false);
+        if (linesToUpdate != InvalidRange)
+            findIndentBlocksLocally(linesToUpdate);
+        stateFromFlags();
+        updateLineInfo();
+        m_textChanged = true;
+        m_globalRowMaxChanged = true;
+    }
+
+    void Lines::removeLine(i32 index) {
+        removeLines(Interval(index, index));
+    }
+
+    void Lines::calculateLineIndentations() {
+        m_lineIndentation.clear();
+        m_lineIndentation.resize(size(), -1);
+        StringPair delimiters = {"", ""};
+        m_codeBlocks.insert(s_globalScope, false, delimiters, s_globalScope, this);
+        m_codeBlocks.setBlocksContained();
+        if (m_codeBlocks.m_contained.contains(s_globalScope)) {
+            auto blocks = m_codeBlocks.m_contained[s_globalScope];
+            for (auto &block: blocks)
+                setLineIndentationForBlock(block, 0);
+        }
+        setLineIndentationForBlockInterior(s_globalScope, 0, true);
+    }
+
+    void Lines::setLineIndentationForBlock(const Range &block, i32 indentation) {
+        i32 linesStart = block.m_start.m_line;
+
+        if (m_lineIndentation[linesStart] == -1)
+            m_lineIndentation[linesStart] = indentation;
+
+        if (block.m_end.m_line != s_largestI32) {
+            i32 linesEnd = block.m_end.m_line;
+            auto delimiter = m_codeBlocks.m_delimiters[block].first;
+            if ((delimiter == "if" || delimiter == "for" || delimiter == "while" || delimiter == "else" ))
+                linesEnd += 1;
+
+            if (m_lineIndentation[linesEnd] == -1)
+                m_lineIndentation[linesEnd] = indentation;
+        }
+
+        if (m_codeBlocks.m_contained.contains(block)) {
+            auto blocks = m_codeBlocks.m_contained[block];
+            for (auto &subBlock: blocks)
+                setLineIndentationForBlock(subBlock, indentation + 1);
+        }
+
+        setLineIndentationForBlockInterior(block, indentation + 1, m_codeBlocks.m_delimiters[block].first == "{");
+    }
+
+    void Lines::setLineIndentationForBlockInterior(const Range &block, i32 indentation, bool braces) {
+        i32 lineStart = 0;
+        if (block != s_globalScope)
+            lineStart = block.m_start.m_line + 1;
+        i32 linesEnd = size();
+        auto delimiter = m_codeBlocks.m_delimiters[block].first;
+        if (block.m_end.m_line != s_largestI32) {
+            linesEnd = block.m_end.m_line;
+            if ((delimiter == "if" || delimiter == "for" || delimiter == "while" || delimiter == "else" ))
+                linesEnd += 1;
+        }
+
+        if (lineStart >= linesEnd)
+            return;
+
+        i32 i = lineStart;
+        if (delimiter == "#include" || delimiter == "import" || delimiter == "#ifdef" || delimiter == "#ifndef" || delimiter == "//" || delimiter == "///" ) {
+            for (; i < linesEnd; i++) {
+                if (m_lineIndentation[i] == -1)
+                    m_lineIndentation[i] = indentation - 1;
+            }
+            return;
+        }
+
+        auto delimiterCoordinates = m_codeBlocks.m_delimiterRanges[block];
+        if (block != s_globalScope && delimiterCoordinates.m_start.m_line > block.m_start.m_line) {
+            for (; i <= delimiterCoordinates.m_start.m_line; i++)
+                m_lineIndentation[i] = indentation - 1;
+        }
+
+        while (i < linesEnd) {
+            if (isBlank(i)) {
+                if (m_lineIndentation[i] == -1)
+                    m_lineIndentation[i] = indentation;
+            } else if (m_lineIndentation[i] == -1)
+                break;
+            i++;
+        }
+
+        if (i == linesEnd)
+            return;
+
+        if (m_lineIndentation[i] == -1)
+            m_lineIndentation[i] = indentation;
+        i++;
+
+
+        while (i < linesEnd) {
+            auto line = m_unfoldedLines[i - 1];
+            auto trimmedChars = line.trim(TrimMode::TrimBoth).m_chars;
+            u64 lastIndex = static_cast<u64>(-1);
+            Flags flags(line.at(lastIndex, Line::LinePart::Flags));
+            if (!isBlank(i - 1) && !trimmedChars.ends_with(';') && braces && !trimmedChars.ends_with('}') && !trimmedChars.starts_with('#') &&
+                !trimmedChars.starts_with("/") && !trimmedChars.ends_with('/') && !trimmedChars.ends_with(',') && !flags.m_commentDirectiveFlags.isSingleLineComment()) {
+                if (m_lineIndentation[i] == -1) {
+                    m_lineIndentation[i] = indentation + 1.5;
+                    i++;
+                    while (i < linesEnd) {
+                        trimmedChars = m_unfoldedLines[i - 1].trim(TrimMode::TrimBoth).m_chars;
+                        if (trimmedChars.ends_with(';') || trimmedChars.ends_with(")")) {
+                            if (m_lineIndentation[i] == -1)
+                                m_lineIndentation[i] = indentation;
+                            break;
+                        }
+                        if (m_lineIndentation[i] == -1) {
+                            m_lineIndentation[i] = indentation + 1.5;
+                        } else
+                            break;
+                    }
+                }
+            } else if (m_lineIndentation[i] == -1)
+                m_lineIndentation[i] = indentation;
+            i++;
+        }
+    }
+
+    i32 Lines::getLineIndentation(i32 lineIndex) {
+        if (!m_languageDefinition.m_autoIndentation)
+            return 0;
+        lineIndex = mod(lineIndex, size());
+        if (lineIndex == 0)
+            return 0;
+        if (m_codeBlocks.m_endsLineMap.contains(lineIndex)) {
+            Coordinates blockEnd = std::prev(m_codeBlocks.m_endsLineMap.equal_range(lineIndex).second)->second;
+            if (m_codeBlocks.m_ends.contains(blockEnd)) {
+                auto blockStart = m_codeBlocks.m_ends[blockEnd];
+                auto delimiter = m_codeBlocks.m_delimiters[{blockStart, blockEnd}].first;
+                if (delimiter != "if" && delimiter != "for" && delimiter != "while" && delimiter != "else")
+                    return m_leadingLineSpaces[m_codeBlocks.m_ends[blockEnd].m_line];
+            }
+        }
+        if (m_lineIndentation[lineIndex] > std::floor(m_lineIndentation[lineIndex]))
+            return m_leadingLineSpaces[lineIndex - 1] + (std::floor(m_lineIndentation[lineIndex]) - std::floor(m_lineIndentation[lineIndex - 1])) * m_tabSize;
+
+        i32 i = lineIndex - 1;
+        while (i > 0 && m_lineIndentation[i] > std::floor(m_lineIndentation[i]))
+            i--;
+        return m_leadingLineSpaces[i] + (std::floor(m_lineIndentation[lineIndex]) - std::floor(m_lineIndentation[i])) * m_tabSize;
+    }
+
+    void Lines::openFoldsWhenTyping() {
+        if (!m_codeFoldsDisabled) {
+            auto row = lineIndexToRow(m_state.m_cursorPosition.m_line);
+            if (m_foldedLines.contains(row)) {
+                auto foldedLine = m_foldedLines[row];
+                auto foldedCoords = unfoldedToFoldedCoords(m_state.m_cursorPosition);
+                if (foldedLine.m_foldedLine.m_chars[foldedCoords.m_column] == '.') {
+                    auto keyCount = foldedLine.m_blocks.size();
+                    for (u32 i = 0; i < keyCount; i++) {
+                        if (foldedCoords.m_column >= foldedLine.m_ellipsisIndices[i] &&
+                            foldedCoords.m_column <= foldedLine.m_ellipsisIndices[i] + 3) {
+                            openCodeFold(m_foldedLines[row].m_blocks[i]);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    std::string Lines::getSelectedText() {
+        return getRange(m_state.m_selection);
+    }
+
+    void Lines::indentSelection() {
+        if (!hasSelection())
+            indentSelection(Range(lineIndexCoords(0, 0), lineIndexCoords(- 1, -1)));
+        indentSelection(m_state.m_selection);
+    }
+
+    void Lines::indentSelection(const Range &selection) {
+        Interval lines = selection.getSelectedLines();
+        for (i32 i = lines.m_start; i <= lines.m_end; i++) {
+            auto &line = m_unfoldedLines[i];
+            auto numberOfSpacesToRemove = m_leadingLineSpaces[i];
+            auto numberOfSpacesToAdd = getLineIndentation(i);
+            if (numberOfSpacesToRemove == numberOfSpacesToAdd)
+                continue;
+            if (numberOfSpacesToRemove > numberOfSpacesToAdd) {
+                line.erase(line.begin(), numberOfSpacesToRemove - numberOfSpacesToAdd);
+                line.m_colorized = false;
+            } else {
+                line.insert(line.begin(), std::string(numberOfSpacesToAdd - numberOfSpacesToRemove, ' '));
+                line.m_colorized = false;
+            }
+        }
+    }
+
+    void Lines::setSelection(const Range &selection) {
+        m_state.m_selection = lineCoordinates(const_cast<Range &>(selection));
+    }
+
+    void TextEditor::setSelection(const Range &selection) {
+        m_lines.setSelection(selection);
+    }
+
+    Range Lines::getSelection() const {
+        return m_state.m_selection;
+    }
+
+    Range TextEditor::getSelection() const {
+        return m_lines.getSelection();
+    }
+
+    void TextEditor::selectWordUnderCursor() {
+        auto wordStart = findWordStart(getCursorPosition());
+        setSelection(Range(wordStart, findWordEnd(wordStart)));
+    }
+
+    Range Lines::selectLinesRange(Interval interval) {
+        return {lineCoordinates(interval.m_start, 0), lineCoordinates(interval.m_end, -1)};
+    }
+
+    Range Lines::selectLineRange(i32 lineIndex) {
+        return selectLinesRange(Interval(lineIndex, lineIndex));
+    }
+
+    void Lines::addUndo(UndoRecords records) {
+        if (m_readOnly)
+            return;
+
+        m_undoBuffer.resize(m_undoIndex + 1);
+        m_undoBuffer.back() = UndoAction(records);
+        m_undoIndex++;
+    }
+
+    void Lines::deleteSelection() {
+
+        if (m_state.m_selection.m_end == m_state.m_selection.m_start)
+            return;
+        m_interactiveSelection = m_state.m_selection;
+
+        deleteRange(m_interactiveSelection);
+        m_interactiveSelection.m_end = m_interactiveSelection.m_start;
+
+        setSelection(m_interactiveSelection);
+        setCursorPosition(m_state.m_selection.m_start, false);
+        refreshSearchResults();
     }
 
     void TextEditor::copy() {
@@ -796,8 +1157,8 @@ namespace hex::ui {
             }
             UndoRecord u;
             u.m_before = m_lines.m_state;
-            u.m_removed = m_lines.getSelectedText();
-            u.m_removedRange = m_lines.m_state.m_selection;
+            u.m_removedText = m_lines.getSelectedText();
+            u.m_removedPlace = m_lines.m_state.m_selection.m_start;
 
             copy();
             m_lines.deleteSelection();
@@ -810,33 +1171,182 @@ namespace hex::ui {
         m_lines.refreshSearchResults();
     }
 
-    void TextEditor::doPaste(const char *clipText) {
+    void Lines::paste(const char *clipText) {
         UndoRecord u;
         if (clipText != nullptr) {
-            auto clipTextStr = wolv::util::preprocessText(clipText);
+            auto clipTextStr = preprocessPattern(clipText, getTabSize());
+            u.m_before = m_state;
 
-            u.m_before = m_lines.m_state;
-
-            if (m_lines.hasSelection()) {
-                u.m_removed = m_lines.getSelectedText();
-                u.m_removedRange = m_lines.m_state.m_selection;
-                m_lines.deleteSelection();
+            if (hasSelection()) {
+                u.m_removedText = getSelectedText();
+                u.m_removedPlace = m_state.m_selection.m_start;
+                deleteSelection();
+                findDelimiters();
+                setIndentBlocks();
             }
 
-            u.m_added = clipTextStr;
-            u.m_addedRange.m_start = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
-            m_lines.insertText(clipTextStr);
+            auto start = m_state.m_cursorPosition;
+            i32 indentBeforeInsertion = 0;
+            if (start.m_line < (i32) m_leadingLineSpaces.size())
+                indentBeforeInsertion = m_leadingLineSpaces[start.m_line];
+            u.m_addedPlace = start;
+            insertTextAt(start, clipTextStr);
+            i32 indentAfterInsertion = 0;
+            if (start.m_line < (i32)m_leadingLineSpaces.size())
+                indentAfterInsertion = m_leadingLineSpaces[start.m_line];
+            u.m_addedPlace.m_column += indentAfterInsertion - indentBeforeInsertion;
+            if (indentBeforeInsertion > indentAfterInsertion)
+                u.m_addedText = std::string(indentBeforeInsertion - indentAfterInsertion, ' ');
+            u.m_addedText += clipTextStr;
 
-            u.m_addedRange.m_end = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
+            auto addedRangeEnd = m_state.m_cursorPosition;
 
-
-            m_lines.setCursorPosition(u.m_addedRange.m_end, false);
-            setSelection(Range(u.m_addedRange.m_end, u.m_addedRange.m_end));
-            u.m_after = m_lines.m_state;
+            setSelection(Range(addedRangeEnd, addedRangeEnd));
+            u.m_after = m_state;
             UndoRecords v;
             v.push_back(u);
-            m_lines.addUndo(v);
+            addUndo(v);
         }
+        refreshSearchResults();
+    }
+
+    std::string::size_type Line::findmatchFromIndex(std::string::size_type delimiterIndex,  std::string::size_type lineIndex, std::set<TextEditor::Interval> &result) {
+        std::string::size_type idx = lineIndex;
+        std::string::size_type lineSize = size();
+        while (idx < lineSize) {
+            idx = m_chars.find_first_of(s_openDelimiters + s_closeDelimiters, idx);
+            if (idx != std::string::npos) {
+                char f = m_flags[idx];
+                char c = m_chars[idx];
+                bool isStartNotActionable = f == s_startOpenNotActionable.operator u8();
+                bool isEndNotActionable = f == s_endOpenNotActionable.operator u8();
+                if (s_openDelimiters.contains(c) || isStartNotActionable) {
+                    if (auto nextDelimiterIdx = s_openDelimiters.find(c);  nextDelimiterIdx != std::string::npos || isStartNotActionable) {
+                        if (isStartNotActionable)
+                            nextDelimiterIdx = 4;
+                        if (nextDelimiterIdx == 3 && idx > 0) {
+                            auto i = idx - 1;
+                            while (i != 0 && m_chars[i] == ' ')
+                                i--;
+                            if (m_colors[i] != (char) PaletteIndex::UserDefinedType) {
+                                idx++;
+                                continue;
+                            }
+                        }
+                        auto matched = findmatchFromIndex(nextDelimiterIdx, idx + 1, result);
+                        if (matched == std::string::npos)
+                            return std::string::npos;
+                        else {
+                            result.insert({static_cast<i32>(idx), static_cast<i32>(matched)});
+                            idx = matched + 1;
+                        }
+                    } else
+                        return std::string::npos;
+                } else if (s_closeDelimiters.contains(c) || isEndNotActionable) {
+                    if (auto nextDelimiterIdx = s_closeDelimiters.find(c);  nextDelimiterIdx != std::string::npos || isEndNotActionable) {
+                        if (isEndNotActionable)
+                            nextDelimiterIdx = 4;
+                        if (nextDelimiterIdx == delimiterIndex)
+                            return idx;
+                        else if (nextDelimiterIdx == 3) {
+                            idx++;
+                            continue;
+                        } else
+                            return std::string::npos;
+                    }
+                }
+            } else
+                return std::string::npos;
+        }
+        return std::string::npos;
+    }
+
+    std::set<TextEditor::Interval> Lines::findLineDelimiterMatches(i32 lineIndex) {
+        auto &line = m_unfoldedLines[lineIndex];
+        auto size = line.size();
+        std::string::size_type idx = 0;
+        std::set<TextEditor::Interval> result;
+
+        while (idx < size) {
+            idx = line.m_chars.find_first_of(s_openDelimiters, idx);
+            std::string::size_type delimiterIndex = 0;
+            if (idx == std::string::npos) {
+                idx = line.m_flags.find_first_of(s_startOpenNotActionable.operator u8(), idx);
+                if (idx == std::string::npos)
+                    return result;
+                delimiterIndex = 4;
+            } else
+                delimiterIndex = s_openDelimiters.find(line.m_chars[idx]);
+
+            if (delimiterIndex == 3 && idx > 0) {
+                auto i = line.m_chars.find_last_not_of(' ', idx - 1);
+                if (i != std::string::npos && line.m_colors[i] != (char) PaletteIndex::UserDefinedType) {
+                    idx++;
+                    continue;
+                }
+            }
+
+            auto match = line.findmatchFromIndex(delimiterIndex, idx + 1, result);
+
+            if (match == std::string::npos)
+                return result;
+            else {
+                result.insert({static_cast<i32>(idx), static_cast<i32>(match)});
+                idx = match + 1;
+            }
+        }
+        return result;
+    }
+
+    void TextEditor::toggleLineComment() {
+        if (m_lines.m_readOnly)
+            return;
+
+        const auto &commentToken = m_lines.getLanguageDefinition().m_singleLineComment;
+        if (commentToken.empty())
+            return;
+
+        // Typing moves the cursor but not the selection.
+        const auto &state = m_lines.m_state;
+        const auto selection = m_lines.lineCoordinates(m_lines.hasSelection() ? state.m_selection : Range(state.m_cursorPosition, state.m_cursorPosition));
+        const i32 firstLine = selection.m_start.m_line;
+        i32 lastLine = selection.m_end.m_line;
+
+        // Skip a last line with no selected text, as Tab does.
+        if (lastLine > firstLine && selection.m_end.m_column == 0)
+            lastLine -= 1;
+
+        StringVector oldLines;
+        oldLines.reserve(lastLine - firstLine + 1);
+        for (i32 line = firstLine; line <= lastLine; line += 1)
+            oldLines.emplace_back(this->getLineText(line));
+
+        const auto newLines = ui::toggleLineComments(oldLines, commentToken);
+        if (newLines == oldLines)
+            return;
+
+        const Range wholeLines(Coordinates(firstLine, 0), m_lines.lineCoordinates(lastLine, -1));
+
+        // One undo record, so one Ctrl+Z reverts every line.
+        UndoRecord u;
+        u.m_before = m_lines.m_state;
+
+        this->setSelection(wholeLines);
+        u.m_removedText = m_lines.getSelectedText();
+        u.m_removedPlace = m_lines.m_state.m_selection.m_start;
+        m_lines.deleteSelection();
+
+        u.m_addedText = wolv::util::combineStrings(newLines, "\n");
+        u.m_addedPlace = m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition);
+        m_lines.insertText(u.m_addedText);
+
+        // Keep the lines selected so another press reverts them.
+        this->setSelection({u.m_addedPlace, m_lines.lineCoordinates(m_lines.m_state.m_cursorPosition)});
+        u.m_after = m_lines.m_state;
+
+        UndoRecords records;
+        records.push_back(u);
+        m_lines.addUndo(records);
         m_lines.refreshSearchResults();
     }
 
@@ -844,16 +1354,20 @@ namespace hex::ui {
         if (m_lines.m_readOnly)
             return;
 
-        const char *clipText =  ImGui::GetClipboardText();
+        const char *clipText = ImGui::GetClipboardText();
         if (clipText != nullptr) {
-            auto stringVector = wolv::util::splitString(clipText, "\n", false);
-            if (std::ranges::any_of(stringVector, [](const std::string &s) { return s.size() > 1024; })) {
-                ui::PopupQuestion::open("hex.builtin.view.pattern_editor.warning_paste_large"_lang, [this, clipText]() {
-                    this->doPaste(clipText);
+#ifndef IMHEX_TESTS
+            auto lines = wolv::util::splitString(clipText, "\n", false);
+            if (std::ranges::any_of(lines, [](const std::string &s) { return s.size() > 1024; })) {
+                ui::PopupQuestion::open("hex.builtin.view.pattern_editor.warning_paste_large"_unlocalized, [this, clipText]() {
+                    this->m_lines.paste(clipText);
                 }, [] {});
             } else {
-                doPaste(clipText);
+#endif
+                m_lines.paste(clipText);
+#ifndef IMHEX_TESTS
             }
+#endif
         }
     }
 
@@ -881,96 +1395,68 @@ namespace hex::ui {
         m_lines.refreshSearchResults();
     }
 
-    std::string TextEditor::Lines::getText(bool includeHiddenLines) {
-        auto start = lineCoordinates(0, 0);
-        auto size = m_unfoldedLines.size();
-        auto line = m_unfoldedLines[size - 1];
-        auto end = Coordinates( size - 1, line.m_lineMaxColumn);
-        if (start == Invalid || end == Invalid)
-            return "";
-        std::string result;
-        if (includeHiddenLines) {
-            for (const auto &hiddenLine: m_hiddenLines) {
-                result += hiddenLine.m_line + "\n";
-            }
-        }
-        result += getRange(Range(start, end));
-        return result;
-    }
-
-    StringVector TextEditor::getTextLines() const {
-        StringVector result;
-
-        result.reserve(m_lines.size());
-
-        for (const auto &line: m_lines.m_unfoldedLines) {
-            std::string text = line.m_chars;
-            result.emplace_back(std::move(text));
-        }
-
-        return result;
-    }
-
-    std::string TextEditor::Lines::getSelectedText() {
-        return getRange(m_state.m_selection);
-    }
-
-    std::string TextEditor::getLineText(i32 line) {
-        auto sanitizedLine = m_lines.lineCoordinates(line, 0);
-        auto endLine = m_lines.lineCoordinates(line, -1);
-        if (!sanitizedLine.isValid(m_lines) || !endLine.isValid(m_lines))
-            return "";
-        return m_lines.getRange(Range(sanitizedLine, endLine));
-    }
-
-    TextEditor::UndoRecord::UndoRecord(
-            std::string added,
-            Range addedRange,
-            std::string removed,
-            Range removedRange,
+    UndoRecord::UndoRecord(
+            std::string addedText,
+            Coordinates addedPlace,
+            std::string removedText,
+            Coordinates removedPlace,
             EditorState before,
-            EditorState after) : m_added(std::move(added)), m_addedRange(addedRange), m_removed(std::move(removed)), m_removedRange(removedRange), m_before(std::move(before)), m_after(std::move(after)) {}
+            EditorState after) : m_addedText(std::move(addedText)), m_addedPlace(addedPlace), m_removedText(std::move(removedText)), m_removedPlace(removedPlace), m_before(before), m_after(after) {}
 
-    void TextEditor::UndoRecord::undo(TextEditor *editor) {
-        if (!m_added.empty()) {
-            editor->m_lines.deleteRange(m_addedRange);
-            editor->m_lines.colorize();
+    void UndoRecord::undo(TextEditor *editor) {
+        if (!m_addedText.empty()) {
+            editor->m_lines.deleteRange({m_addedPlace, m_addedPlace + m_addedText});
         }
 
-        if (!m_removed.empty()) {
-            auto start = m_removedRange.m_start;
-            editor->m_lines.insertTextAt(start, m_removed);
-            editor->m_lines.colorize();
+        if (!m_removedText.empty()) {
+            // insertTextAt  may modify the place.
+            auto removedPlace = m_removedPlace;
+            editor->m_lines.insertTextAt(removedPlace, m_removedText, false);
         }
 
         editor->m_lines.m_state = m_before;
         editor->m_lines.ensureCursorVisible();
     }
 
-    void TextEditor::UndoRecord::redo(TextEditor *editor) {
-        if (!m_removed.empty()) {
-            editor->m_lines.deleteRange(m_removedRange);
-            editor->m_lines.colorize();
+    void UndoRecord::redo(TextEditor *editor) {
+        if (!m_removedText.empty()) {
+            editor->m_lines.deleteRange({m_removedPlace, m_removedPlace + m_removedText});
         }
 
-        if (!m_added.empty()) {
-            auto start = m_addedRange.m_start;
-            editor->m_lines.insertTextAt(start, m_added);
-            editor->m_lines.colorize();
+        if (!m_addedText.empty()) {
+            // insertTextAt can modify the place.
+            auto addedPlace = m_addedPlace;
+            editor->m_lines.insertTextAt(addedPlace, m_addedText);
         }
 
         editor->m_lines.m_state = m_after;
         editor->m_lines.ensureCursorVisible();
     }
 
-    void TextEditor::UndoAction::undo(TextEditor *editor) {
-        for (auto &record : m_records | std::views::reverse)
+    void UndoRecord::clear() {
+        m_addedText.clear();
+        m_removedText.clear();
+        m_addedPlace = Coordinates();
+        m_removedPlace = Coordinates();
+        m_before = EditorState();
+        m_after = EditorState();
+    }
+
+    void UndoAction::undo(TextEditor *editor) {
+        for (auto &record : m_undoRecords | std::views::reverse)
             record.undo(editor);
     }
 
-    void TextEditor::UndoAction::redo(TextEditor *editor) {
-        for (auto &record : m_records)
+    void UndoAction::redo(TextEditor *editor) {
+        for (auto &record : m_undoRecords)
             record.redo(editor);
     }
 
+    void Lines::refreshSearchResults() {
+        std::string findWord = m_findReplaceHandler.getFindWord();
+        if (!findWord.empty()) {
+            m_findReplaceHandler.resetMatches();
+            m_findReplaceHandler.findAllMatches(this, findWord);
+        }
+    }
 }

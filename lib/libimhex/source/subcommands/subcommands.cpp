@@ -1,14 +1,17 @@
-#include <numeric>
-#include <string_view>
 #include <ranges>
 
 #include "hex/subcommands/subcommands.hpp"
 
+#include <hex/api/task_manager.hpp>
 #include <hex/api/events/requests_lifecycle.hpp>
-#include <hex/api/plugin_manager.hpp>
 #include <hex/api/imhex_api/messaging.hpp>
-#include <hex/helpers/logger.hpp>
+#include <hex/api/plugin_manager.hpp>
+
 #include <hex/helpers/fmt.hpp>
+#include <hex/helpers/logger.hpp>
+
+#include "hex/api/content_registry/background_services.hpp"
+#include "hex/api/content_registry/settings.hpp"
 
 namespace hex::subcommands {
 
@@ -77,9 +80,9 @@ namespace hex::subcommands {
                     subCommands.emplace_back(*currentSubCommand, currentSubCommandArgs);
                 }
 
-                if (newSubCommand->type == SubCommand::Type::SubCommand) {
+                if (bool(newSubCommand->flags & SubCommand::Flags::SubCommand)) {
                     ++argsIter;
-                    std::vector<std::string> remainingArgs(argsIter, args.end());
+                    std::vector remainingArgs(argsIter, args.end());
                     subCommands.emplace_back(*newSubCommand, remainingArgs);
 
                     currentSubCommand = std::nullopt;
@@ -101,14 +104,43 @@ namespace hex::subcommands {
             subCommands.emplace_back(*currentSubCommand, currentSubCommandArgs);
         }
 
+        bool pluginsInitialized = false;
+        for (const auto &[subcommand, _] : subCommands) {
+            if (bool(subcommand.flags & SubCommand::Flags::InitPlugins)) {
+                pluginsInitialized = true;
+                ContentRegistry::Settings::impl::load();
+                PluginManager::initializeNewPlugins();
+                break;
+            }
+        }
+
         // Run the subcommands
+        CommandResult exitCode;
         for (const auto &[subcommand, subCommandArgs] : subCommands) {
-            subcommand.callback(subCommandArgs);
+            exitCode = subcommand.callback(subCommandArgs);
+            if (exitCode.getType() != CommandResult::Type::Continue) {
+                break;
+            }
+        }
+
+        if (pluginsInitialized) {
+            TaskManager::exit();
+
+            // A service thread must not reach an AutoReset object that cleanup() already reset.
+            ContentRegistry::BackgroundServices::impl::stopServices();
+
+            ImHexApi::System::impl::cleanup();
+            EventManager::clear();
+            PluginManager::unload();
         }
 
         // Exit the process if it's not the main instance (the commands have been forwarded to another instance)
         if (!ImHexApi::System::isMainInstance()) {
-            std::exit(0);
+            std::exit(exitCode.getType() == CommandResult::Type::Exit ? exitCode.getExitCode() : EXIT_SUCCESS);
+        }
+
+        if (exitCode.getType() != CommandResult::Type::Continue) {
+            std::exit(exitCode.getExitCode());
         }
     }
 

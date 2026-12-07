@@ -2,6 +2,9 @@
 #include <hex/api/imhex_api/provider.hpp>
 #include <hex/api/imhex_api/hex_editor.hpp>
 #include <hex/api/content_registry/data_inspector.hpp>
+#include <hex/api/content_registry/pattern_language.hpp>
+#include <hex/api/events/events_interaction.hpp>
+#include <hex/providers/provider_data.hpp>
 
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/crypto.hpp>
@@ -12,15 +15,23 @@
 
 #include <hex/providers/provider.hpp>
 
+#include <cctype>
 #include <cstring>
+#include <functional>
+#include <memory>
+#include <span>
 #include <string>
 
 #include <imgui_internal.h>
 #include <fonts/vscode_icons.hpp>
 #include <hex/helpers/default_paths.hpp>
 #include <hex/helpers/encoding_file.hpp>
+#include <hex/helpers/string_codec.hpp>
+#include <hex/helpers/logger.hpp>
 #include <hex/ui/imgui_imhex_extensions.h>
-#include <popups/popup_file_chooser.hpp>
+#include <content/helpers/popup_encoding_chooser.hpp>
+#include <hex/helpers/unicode.hpp>
+#include <content/helpers/decoded_string.hpp>
 
 namespace hex::plugin::builtin {
 
@@ -35,7 +46,7 @@ namespace hex::plugin::builtin {
 
     template<std::unsigned_integral T, size_t Size = sizeof(T)>
     static ContentRegistry::DataInspector::impl::EditingFunction stringToUnsigned() requires(sizeof(T) <= sizeof(u64)) {
-        return ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+        return ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
             const auto result = wolv::util::from_chars<u64>(value).value_or(0);
              if (result > std::numeric_limits<T>::max()) return {};
 
@@ -51,7 +62,7 @@ namespace hex::plugin::builtin {
 
     template<std::signed_integral T, size_t Size = sizeof(T)>
     static ContentRegistry::DataInspector::impl::EditingFunction stringToSigned() requires(sizeof(T) <= sizeof(u64)) {
-        return ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+        return ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
             const auto result = wolv::util::from_chars<i64>(value).value_or(0);
             if (result > std::numeric_limits<T>::max() || result < std::numeric_limits<T>::min()) return {};
 
@@ -67,7 +78,7 @@ namespace hex::plugin::builtin {
 
     template<std::floating_point T>
     static ContentRegistry::DataInspector::impl::EditingFunction stringToFloat() requires(sizeof(T) <= sizeof(long double)) {
-        return ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+        return ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
             const T result = wolv::util::from_chars<double>(value).value_or(0);
 
             std::vector<u8> bytes(sizeof(T), 0x00);
@@ -149,8 +160,7 @@ namespace hex::plugin::builtin {
 
     // clang-format off
     void registerDataInspectorEntries() {
-
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.binary", sizeof(u8),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.binary"_unlocalized, sizeof(u8),
             [](auto buffer, auto endian, auto style) {
                 std::ignore = endian;
                 std::ignore = style;
@@ -162,7 +172,7 @@ namespace hex::plugin::builtin {
                     return binary;
                 };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::ignore = endian;
 
                 std::string binary = value;
@@ -172,7 +182,7 @@ namespace hex::plugin::builtin {
                 if (binary.size() > 8) return { };
 
                 if (auto result = hex::parseBinaryString(binary); result.has_value())
-                    return { result.value() };
+                    return std::vector<u8>{ result.value() };
                 else
                     return { };
             })
@@ -180,67 +190,67 @@ namespace hex::plugin::builtin {
 
 
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.u8", sizeof(u8),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.u8"_unlocalized, sizeof(u8),
             drawString<u8>(integerToString<u8>),
             stringToInteger<u8>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.i8", sizeof(i8),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.i8"_unlocalized, sizeof(i8),
             drawString<i8>(integerToString<i8>),
             stringToInteger<i8>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.u16", sizeof(u16),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.u16"_unlocalized, sizeof(u16),
             drawString<u16>(integerToString<u16>),
             stringToInteger<u16>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.i16", sizeof(i16),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.i16"_unlocalized, sizeof(i16),
             drawString<i16>(integerToString<i16>),
             stringToInteger<i16>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.u24", 3,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.u24"_unlocalized, 3,
             drawString<u32, 3>(integerToString<u32, 3>),
             stringToInteger<u32, 3>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.i24", 3,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.i24"_unlocalized, 3,
             drawString<i32, 3>(integerToString<i32, 3>),
             stringToInteger<i32, 3>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.u32", sizeof(u32),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.u32"_unlocalized, sizeof(u32),
             drawString<u32>(integerToString<u32>),
             stringToInteger<u32>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.i32", sizeof(i32),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.i32"_unlocalized, sizeof(i32),
             drawString<i32>(integerToString<i32>),
             stringToInteger<i32>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.u48", 6,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.u48"_unlocalized, 6,
             drawString<u64, 6>(integerToString<u64, 6>),
             stringToInteger<u64, 6>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.i48", 6,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.i48"_unlocalized, 6,
             drawString<i64, 6>(integerToString<i64, 6>),
             stringToInteger<i64, 6>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.u64", sizeof(u64),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.u64"_unlocalized, sizeof(u64),
             drawString<u64>(integerToString<u64>),
             stringToInteger<u64>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.i64", sizeof(i64),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.i64"_unlocalized, sizeof(i64),
             drawString<i64>(integerToString<i64>),
             stringToInteger<i64>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.float16", sizeof(u16),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.float16"_unlocalized, sizeof(u16),
             [](auto buffer, auto endian, auto style) {
                 u16 result = 0;
                 std::memcpy(&result, buffer.data(), sizeof(u16));
@@ -253,7 +263,7 @@ namespace hex::plugin::builtin {
             }
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.float", sizeof(float),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.float"_unlocalized, sizeof(float),
             [](auto buffer, auto endian, auto style) {
                 float result = 0;
                 std::memcpy(&result, buffer.data(), sizeof(float));
@@ -266,7 +276,7 @@ namespace hex::plugin::builtin {
             stringToFloat<float>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.double", sizeof(double),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.double"_unlocalized, sizeof(double),
             [](auto buffer, auto endian, auto style) {
                 double result = 0;
                 std::memcpy(&result, buffer.data(), sizeof(double));
@@ -279,7 +289,7 @@ namespace hex::plugin::builtin {
             stringToFloat<double>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.long_double", sizeof(long double),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.long_double"_unlocalized, sizeof(long double),
             [](auto buffer, auto endian, auto style) {
                 long double result = 0;
                 std::memcpy(&result, buffer.data(), sizeof(long double));
@@ -292,7 +302,7 @@ namespace hex::plugin::builtin {
             stringToFloat<long double>()
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.bfloat16", sizeof(u16),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.bfloat16"_unlocalized, sizeof(u16),
             [](auto buffer, auto endian, auto style) {
                 u16 result = 0;
                 std::memcpy(&result, buffer.data(), sizeof(u16));
@@ -305,7 +315,7 @@ namespace hex::plugin::builtin {
             }
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.fp24", 3,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.fp24"_unlocalized, 3,
             [](auto buffer, auto endian, auto style) {
                 u32 result = 0;
                 std::memcpy(&result, buffer.data(), 3);
@@ -318,7 +328,7 @@ namespace hex::plugin::builtin {
             }
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.fixed_point", 1, [totalBits = 16, fractionBits = 8](const std::vector<u8> &, std::endian endian, Style style) mutable {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.fixed_point"_unlocalized, 1, [totalBits = 16, fractionBits = 8](const std::vector<u8> &, std::endian endian, Style style) mutable {
             std::string value;
 
             auto provider = ImHexApi::Provider::get();
@@ -355,7 +365,7 @@ namespace hex::plugin::builtin {
             };
         });
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.sleb128", 1, (16 * 8 / 7) + 1,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.sleb128"_unlocalized, 1, (16 * 8 / 7) + 1,
             [](auto buffer, auto endian, auto style) {
                 std::ignore = endian;
 
@@ -367,14 +377,14 @@ namespace hex::plugin::builtin {
 
                 return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::ignore = endian;
 
                 return hex::crypt::encodeSleb128(wolv::util::from_chars<i64>(value).value_or(0));
             })
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.uleb128", 1, (sizeof(u128) * 8 / 7) + 1,
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.uleb128"_unlocalized, 1, (sizeof(u128) * 8 / 7) + 1,
             [](auto buffer, auto endian, auto style) {
                 std::ignore = endian;
 
@@ -384,14 +394,14 @@ namespace hex::plugin::builtin {
 
                 return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::ignore = endian;
 
                 return hex::crypt::encodeUleb128(wolv::util::from_chars<u64>(value).value_or(0));
             })
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.bool", sizeof(bool),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.bool"_unlocalized, sizeof(bool),
             [](auto buffer, auto endian, auto style) {
                 std::ignore = endian;
                 std::ignore = style;
@@ -411,7 +421,7 @@ namespace hex::plugin::builtin {
             }
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.ascii", sizeof(char8_t),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.ascii"_unlocalized, sizeof(char8_t),
             [](auto buffer, auto endian, auto style) {
                 std::ignore = endian;
                 std::ignore = style;
@@ -419,16 +429,16 @@ namespace hex::plugin::builtin {
                 auto value = makePrintable(*reinterpret_cast<char8_t *>(buffer.data()));
                 return [value] { ImGuiExt::TextFormatted("'{0}'", value.c_str()); return value; };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::ignore = endian;
 
                 if (value.length() > 1) return { };
 
-                return { u8(value[0]) };
+                return std::vector<u8>{ u8(value[0]) };
             })
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.wide", sizeof(wchar_t),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.wide"_unlocalized, sizeof(wchar_t),
             [](auto buffer, auto endian, auto style) {
                 std::ignore = style;
 
@@ -440,7 +450,7 @@ namespace hex::plugin::builtin {
                 auto value = fmt::format("{0}", c <= 255 ? makePrintable(c) : wolv::util::wstringToUtf8(std::wstring(&c, 1)).value_or("???"));
                 return [value] { ImGuiExt::TextFormatted("L'{0}'", value.c_str()); return value; };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::vector<u8> bytes;
                 auto wideString = wolv::util::utf8ToWstring(value);
 				if (!wideString.has_value())
@@ -456,7 +466,7 @@ namespace hex::plugin::builtin {
             })
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.char16", sizeof(char16_t),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.char16"_unlocalized, sizeof(char16_t),
             [](auto buffer, auto endian, auto style) {
                 std::ignore = style;
 
@@ -468,7 +478,7 @@ namespace hex::plugin::builtin {
                 auto value = fmt::format("{0}", c <= 255 ? makePrintable(c) : wolv::util::utf16ToUtf8(std::u16string(&c, 1)).value_or("???"));
                 return [value] { ImGuiExt::TextFormatted("u'{0}'", value.c_str()); return value; };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::vector<u8> bytes;
                 auto wideString = wolv::util::utf8ToUtf16(value);
                 if (!wideString.has_value())
@@ -484,7 +494,7 @@ namespace hex::plugin::builtin {
             })
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.char32", sizeof(char32_t),
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.char32"_unlocalized, sizeof(char32_t),
             [](auto buffer, auto endian, auto style) {
                 std::ignore = style;
 
@@ -496,7 +506,7 @@ namespace hex::plugin::builtin {
                 auto value = fmt::format("{0}", c <= 255 ? makePrintable(c) : wolv::util::utf32ToUtf8(std::u32string(&c, 1)).value_or("???"));
                 return [value] { ImGuiExt::TextFormatted("U'{0}'", value.c_str()); return value; };
             },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::optional<std::vector<u8>> {
                 std::vector<u8> bytes;
                 auto wideString = wolv::util::utf8ToUtf32(value);
                 if (!wideString.has_value())
@@ -512,199 +522,194 @@ namespace hex::plugin::builtin {
             })
         );
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.utf8", sizeof(char8_t) * 4,
+        // One row per byte order: a declared encoding names UTF-16LE or UTF-16BE outright, not a shared toggle.
+        const auto addCodePointRow = [](const UnlocalizedString &unlocalizedName, std::string_view encodingName, size_t codeUnitSize, size_t maxSize) {
+            ContentRegistry::DataInspector::add(unlocalizedName, codeUnitSize, maxSize,
+                [encodingName](auto buffer, auto endian, auto style) {
+                    std::ignore = endian;
+                    std::ignore = style;
+
+                    const auto value = formatCodePoint(encodingName, buffer);
+
+                    return [value] {
+                        if (value.has_value())
+                            ImGui::TextUnformatted(value->c_str());
+                        else
+                            ImGuiExt::TextFormattedDisabled("hex.builtin.inspector.invalid"_lang);
+
+                        return value.value_or("hex.builtin.inspector.invalid"_lang.get());
+                    };
+                },
+                std::nullopt,
+                [encodingName, codeUnitSize](const std::vector<u8> &buffer, std::endian) -> size_t {
+                    return codePointSize(encodingName, buffer, codeUnitSize);
+                }
+            );
+        };
+
+        addCodePointRow("hex.builtin.inspector.utf8"_unlocalized,    "UTF-8",    sizeof(char8_t),  sizeof(char8_t) * 4);
+        addCodePointRow("hex.builtin.inspector.utf16le"_unlocalized, "UTF-16LE", sizeof(char16_t), sizeof(char16_t) * 2);
+        addCodePointRow("hex.builtin.inspector.utf16be"_unlocalized, "UTF-16BE", sizeof(char16_t), sizeof(char16_t) * 2);
+        addCodePointRow("hex.builtin.inspector.utf32le"_unlocalized, "UTF-32LE", sizeof(char32_t), sizeof(char32_t));
+        addCodePointRow("hex.builtin.inspector.utf32be"_unlocalized, "UTF-32BE", sizeof(char32_t), sizeof(char32_t));
+
+        // UTF-32 spends 4 bytes per code point, the most of any supported encoding.
+        constexpr static auto MaxStringSize = DisplayBudget * 4;
+
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.stringutf8"_unlocalized, 1, MaxStringSize,
             [](auto buffer, auto endian, auto style) {
                 std::ignore = endian;
                 std::ignore = style;
 
-                char utf8Buffer[5]      = { 0 };
-                char codepointString[5] = { 0 };
-                u32 codepoint           = 0;
+                auto currSelection = ImHexApi::HexEditor::getSelection();
 
-                std::memcpy(utf8Buffer, reinterpret_cast<char8_t *>(buffer.data()), 4);
-                u8 codepointSize = ImTextCharFromUtf8(&codepoint, utf8Buffer, nullptr);
+                std::string value, copyValue;
+                bool valid = true;
 
-                std::memcpy(codepointString, utf8Buffer, std::min(codepointSize, u8(4)));
-                auto value = fmt::format("'{0}' (U+{1:04X})",
-                    codepoint == 0xFFFD ? "Invalid" : (codepointSize == 1 ? makePrintable(codepointString[0]) : codepointString),
-                    codepoint);
+                if (currSelection.has_value()) {
+                    const auto decoded = decodeThroughSelection(buffer, currSelection->size, DisplayBudget,
+                        [](std::span<const u8> bytes) { return decodeUtf8Bounded(bytes, 1); });
+                    valid = decoded.stopReason != pl::core::DecodeStop::MalformedBytes;
 
-                return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
+                    copyValue = nulToPicture(decoded.text);
+                    value = valid ? formatDecodedString("", decoded, currSelection->size) : "";
+                } else {
+                    value = "";
+                    copyValue = "";
+                }
+
+                return [value, copyValue, valid] {
+                    if (!valid)
+                        ImGuiExt::TextFormattedDisabled("hex.builtin.inspector.invalid"_lang);
+                    else
+                        ImGuiExt::TextFormatted("{}", value);
+                    return copyValue;
+                };
+            },
+            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian) -> std::optional<std::vector<u8>> {
+                auto bytes = pictureToNul(value);
+                if (!isValidUtf8(bytes))
+                    return std::nullopt;
+
+                return std::vector<u8>(bytes.begin(), bytes.end());
+            }),
+            [](const std::vector<u8> &buffer, std::endian) -> size_t {
+                auto currSelection = ImHexApi::HexEditor::getSelection();
+                const size_t targetSize = currSelection.has_value() ? currSelection->size : 0;
+
+                return extendToWholeCodePoints(buffer, targetSize,
+                    [](std::span<const u8> bytes) { return decodeUtf8Bounded(bytes, 1); });
             }
         );
 
+        // One row per byte order, the same reason as addCodePointRow above.
+        const auto addUtf16StringRow = [](const UnlocalizedString &unlocalizedName, std::endian rowEndian) {
+            ContentRegistry::DataInspector::add(unlocalizedName, sizeof(char16_t), MaxStringSize,
+                [rowEndian](auto buffer, auto endian, auto style) {
+                    std::ignore = endian;
+                    std::ignore = style;
+
+                    auto currSelection = ImHexApi::HexEditor::getSelection();
+
+                    std::string value, copyValue;
+                    bool valid = true;
+
+                    if (currSelection.has_value()) {
+                        const auto decoded = decodeThroughSelection(buffer, currSelection->size, DisplayBudget,
+                            [rowEndian](std::span<const u8> bytes) { return decodeUtf16Bounded(bytes, rowEndian, 1); });
+                        valid = decoded.stopReason != pl::core::DecodeStop::MalformedBytes;
+
+                        copyValue = nulToPicture(decoded.text);
+                        value = valid ? formatDecodedString("u", decoded, currSelection->size) : "";
+                    } else {
+                        value = "";
+                        copyValue = "";
+                    }
+
+                    return [value, copyValue, valid] {
+                        if (!valid)
+                            ImGuiExt::TextFormattedDisabled("hex.builtin.inspector.invalid"_lang);
+                        else
+                            ImGuiExt::TextFormatted("{}", value);
+                        return copyValue;
+                    };
+                },
+                ContentRegistry::DataInspector::EditWidget::TextInput([rowEndian](const std::string &value, std::endian) -> std::optional<std::vector<u8>> {
+                    auto utf8 = pictureToNul(value);
+                    if (!isValidUtf8(utf8))
+                        return std::nullopt;
+
+                    return encodeUtf16(utf8, rowEndian);
+                }),
+                [rowEndian](const std::vector<u8> &buffer, std::endian) -> size_t {
+                    auto currSelection = ImHexApi::HexEditor::getSelection();
+                    const size_t targetSize = currSelection.has_value() ? currSelection->size : 0;
+
+                    return extendToWholeCodePoints(buffer, targetSize,
+                        [rowEndian](std::span<const u8> bytes) { return decodeUtf16Bounded(bytes, rowEndian, 1); });
+                }
+            );
+        };
+        addUtf16StringRow("hex.builtin.inspector.string16le"_unlocalized, std::endian::little);
+        addUtf16StringRow("hex.builtin.inspector.string16be"_unlocalized, std::endian::big);
+
+        const auto addUtf32StringRow = [](const UnlocalizedString &unlocalizedName, std::endian rowEndian) {
+            ContentRegistry::DataInspector::add(unlocalizedName, sizeof(char32_t), MaxStringSize,
+                [rowEndian](auto buffer, auto endian, auto style) {
+                    std::ignore = endian;
+                    std::ignore = style;
+
+                    auto currSelection = ImHexApi::HexEditor::getSelection();
+
+                    std::string value, copyValue;
+                    bool valid = true;
+
+                    if (currSelection.has_value()) {
+                        const auto decoded = decodeThroughSelection(buffer, currSelection->size, DisplayBudget,
+                            [rowEndian](std::span<const u8> bytes) { return decodeUtf32Bounded(bytes, rowEndian, 1); });
+                        valid = decoded.stopReason != pl::core::DecodeStop::MalformedBytes;
+
+                        copyValue = nulToPicture(decoded.text);
+                        value = valid ? formatDecodedString("U", decoded, currSelection->size) : "";
+                    } else {
+                        value = "";
+                        copyValue = "";
+                    }
+
+                    return [value, copyValue, valid] {
+                        if (!valid)
+                            ImGuiExt::TextFormattedDisabled("hex.builtin.inspector.invalid"_lang);
+                        else
+                            ImGuiExt::TextFormatted("{}", value);
+                        return copyValue;
+                    };
+                },
+                ContentRegistry::DataInspector::EditWidget::TextInput([rowEndian](const std::string &value, std::endian) -> std::optional<std::vector<u8>> {
+                    auto utf8 = pictureToNul(value);
+                    if (!isValidUtf8(utf8))
+                        return std::nullopt;
+
+                    return encodeUtf32(utf8, rowEndian);
+                }),
+                [rowEndian](const std::vector<u8> &buffer, std::endian) -> size_t {
+                    auto currSelection = ImHexApi::HexEditor::getSelection();
+                    const size_t targetSize = currSelection.has_value() ? currSelection->size : 0;
+
+                    return extendToWholeCodePoints(buffer, targetSize,
+                        [rowEndian](std::span<const u8> bytes) { return decodeUtf32Bounded(bytes, rowEndian, 1); });
+                }
+            );
+        };
+        addUtf32StringRow("hex.builtin.inspector.string32le"_unlocalized, std::endian::little);
+        addUtf32StringRow("hex.builtin.inspector.string32be"_unlocalized, std::endian::big);
+
         constexpr static auto MaxStringLength = 64;
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.string", 1, 512,
-            [](auto buffer, auto endian, auto style) {
-                std::ignore = buffer;
-                std::ignore = endian;
-                std::ignore = style;
+        // Shared with the edit widget below, so it encodes with the same table.
+        auto encodingFilePtr = std::make_shared<EncodingFile>();
 
-                std::string value, copyValue;
-
-                auto currSelection = ImHexApi::HexEditor::getSelection();
-                if (currSelection.has_value()) {
-                    std::vector<u8> stringBuffer(std::min<size_t>(currSelection->size, 0x1000), 0x00);
-                    ImHexApi::Provider::get()->read(currSelection->address, stringBuffer.data(), stringBuffer.size());
-
-                    value = copyValue = hex::encodeByteString(stringBuffer);
-
-                    copyValue = value;
-                    value = hex::limitStringLength(value, MaxStringLength, false);
-                } else {
-                    value = "";
-                    copyValue = "";
-                }
-
-                return [value, copyValue] { ImGuiExt::TextFormatted("\"{0}\"", value.c_str()); return copyValue; };
-            },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
-                std::ignore = endian;
-
-                return hex::decodeByteString(value);
-            })
-        );
-
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.wstring", sizeof(wchar_t), 512,
-            [](auto buffer, auto endian, auto style) {
-                std::ignore = buffer;
-                std::ignore = endian;
-                std::ignore = style;
-
-                auto currSelection = ImHexApi::HexEditor::getSelection();
-
-                std::string value, copyValue;
-
-                if (currSelection.has_value()) {
-                    std::wstring stringBuffer(std::min<size_t>(alignTo<size_t>(currSelection->size, sizeof(wchar_t)), 0x1000), 0x00);
-                    ImHexApi::Provider::get()->read(currSelection->address, stringBuffer.data(), stringBuffer.size());
-
-                    for (auto &c : stringBuffer)
-                        c = hex::changeEndianness(c, endian);
-
-                    std::erase_if(stringBuffer, [](auto c) { return c == 0x00; });
-
-                    auto string = wolv::util::wstringToUtf8(stringBuffer).value_or("Invalid");
-
-                    copyValue = string;
-                    value = hex::limitStringLength(string, MaxStringLength, false);
-                } else {
-                    value = "";
-                    copyValue = "";
-                }
-
-                return [value, copyValue] { ImGuiExt::TextFormatted("L\"{0}\"", value.c_str()); return copyValue; };
-            },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
-                auto utf8 =  hex::decodeByteString(value);
-                auto wstring = wolv::util::utf8ToWstring({ utf8.begin(), utf8.end() });
-                if (!wstring.has_value())
-                    return {};
-
-                for (auto &c : wstring.value()) {
-                    c = hex::changeEndianness(c, endian);
-                }
-
-                std::vector<u8> bytes(wstring->size() * sizeof(wchar_t), 0x00);
-                std::memcpy(bytes.data(), wstring->data(), bytes.size());
-                return bytes;
-            })
-        );
-
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.string16", sizeof(char16_t), 512,
-            [](auto buffer, auto endian, auto style) {
-                std::ignore = buffer;
-                std::ignore = endian;
-                std::ignore = style;
-
-                auto currSelection = ImHexApi::HexEditor::getSelection();
-
-                std::string value, copyValue;
-
-                if (currSelection.has_value()) {
-                    std::u16string stringBuffer(std::min<size_t>(alignTo<size_t>(currSelection->size, sizeof(char16_t)), 0x1000), 0x00);
-                    ImHexApi::Provider::get()->read(currSelection->address, stringBuffer.data(), stringBuffer.size());
-
-                    for (auto &c : stringBuffer)
-                        c = hex::changeEndianness(c, endian);
-
-                    std::erase_if(stringBuffer, [](auto c) { return c == 0x00; });
-
-                    auto string = wolv::util::utf16ToUtf8(stringBuffer).value_or("Invalid");
-
-                    copyValue = string;
-                    value = hex::limitStringLength(string, MaxStringLength, false);
-                } else {
-                    value = "";
-                    copyValue = "";
-                }
-
-                return [value, copyValue] { ImGuiExt::TextFormatted("u\"{0}\"", value.c_str()); return copyValue; };
-            },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
-                auto utf8 =  hex::decodeByteString(value);
-                auto utf16 = wolv::util::utf8ToUtf16({ utf8.begin(), utf8.end() });
-                if (!utf16.has_value())
-                    return {};
-
-                for (auto &c : utf16.value()) {
-                    c = hex::changeEndianness(c, endian);
-                }
-
-                std::vector<u8> bytes(utf16->size() * sizeof(char16_t), 0x00);
-                std::memcpy(bytes.data(), utf16->data(), bytes.size());
-                return bytes;
-            })
-        );
-
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.string32", sizeof(char32_t), 512,
-            [](auto buffer, auto endian, auto style) {
-                std::ignore = buffer;
-                std::ignore = endian;
-                std::ignore = style;
-
-                auto currSelection = ImHexApi::HexEditor::getSelection();
-
-                std::string value, copyValue;
-
-                if (currSelection.has_value()) {
-                    std::u32string stringBuffer(std::min<size_t>(alignTo<size_t>(currSelection->size, sizeof(char32_t)), 0x1000), 0x00);
-                    ImHexApi::Provider::get()->read(currSelection->address, stringBuffer.data(), stringBuffer.size());
-
-                    for (auto &c : stringBuffer)
-                        c = hex::changeEndianness(c, endian);
-
-                    std::erase_if(stringBuffer, [](auto c) { return c == 0x00; });
-
-                    auto string = wolv::util::utf32ToUtf8(stringBuffer).value_or("Invalid");
-
-                    copyValue = string;
-                    value = hex::limitStringLength(string, MaxStringLength, false);
-                } else {
-                    value = "";
-                    copyValue = "";
-                }
-
-                return [value, copyValue] { ImGuiExt::TextFormatted("U\"{0}\"", value.c_str()); return copyValue; };
-            },
-            ContentRegistry::DataInspector::EditWidget::TextInput([](const std::string &value, std::endian endian) -> std::vector<u8> {
-                auto utf8 =  hex::decodeByteString(value);
-                auto utf32 = wolv::util::utf8ToUtf32({ utf8.begin(), utf8.end() });
-                if (!utf32.has_value())
-                    return {};
-
-                for (auto &c : utf32.value()) {
-                    c = hex::changeEndianness(c, endian);
-                }
-
-                std::vector<u8> bytes(utf32->size() * sizeof(char32_t), 0x00);
-                std::memcpy(bytes.data(), utf32->data(), bytes.size());
-                return bytes;
-            })
-        );
-
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.custom_encoding", 1, 512, [encodingFile = EncodingFile()](const std::vector<u8> &, std::endian, Style) mutable {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.custom_encoding"_unlocalized, 1, 512, [encodingFilePtr](const std::vector<u8> &, std::endian, Style) {
+            auto &encodingFile = *encodingFilePtr;
             std::string value, copyValue;
 
             if (encodingFile.valid()) {
@@ -715,11 +720,7 @@ namespace hex::plugin::builtin {
                     ImHexApi::Provider::get()->read(currSelection->address, stringBuffer.data(), stringBuffer.size());
 
                     copyValue = value = encodingFile.decodeAll(stringBuffer);
-
-                    if (value.size() > MaxStringLength) {
-                        value.resize(MaxStringLength);
-                        value += "...";
-                    }
+                    value = hex::limitStringLength(value, MaxStringLength, false);
                 } else {
                     value = "";
                     copyValue = "";
@@ -727,7 +728,8 @@ namespace hex::plugin::builtin {
             } else {
                 value = "Invalid";
             }
-            return [&, value, copyValue]() mutable -> std::string {
+            return [encodingFilePtr, value, copyValue]() -> std::string {
+                auto &encodingFile = *encodingFilePtr;
                 ContentRegistry::DataInspector::drawMenuItems([&] {
                     if (ImGui::MenuItemEx("hex.builtin.inspector.custom_encoding.change"_lang, "あ")) {
                         const auto basePaths = paths::Encodings.read();
@@ -738,8 +740,8 @@ namespace hex::plugin::builtin {
                             }
                         }
 
-                        ui::PopupFileChooser::open(basePaths, paths, std::vector<fs::ItemFilter>{ {"Thingy Table File", "tbl"} }, false, [&](const auto &path) {
-                            encodingFile = EncodingFile(EncodingFile::Type::Thingy, path);
+                        PopupEncodingChooser::open(basePaths, paths, std::vector<fs::ItemFilter>{ {"Thingy Table File", "tbl"} }, false, [encodingFilePtr](const auto &path) {
+                            *encodingFilePtr = EncodingFile(EncodingFile::Type::Thingy, path);
                         });
                     }
                 });
@@ -752,73 +754,61 @@ namespace hex::plugin::builtin {
 
                 return copyValue;
             };
-        });
+        }, ContentRegistry::DataInspector::EditWidget::TextInput([encodingFilePtr](const std::string &value, std::endian) -> std::optional<std::vector<u8>> {
+            auto &encodingFile = *encodingFilePtr;
+            if (!encodingFile.valid() || !encodingFile.canEncode())
+                return {};
 
-#if defined(OS_WINDOWS)
+            return encodingFile.encodeAll(value).value_or(std::vector<u8>{});
+        }));
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.time32", sizeof(u32), [](auto buffer, auto endian, auto style) {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.time32"_unlocalized, sizeof(u32), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             time_t endianAdjustedTime = hex::changeEndianness(*reinterpret_cast<u32 *>(buffer.data()), endian);
 
             std::string value;
             try {
-                auto time = std::gmtime(&endianAdjustedTime);
+                if (endianAdjustedTime & (1LLU << 31))
+                    throw std::runtime_error("MSB is set");
+
+                const auto time = std::gmtime(&endianAdjustedTime);
                 if (time == nullptr) {
                     value = "Invalid";
                 } else {
                     value = fmt::format("{0:%a, %d.%m.%Y %H:%M:%S}", *time);
                 }
-            } catch (fmt::format_error &) {
+            } catch (std::exception &) {
                 value = "Invalid";
             }
 
             return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
         });
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.time64", sizeof(u64), [](auto buffer, auto endian, auto style) {
+    #if defined(TIME_T_SIZE) && TIME_T_SIZE >= 8
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.time64"_unlocalized, sizeof(u64), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             time_t endianAdjustedTime = hex::changeEndianness(*reinterpret_cast<u64 *>(buffer.data()), endian);
 
             std::string value;
             try {
-                auto time = std::gmtime(&endianAdjustedTime);
+                if (endianAdjustedTime & (1LLU << 63))
+                    throw std::runtime_error("MSB is set");
+
+                const auto time = std::gmtime(&endianAdjustedTime);
                 if (time == nullptr) {
                     value = "Invalid";
                 } else {
                     value = fmt::format("{0:%a, %d.%m.%Y %H:%M:%S}", *time);
                 }
-            } catch (fmt::format_error &) {
+            } catch (std::exception &) {
                 value = "Invalid";
             }
 
             return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
         });
-
-#else
-
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.time", sizeof(time_t), [](auto buffer, auto endian, auto style) {
-            std::ignore = style;
-
-            time_t endianAdjustedTime = hex::changeEndianness(*reinterpret_cast<time_t *>(buffer.data()), endian);
-
-            std::string value;
-            try {
-                auto time = std::gmtime(&endianAdjustedTime);
-                if (time == nullptr) {
-                    value = "Invalid";
-                } else {
-                    value = fmt::format("{0:%a, %d.%m.%Y %H:%M:%S}", *time);
-                }
-            } catch (const fmt::format_error &e) {
-                value = "Invalid";
-            }
-
-            return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
-        });
-
-#endif
+    #endif
 
         struct DOSDate {
             u16 day   : 5;
@@ -832,7 +822,7 @@ namespace hex::plugin::builtin {
             u16 hours   : 5;
         };
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.dos_date", sizeof(DOSDate), [](auto buffer, auto endian, auto style) {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.dos_date"_unlocalized, sizeof(DOSDate), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             DOSDate date = { };
@@ -844,7 +834,7 @@ namespace hex::plugin::builtin {
             return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
         });
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.dos_time", sizeof(DOSTime), [](auto buffer, auto endian, auto style) {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.dos_time"_unlocalized, sizeof(DOSTime), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             DOSTime time = { };
@@ -856,7 +846,7 @@ namespace hex::plugin::builtin {
             return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
         });
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.guid", sizeof(GUID), [](auto buffer, auto endian, auto style) {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.guid"_unlocalized, sizeof(GUID), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             GUID guid = { };
@@ -878,7 +868,7 @@ namespace hex::plugin::builtin {
             return [value] { ImGui::TextUnformatted(value.c_str()); return value; };
         });
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.rgba8", sizeof(u32), [](auto buffer, auto endian, auto style) {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.rgba8"_unlocalized, sizeof(u32), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             ImColor value(hex::changeEndianness(*reinterpret_cast<u32 *>(buffer.data()), endian));
@@ -891,7 +881,7 @@ namespace hex::plugin::builtin {
             };
         });
 
-        ContentRegistry::DataInspector::add("hex.builtin.inspector.rgb565", sizeof(u16), [](auto buffer, auto endian, auto style) {
+        ContentRegistry::DataInspector::add("hex.builtin.inspector.rgb565"_unlocalized, sizeof(u16), [](auto buffer, auto endian, auto style) {
             std::ignore = style;
 
             auto value = hex::changeEndianness(*reinterpret_cast<u16 *>(buffer.data()), endian);

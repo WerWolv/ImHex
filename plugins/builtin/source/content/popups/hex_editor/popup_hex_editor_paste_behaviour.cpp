@@ -1,7 +1,6 @@
 #include "content/popups/hex_editor/popup_hex_editor_paste_behaviour.hpp"
 #include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
 
 namespace hex::plugin::builtin {
 
@@ -37,7 +36,7 @@ namespace hex::plugin::builtin {
     }
 
     UnlocalizedString PopupPasteBehaviour::getTitle() const {
-        return "hex.builtin.view.hex_editor.menu.edit.paste.popup.title";
+        return "hex.builtin.view.hex_editor.menu.edit.paste.popup.title"_unlocalized;
     }
 
 }

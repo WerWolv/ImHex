@@ -49,14 +49,15 @@ namespace hex::plugin::builtin {
         [[nodiscard]] nlohmann::json storeSettings(nlohmann::json settings) const override;
 
         [[nodiscard]] UnlocalizedString getTypeName() const override {
-            return "hex.builtin.provider.intel_hex";
+            return "hex.builtin.provider.intel_hex"_unlocalized;
         }
 
         [[nodiscard]] const char* getIcon() const override {
             return ICON_VS_TABLE;
         }
 
-        [[nodiscard]] bool handleFilePicker() override;
+        [[nodiscard]] std::vector<fs::ItemFilter> getValidExtensions() const override;
+        [[nodiscard]] bool canOpenFile(const std::fs::path &path) const override;
 
         std::pair<Region, bool> getRegionValidity(u64 address) const override;
 
@@ -67,6 +68,5 @@ namespace hex::plugin::builtin {
 
         ui::SearchableWidget<MemoryRegion> m_regionSearchWidget = ui::SearchableWidget<MemoryRegion>(memoryRegionFilter);
         std::vector<MemoryRegion> m_memoryRegions;
-        std::fs::path m_sourceFilePath;
     };
 }

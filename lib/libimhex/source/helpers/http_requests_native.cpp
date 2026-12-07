@@ -12,6 +12,20 @@ namespace hex {
 
     }
 
+    std::string HttpRequest::StatusCode::toString() const {
+        return std::visit(wolv::util::overloaded {
+            [](BackendStatus status) -> std::string {
+                return curl_easy_strerror(CURLcode(status));
+            },
+            [](HttpStatus status) -> std::string {
+                return fmt::format("HTTP {}", u32(status));
+            },
+            [](auto) -> std::string {
+                return "";
+            }
+        }, *this);
+    }
+
     int progressCallback(void *contents, curl_off_t dlTotal, curl_off_t dlNow, curl_off_t ulTotal, curl_off_t ulNow) {
         auto &request = *static_cast<HttpRequest *>(contents);
 
@@ -25,19 +39,25 @@ namespace hex {
         return request.isCanceled() ? CURLE_ABORTED_BY_CALLBACK : CURLE_OK;
     }
 
+    static std::atomic_bool s_curlInitialized = false;
     HttpRequest::HttpRequest(std::string method, std::string url) : m_method(std::move(method)), m_url(std::move(url)) {
         AT_FIRST_TIME {
             curl_global_init(CURL_GLOBAL_ALL);
+            s_curlInitialized = true;
         };
 
         AT_FINAL_CLEANUP {
             curl_global_cleanup();
+            s_curlInitialized = false;
         };
 
         m_curl = curl_easy_init();
     }
 
     HttpRequest::~HttpRequest() {
+        if (!s_curlInitialized)
+            return;
+
         curl_easy_cleanup(m_curl);
     }
 
@@ -191,11 +211,11 @@ namespace hex {
             return 0;
         }
 
-        long getStatusCode(CURL *curl) {
+        HttpRequest::HttpStatus getStatusCode(CURL *curl) {
             long statusCode = 0;
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &statusCode);
 
-            return statusCode;
+            return HttpRequest::HttpStatus(statusCode);
         }
 
         std::string getStatusText(int result) {

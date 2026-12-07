@@ -5,21 +5,16 @@
 
 #include <wolv/math_eval/math_evaluator.hpp>
 
-#include <pl/patterns/pattern_array_dynamic.hpp>
-#include <pl/patterns/pattern_array_static.hpp>
 #include <pl/patterns/pattern_bitfield.hpp>
 #include <pl/patterns/pattern_boolean.hpp>
 #include <pl/patterns/pattern_character.hpp>
 #include <pl/patterns/pattern_enum.hpp>
 #include <pl/patterns/pattern_float.hpp>
-#include <pl/patterns/pattern_pointer.hpp>
 #include <pl/patterns/pattern_signed.hpp>
 #include <pl/patterns/pattern_string.hpp>
 #include <pl/patterns/pattern_struct.hpp>
 #include <pl/patterns/pattern_union.hpp>
 #include <pl/patterns/pattern_unsigned.hpp>
-#include <pl/patterns/pattern_wide_character.hpp>
-#include <pl/patterns/pattern_wide_string.hpp>
 
 namespace hex::ui {
 
@@ -108,8 +103,8 @@ namespace hex::ui {
         if (ImGui::InputText("##Character", value.data(), value.size() + 1, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue)) {
             if (!value.empty()) {
                 auto result = hex::decodeByteString(value);
-                if (!result.empty())
-                    pattern.setValue(char(result[0]));
+                if (result.has_value() && !result->empty())
+                    pattern.setValue(char((*result)[0]));
 
                 m_onEditCallback();
             }

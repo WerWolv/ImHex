@@ -2,6 +2,8 @@
 
 #include <hex/ui/view.hpp>
 #include <hex/providers/provider.hpp>
+#include <hex/providers/provider_data.hpp>
+#include <hex/providers/file_backed_provider_data.hpp>
 #include <hex/helpers/fs.hpp>
 
 #include <pl/pattern_language.hpp>
@@ -19,29 +21,23 @@ namespace hex::plugin::builtin {
 
     class PatternSourceCode {
     public:
-        const std::string& get(prv::Provider *provider) const;
-        std::string& get(prv::Provider *provider);
-        const wolv::io::ChangeTracker& getTracker(prv::Provider *provider) const;
-        wolv::io::ChangeTracker& getTracker(prv::Provider *provider);
-        const bool& getIgnoreNextChangeEvent(prv::Provider *provider) const;
-        bool& getIgnoreNextChangeEvent(prv::Provider *provider);
-        const bool& getChangeEventAcknowledgementPending(prv::Provider *provider) const;
-        bool& getChangeEventAcknowledgementPending(prv::Provider *provider);
-        [[nodiscard]] bool hasProviderSpecificSource(prv::Provider *provider) const;
+        explicit PatternSourceCode(std::function<void(prv::Provider *)> open = {});
 
-        [[nodiscard]] bool isSynced() const;
-        void enableSync(bool enabled);
+        const std::string& get(prv::Provider *provider) const;
+        void set(prv::Provider *provider, std::string source);
+        [[nodiscard]] bool bind(prv::Provider *provider, const std::fs::path &path);
+        void unbind(prv::Provider *provider);
+        [[nodiscard]] std::optional<std::fs::path> getBinding(prv::Provider *provider) const;
+        [[nodiscard]] bool flush(prv::Provider *provider);
+        [[nodiscard]] bool hasPendingData(prv::Provider *provider) const;
+        void setChangedCallback(std::function<void(prv::Provider *)> callback);
+        [[nodiscard]] bool hasProviderSpecificSource(prv::Provider *provider) const;
+        void setTabSize(i32 value);
+        i32 getTabSize() const { return m_tabSize; }
 
     private:
-        bool m_synced = false;
-        PerProvider<std::string> m_perProviderSource;
-        std::string m_sharedSource;
-        PerProvider<wolv::io::ChangeTracker> m_PPchangeTracker;
-        PerProvider<bool> m_PPignoreNextChangeEvent;
-        PerProvider<bool> m_PPchangeEventAcknowledgementPending;
-        wolv::io::ChangeTracker m_sharedChangeTracker;
-        bool m_sharedIgnoreNextChangeEvent = false;
-        bool m_sharedChangeEventAcknowledgementPending = false;
+        FileBackedProviderData<std::string> m_perProviderSource;
+        u32 m_tabSize = 4;
     };
 
     using IdentifierHighlighter = hex::plugin::builtin::IdentifierHighlighter;
@@ -67,11 +63,12 @@ namespace hex::plugin::builtin {
         class PopupAcceptPattern;
 
         struct PatternVariable {
-            bool inVariable{};
-            bool outVariable{};
+            bool inVariable;
+            bool outVariable;
 
-            pl::core::Token::ValueType type{};
-            pl::core::Token::Literal value;
+            pl::core::Token::ValueType type;
+            std::optional<pl::core::Token::Literal> value;
+            std::vector<std::string> cases;
         };
 
         enum class EnvVarType : u8
@@ -103,6 +100,7 @@ namespace hex::plugin::builtin {
         std::mutex m_possiblePatternFilesMutex;
         PerProvider<std::vector<magic::FoundPattern>> m_possiblePatternFiles;
         bool m_runAutomatically   = false;
+        PerProvider<bool> m_showConsole;
         bool m_triggerEvaluation  = false;
         std::atomic<bool> m_triggerAutoEvaluate = false;
 
@@ -113,8 +111,8 @@ namespace hex::plugin::builtin {
         std::atomic<u32> m_runningParsers    = 0;
         std::atomic<u32> m_runningHighlighters = 0;
 
-        PerProvider<bool> m_hasUnevaluatedChanges;
-        std::atomic<bool> m_changesWereParsed = false;
+        PerProvider<bool> m_patternInitialized;
+        PerProvider<bool> m_hasUnparsedChanges;
         std::atomic<bool> m_changesWereColored = false;
         std::atomic<bool> m_allStepsCompleted = false;
         std::atomic<bool> m_interrupt;
@@ -129,13 +127,15 @@ namespace hex::plugin::builtin {
         std::atomic<DangerousFunctionPerms> m_dangerousFunctionsAllowed = DangerousFunctionPerms::Ask;
 
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.general", "hex.builtin.setting.general.suggest_patterns"> m_suggestSupportedPatterns = true;
+        ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.general", "hex.builtin.setting.general.search_patterns_online"> m_searchPatternsOnline = true;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.general", "hex.builtin.setting.general.auto_apply_patterns"> m_autoApplyPatterns = false;
-        ContentRegistry::Settings::SettingsVariable<int, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.tab_size"> m_tabSize = 4;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.show_white_spaces"> m_showWhiteSpaces = false;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.disable_folds"> m_codeFoldsDisabled = false;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.syntactic_highlighting"> m_colorizeSyntax = true;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.semantic_highlighting"> m_colorizeIdentifiers = true;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.auto_indent"> m_autoIndent = true;
+        ContentRegistry::Settings::SettingsVariable<int, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.tab_size"> m_tabSize = 4;
+        ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.auto_complete_delimiters"> m_autocompleteDelimiters = true;
 
         PerProvider<ui::VisualizerDrawer> m_visualizerDrawer;
         bool m_tooltipJustOpened = false;
@@ -157,7 +157,7 @@ namespace hex::plugin::builtin {
 
         PerProvider<std::list<EnvVar>> m_envVarEntries;
 
-        TaskHolder m_analysisTask;
+        TaskHolder m_analysisTask, m_parsingTask;
         PerProvider<bool> m_shouldAnalyze;
         PerProvider<bool> m_breakpointHit;
         PerProvider<bool> m_debuggerActive;
@@ -171,8 +171,6 @@ namespace hex::plugin::builtin {
         bool m_openFindReplacePopUp = false;
         bool m_openGotoLinePopUp = false;
         std::map<std::fs::path, std::string> m_patternNames;
-        PerProvider<bool> m_patternFileDirty;
-        PerProvider<bool> m_patternFileInitialized;
 
         ImRect m_textEditorHoverBox;
         ImRect m_consoleHoverBox;
@@ -204,11 +202,10 @@ namespace hex::plugin::builtin {
 
         void historyInsert(std::array<std::string, 256> &history, u32 &size, u32 &index, const std::string &value);
 
-        void loadPatternFile(const std::fs::path &path, prv::Provider *provider, bool trackFile = false);
-        bool isPatternDirty(prv::Provider *provider) { return m_patternFileDirty.get(provider); }
-        void markPatternFileDirty(prv::Provider *provider) { m_patternFileDirty.get(provider) = true; }
+        bool loadPatternFile(const std::fs::path &path, prv::Provider *provider, bool trackFile = false);
+        bool isPatternDirty(prv::Provider *provider) const { return m_sourceCode.hasPendingData(provider); }
 
-        void parsePattern(const std::string &code, prv::Provider *provider);
+        void parsePattern(const std::string &code, const std::fs::path &path, prv::Provider *provider);
         void evaluatePattern(const std::string &code, prv::Provider *provider);
 
         ui::TextEditor *getEditorFromFocusedWindow();
@@ -218,8 +215,6 @@ namespace hex::plugin::builtin {
         void registerEvents();
         void registerMenuItems();
         void registerHandlers();
-
-        void handleFileChange(prv::Provider *provider);
 
         void openPatternFile(bool trackFile);
         void savePatternToCurrentFile(bool trackFile);

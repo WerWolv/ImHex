@@ -111,6 +111,9 @@ namespace hex::fonts {
             }
             ImGui::PopFont();
 
+            if (!m_path.empty())
+                ImGui::SetItemTooltip("%s", wolv::util::toUTF8String(m_path).c_str());
+
             if (s_filteredFonts->empty()) {
                 for (const auto &[path, fontName] : hex::getFonts()) {
                     if (!pushPreviewFont(path))
@@ -287,7 +290,10 @@ namespace hex::fonts {
     }
 
     [[nodiscard]] float FontSelector::getFontSize() const {
-        return ImHexApi::Fonts::pointsToPixels(m_fontSize.getValue());
+        constexpr float LogicalDpi = 96.0F;
+        constexpr float PointsPerInch = 72.0F;
+
+        return m_fontSize.getValue() * (LogicalDpi / PointsPerInch);
     }
 
     [[nodiscard]] bool FontSelector::isBold() const {
@@ -316,7 +322,7 @@ namespace hex::fonts {
 
 
     ContentRegistry::Settings::Widgets::Widget::Interface& addFontSettingsWidget(UnlocalizedString name) {
-        return ContentRegistry::Settings::add<FontSelector>("hex.fonts.setting.font", "hex.fonts.setting.font.custom_font", name);
+        return ContentRegistry::Settings::add<FontSelector>("hex.fonts.setting.font"_unlocalized, "hex.fonts.setting.font.custom_font"_unlocalized, name);
     }
 
 }

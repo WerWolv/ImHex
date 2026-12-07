@@ -4,10 +4,19 @@ pacman -S $@ --needed \
   cmake         \
   gcc           \
   lld           \
-  glfw          \
+  libglvnd      \
+  wayland       \
+  libxkbcommon  \
+  libx11        \
+  libxrandr     \
+  libxinerama   \
+  libxcursor    \
+  libxi         \
+  libxext       \
   fontconfig    \
   file          \
   mbedtls       \
+  nettle        \
   freetype2     \
   dbus          \
   gtk3          \
@@ -22,4 +31,6 @@ pacman -S $@ --needed \
   zstd          \
   lz4           \
   libssh2       \
-  md4c
+  md4c          \
+  elfutils      \
+  libelf

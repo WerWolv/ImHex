@@ -39,7 +39,14 @@ add_imhex_plugin(
         source/content/themes.cpp
         source/content/recent.cpp
         source/content/file_handlers.cpp
-        source/content/project.cpp
+        source/content/project/state.cpp
+        source/content/project/storage.cpp
+        source/content/project/providers.cpp
+        source/content/project/sidebar.cpp
+        source/content/project/lifecycle.cpp
+        source/content/project/import.cpp
+        source/content/project/registration.cpp
+        source/content/legacy_project_importer.cpp
         source/content/achievements.cpp
         source/content/file_extraction.cpp
         source/content/report_generators.cpp
@@ -64,7 +71,6 @@ add_imhex_plugin(
         source/content/providers/disk_provider.cpp
         source/content/providers/intel_hex_provider.cpp
         source/content/providers/motorola_srec_provider.cpp
-        source/content/providers/memory_file_provider.cpp
         source/content/providers/process_memory_provider.cpp
         source/content/providers/base64_provider.cpp
         source/content/providers/view_provider.cpp
@@ -105,9 +111,12 @@ add_imhex_plugin(
         source/content/popups/hex_editor/popup_hex_editor_insert.cpp
         source/content/popups/hex_editor/popup_hex_editor_page_size.cpp
         source/content/popups/hex_editor/popup_hex_editor_paste_behaviour.cpp
+        source/content/popups/hex_editor/popup_hex_editor_paste_from_source.cpp
         source/content/popups/hex_editor/popup_hex_editor_remove.cpp
         source/content/popups/hex_editor/popup_hex_editor_resize.cpp
         source/content/popups/hex_editor/popup_hex_editor_select.cpp
+
+        source/content/popups/popup_unsaved_changes.cpp
 
         source/content/views/view_hex_editor.cpp
         source/content/views/view_pattern_editor.cpp
@@ -136,13 +145,14 @@ add_imhex_plugin(
         source/content/text_highlighting/pattern_language.cpp
 
         source/content/helpers/constants.cpp
+        source/content/helpers/decoded_string.cpp
+        source/content/helpers/encoding_chooser.cpp
     INCLUDES
         include
 
     LIBRARIES
         ui
         fonts
-        ${JTHREAD_LIBRARIES}
         plcli
         libpl-gen
 )
@@ -150,3 +160,18 @@ add_imhex_plugin(
 if (WIN32)
     target_link_libraries(builtin PRIVATE setupapi)
 endif ()
+
+if (IMHEX_ENABLE_IMGUI_TEST_ENGINE)
+    target_sources(builtin PRIVATE
+        tests/ui/file_editing.cpp
+        tests/ui/read_only_file.cpp
+        tests/ui/project_handling.cpp
+        tests/ui/project_workflows.cpp
+        tests/ui/search.cpp
+        tests/ui/unsaved_changes.cpp
+    )
+endif ()
+
+include(CheckTypeSize)
+check_type_size(time_t TIME_T_SIZE)
+target_compile_definitions(builtin PRIVATE TIME_T_SIZE=${TIME_T_SIZE})

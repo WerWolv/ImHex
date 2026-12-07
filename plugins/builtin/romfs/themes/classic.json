@@ -1,5 +1,6 @@
 {
     "base": "Classic",
+    "accent": "#7272E5FF",
     "colors": {
         "imgui": {
             "border": "#7F7F7F7F",
@@ -94,7 +95,7 @@
             "advanced-encoding-single":  "#E7978FFF",
             "advanced-encoding-multi":  "#F3DF91FF",
             "advanced-encoding-unknown":  "#E7978FFF",
-            "patches":  "#E74C3CFF",
+            "patches":  "#F67C6FFF",
             "pattern-selected":  "#06539BFF"
         },
         "imnodes": {
@@ -248,7 +249,7 @@
             ],
             "indent-spacing": 21.0,
             "columns-min-spacing": 6.0,
-            "scrollbar-size": 14.0,
+            "scrollbar-size": 10.0,
             "scrollbar-rounding": 9.0,
             "grab-min-size": 12.0,
             "grab-rounding": 0.0,
@@ -300,7 +301,8 @@
             "circle-tessellation-max-error": 0.3,
             "window-shadow-size": 100.0,
             "window-shadow-offset": 0.0,
-            "window-shadow-angle": 0.785398
+            "window-shadow-angle": 0.785398,
+            "separator-size": 1.0
         },
         "imnodes": {
             "grid-spacing": 24.0,

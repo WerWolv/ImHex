@@ -1,36 +1,40 @@
 #pragma once
 
+#include <hex/plugin.hpp>
+
 #include <string>
-#include <vector>
+#include <span>
 
 namespace hex::plugin::builtin {
 
-    void handleVersionCommand(const std::vector<std::string> &args);
-    void handleVersionShortCommand(const std::vector<std::string> &args);
-    void handleHelpCommand(const std::vector<std::string> &args);
-    void handlePluginsCommand(const std::vector<std::string> &args);
-    void handleLanguageCommand(const std::vector<std::string> &args);
-    void handleVerboseCommand(const std::vector<std::string> &args);
+    CommandResult handleVersionCommand(std::span<const std::string> args);
+    CommandResult handleVersionShortCommand(std::span<const std::string> args);
+    CommandResult handleHelpCommand(std::span<const std::string> args);
+    CommandResult handlePluginsCommand(std::span<const std::string> args);
+    CommandResult handleLanguageCommand(std::span<const std::string> args);
+    CommandResult handleVerboseCommand(std::span<const std::string> args);
 
-    void handleOpenCommand(const std::vector<std::string> &args);
-    void handleNewCommand(const std::vector<std::string> &args);
+    CommandResult handleOpenCommand(std::span<const std::string> args);
+    CommandResult handleNewCommand(std::span<const std::string> args);
 
-    void handleSelectCommand(const std::vector<std::string> &args);
-    void handlePatternCommand(const std::vector<std::string> &args);
-    void handleCalcCommand(const std::vector<std::string> &args);
-    void handleHashCommand(const std::vector<std::string> &args);
-    void handleEncodeCommand(const std::vector<std::string> &args);
-    void handleDecodeCommand(const std::vector<std::string> &args);
-    void handleMagicCommand(const std::vector<std::string> &args);
-    void handlePatternLanguageCommand(const std::vector<std::string> &args);
-    void handleHexdumpCommand(const std::vector<std::string> &args);
-    void handleDemangleCommand(const std::vector<std::string> &args);
-    void handleSettingsResetCommand(const std::vector<std::string> &args);
-    void handleDebugModeCommand(const std::vector<std::string> &args);
-    void handleValidatePluginCommand(const std::vector<std::string> &args);
-    void handleSaveEditorCommand(const std::vector<std::string> &args);
-    void handleFileInfoCommand(const std::vector<std::string> &args);
-    void handleMCPCommand(const std::vector<std::string> &args);
+    CommandResult handleSelectCommand(std::span<const std::string> args);
+    CommandResult handlePatternCommand(std::span<const std::string> args);
+    CommandResult handleCalcCommand(std::span<const std::string> args);
+    CommandResult handleHashCommand(std::span<const std::string> args);
+    CommandResult handleEncodeCommand(std::span<const std::string> args);
+    CommandResult handleDecodeCommand(std::span<const std::string> args);
+    CommandResult handleMagicCommand(std::span<const std::string> args);
+    CommandResult handlePatternLanguageCommand(std::span<const std::string> args);
+    CommandResult handleHexdumpCommand(std::span<const std::string> args);
+    CommandResult handleDemangleCommand(std::span<const std::string> args);
+    CommandResult handleSettingsResetCommand(std::span<const std::string> args);
+    CommandResult handleDebugModeCommand(std::span<const std::string> args);
+    CommandResult handleValidatePluginCommand(std::span<const std::string> args);
+    CommandResult handleSaveEditorCommand(std::span<const std::string> args);
+    CommandResult handleFileInfoCommand(std::span<const std::string> args);
+    CommandResult handleMCPCommand(std::span<const std::string> args);
+    CommandResult handleUiTestsCommand(std::span<const std::string> args);
+    CommandResult handleScalingCommand(std::span<const std::string> args);
 
     void registerCommandForwarders();
 

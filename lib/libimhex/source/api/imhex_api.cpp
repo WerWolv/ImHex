@@ -23,19 +23,18 @@
 
 #include <wolv/utils/string.hpp>
 
+#include <mutex>
 #include <utility>
 #include <numeric>
 
+#include <hex/api/http/github_api.hpp>
+#include <GLFW/glfw3.h>
+#include <algorithm>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <set>
-#include <algorithm>
-#include <GLFW/glfw3.h>
-#include <hex/api_urls.hpp>
-#include <hex/helpers/http_requests.hpp>
 
 #include <hex/helpers/utils_macos.hpp>
-#include <nlohmann/json.hpp>
 
 #if defined(OS_WINDOWS)
     #include <windows.h>
@@ -101,6 +100,23 @@ namespace hex {
             static AutoReset<std::map<u32, HoveringFunction>> s_hoveringFunctions;
             const std::map<u32, HoveringFunction>& getHoveringFunctions() {
                 return *s_hoveringFunctions;
+            }
+
+            // Set on the main thread, read on the pattern evaluation thread, so a mutex guards both.
+            static AutoReset<std::optional<std::string>> s_currentEncodingName;
+            static std::mutex s_currentEncodingNameMutex;
+            void setCurrentEncodingName(std::optional<std::string> name) {
+                {
+                    std::scoped_lock lock(s_currentEncodingNameMutex);
+
+                    if (*s_currentEncodingName == name)
+                        return;
+
+                    *s_currentEncodingName = std::move(name);
+                }
+
+                // Posted outside the lock, because a handler can call getEncodingName().
+                EventFileEncodingChanged::post();
             }
 
             static AutoReset<std::optional<ProviderRegion>> s_currentSelection;
@@ -272,6 +288,15 @@ namespace hex {
             return impl::s_hoveredRegion.get(provider);
         }
 
+        std::optional<std::string> getEncodingName() {
+            std::scoped_lock lock(impl::s_currentEncodingNameMutex);
+            return *impl::s_currentEncodingName;
+        }
+
+        void setEncoding(const std::string &name) {
+            RequestChangeEncoding::post(name);
+        }
+
     }
 
 
@@ -304,7 +329,7 @@ namespace hex {
         namespace impl {
 
             static std::set<prv::Provider*> s_closingProviders;
-            void resetClosingProvider() {
+            void resetClosingProviders() {
                 s_closingProviders.clear();
             }
 
@@ -367,22 +392,36 @@ namespace hex {
             return !s_providers->empty() && s_currentProvider >= 0 && s_currentProvider < i64(s_providers->size());
         }
 
-        void markDirty() {
+        void markDataDirty() {
             const auto provider = get();
-            if (!provider->isDirty()) {
-                provider->markDirty();
+            if (!provider->isDataDirty()) {
+                provider->markDataDirty();
             }
             EventProviderDirtied::post(provider);
         }
 
-        void resetDirty() {
-            for (const auto &provider : *s_providers)
-                provider->markDirty(false);
+        void markMetadataDirty() {
+            const auto provider = get();
+            if (!provider->isMetadataDirty()) {
+                provider->markMetadataDirty();
+            }
+            EventProviderDirtied::post(provider);
         }
 
-        bool isDirty() {
+        void resetDataDirty() {
+            for (const auto &provider : *s_providers)
+                provider->markDataDirty(false);
+        }
+
+        bool isDataDirty() {
             return std::ranges::any_of(*s_providers, [](const auto &provider) {
-                return provider->isDirty();
+                return provider->isDataDirty();
+            });
+        }
+
+        bool isMetadataDirty() {
+            return std::ranges::any_of(*s_providers, [](const auto &provider) {
+                return provider->isMetadataDirty();
             });
         }
 
@@ -426,6 +465,8 @@ namespace hex {
 
             if (it == s_providers->end())
                 return;
+
+            EventProviderRemoving::post(provider);
 
             if (!s_providers->empty()) {
                 if (it == s_providers->begin()) {
@@ -502,8 +543,10 @@ namespace hex {
             return result;
         }
 
-        void openProvider(std::shared_ptr<prv::Provider> provider) {
-            RequestOpenProvider::post(provider);
+        TaskHolder openProvider(std::shared_ptr<prv::Provider> provider) {
+            TaskHolder task;
+            RequestOpenProvider::post(provider, &task);
+            return task;
         }
 
     }
@@ -543,6 +586,10 @@ namespace hex {
                 s_mainWindowFocused = focused;
             }
 
+            static float s_scaleMultiplier = 1.0f;
+            void setScaleMultiplier(float scale) {
+                s_scaleMultiplier = scale;
+            }
 
             static float s_globalScale = 1.0;
             void setGlobalScale(float scale) {
@@ -663,7 +710,7 @@ namespace hex {
         }
 
         float getGlobalScale() {
-            return impl::s_globalScale;
+            return impl::s_globalScale * impl::s_scaleMultiplier;
         }
 
         float getNativeScale() {
@@ -972,34 +1019,20 @@ namespace hex {
         }
 
         std::optional<std::string> checkForUpdate() {
-            #if defined(OS_WEB)
+            #if defined(OS_WEB) || !defined(IMHEX_ENABLE_UPDATER)
                 return std::nullopt;
             #else
                 if (ImHexApi::System::isNightlyBuild()) {
-                    HttpRequest request("GET", GitHubApiURL + std::string("/releases/tags/nightly"));
-                    request.setTimeout(10000);
-
                     // Query the GitHub API for the latest release version
-                    auto response = request.execute().get();
-                    if (response.getStatusCode() != 200)
+                    const auto &response = GitHubApi::getRelease("nightly").get();
+                    if (!response.isSuccess())
                         return std::nullopt;
 
-                    nlohmann::json releases;
-                    try {
-                        releases = nlohmann::json::parse(response.getData());
-                    } catch (const std::exception &) {
-                        return std::nullopt;
-                    }
-
-                    // Check if the response is valid
-                    if (!releases.contains("assets") || !releases["assets"].is_array())
+                    const auto &release = response.getData();
+                    if (release.assets.empty())
                         return std::nullopt;
 
-                    const auto firstAsset = releases["assets"].front();
-                    if (!firstAsset.is_object() || !firstAsset.contains("updated_at"))
-                        return std::nullopt;
-
-                    const auto nightlyUpdateTime = hex::parseTime("%Y-%m-%dT%H:%M:%SZ", firstAsset["updated_at"].get<std::string>());
+                    const auto nightlyUpdateTime = hex::parseTime("%Y-%m-%dT%H:%M:%SZ", release.assets.front().updatedAt);
                     const auto imhexBuildTime = ImHexApi::System::getBuildTime();
 
                     // Give a bit of time leniency for the update time check
@@ -1011,29 +1044,16 @@ namespace hex {
                         return "Nightly";
                     }
                 } else {
-                    HttpRequest request("GET", GitHubApiURL + std::string("/releases/latest"));
-
                     // Query the GitHub API for the latest release version
-                    auto response = request.execute().get();
-                    if (response.getStatusCode() != 200)
-                        return std::nullopt;
-
-                    nlohmann::json releases;
-                    try {
-                        releases = nlohmann::json::parse(response.getData());
-                    } catch (const std::exception &) {
-                        return std::nullopt;
-                    }
-
-                    // Check if the response is valid
-                    if (!releases.contains("tag_name") || !releases["tag_name"].is_string())
+                    const auto &response = GitHubApi::getLatestRelease().get();
+                    if (!response.isSuccess())
                         return std::nullopt;
 
                     // Convert the current version string to a format that can be compared to the latest release
                     auto currVersion   = "v" + ImHexApi::System::getImHexVersion().get(false);
 
                     // Get the latest release version string
-                    auto latestVersion = releases["tag_name"].get<std::string>();
+                    const auto &latestVersion = response.getData().tagName;
 
                     // Check if the latest release is different from the current version
                     if (latestVersion != currVersion)
@@ -1045,7 +1065,9 @@ namespace hex {
         }
 
         bool updateImHex(UpdateType updateType) {
-            #if defined(OS_WEB)
+            #if !defined(IMHEX_ENABLE_UPDATER)
+                return false;
+            #elif defined(OS_WEB)
                 switch (updateType) {
                     case UpdateType::Stable:
                         EM_ASM({ window.location.href = window.location.origin; });
@@ -1111,6 +1133,18 @@ namespace hex {
             RequestSetPostProcessingShader::post(vertexShader, fragmentShader);
         }
 
+        bool anonymousTrackingAllowed() {
+            #if defined(OS_WEB)
+                // To avoid potentially flooding our database with lots of dead users
+                // from people just visiting the website, don't send telemetry data from
+                // the web version
+                return false;
+            #else
+                // Respect DO_NOT_TRACK environment variable
+                // See https://donottrack.sh for more information
+                return hex::getEnvironmentVariable("DO_NOT_TRACK") != "1";
+            #endif
+        }
 
     }
 
@@ -1184,11 +1218,10 @@ namespace hex {
             if (font != nullptr) {
                 if (size <= 0.0F) {
                     size = font->LegacySize;
+                    size *= System::getGlobalScale();
 
                     if (font->Sources[0]->PixelSnapH)
-                        size *= System::getGlobalScale();
-                    else
-                        size *= std::floor(System::getGlobalScale());
+                        size = std::floor(size);
                 } else {
                     size *= ImGui::GetCurrentContext()->FontSizeBase;
                 }
@@ -1246,15 +1279,15 @@ namespace hex {
 
         const Font& getDefaultFont() {
             if (*impl::s_defaultFont == nullptr) {
-                static Font emptyFont("");
+                static Font emptyFont({});
                 return emptyFont;
             }
             return **impl::s_defaultFont;
         }
 
         float getDpi() {
-            auto dpi = ImHexApi::System::getNativeScale() * 96.0F;
-            return dpi ? dpi : 96.0F;
+            auto dpi = ImHexApi::System::getGlobalScale() * 96.0F;
+            return dpi > 0 ? dpi : 96.0F;
         }
 
         float pixelsToPoints(float pixels) {

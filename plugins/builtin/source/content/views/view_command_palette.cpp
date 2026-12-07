@@ -3,7 +3,6 @@
 #include <hex/api/content_registry/command_palette.hpp>
 #include <wolv/utils/guards.hpp>
 
-#include <hex/api/events/requests_gui.hpp>
 #include <hex/api/events/requests_interaction.hpp>
 
 #include "imstb_textedit.h"
@@ -12,9 +11,9 @@
 
 namespace hex::plugin::builtin {
 
-    ViewCommandPalette::ViewCommandPalette() : View::Special("hex.builtin.view.command_palette.name") {
+    ViewCommandPalette::ViewCommandPalette() : View::Special("hex.builtin.view.command_palette.name"_unlocalized) {
         // Add global shortcut to open the command palette
-        ShortcutManager::addGlobalShortcut(CTRLCMD + SHIFT + Keys::P, "hex.builtin.view.command_palette.name", [] {
+        ShortcutManager::addGlobalShortcut(CTRLCMD + SHIFT + Keys::P, "hex.builtin.view.command_palette.name"_unlocalized, [] {
             RequestOpenCommandPalette::post();
         });
 

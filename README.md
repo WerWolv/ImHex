@@ -29,12 +29,12 @@
 
 ## Supporting
 
-If you like my work, please consider supporting me on GitHub Sponsors, Ko-Fi or PayPal. Thanks a lot!
+If you like my work, please consider supporting me on GitHub Sponsors or Ko-Fi. Thanks a lot!
+If you use ImHex at your work place, please reach out per mail at [imhex@werwolv.net](mailto:imhex@werwolv.net) or on Discord to discuss a sponsorship and how we can improve ImHex for your use case!
 
 <p align="center">
 <a href="https://github.com/sponsors/WerWolv"><img src="https://werwolv.net/assets/github_banner.png" alt="GitHub donate button" /></a>
 <a href="https://ko-fi.com/WerWolv"><img src="https://werwolv.net/assets/kofi_banner.png" alt="Ko-Fi donate button" /></a>
-<a href="https://werwolv.net/donate"><img src="https://werwolv.net/assets/paypal_banner.png" alt="PayPal donate button" /></a>
 </p>
 
 ### Notable Sponsors
@@ -315,7 +315,7 @@ The Pattern Language is the completely custom programming language developed for
 It allows you to define structures and data types in a C-like syntax and then use them to parse and highlight a file's content.
 
 - Source Code: [Link](https://github.com/WerWolv/PatternLanguage/)
-- Documentation: [Link](https://docs.werwolv.net/pattern-language/)
+- Documentation: [Link](https://docs.werwolv.net/pattern-language)
 
 ## Database
 

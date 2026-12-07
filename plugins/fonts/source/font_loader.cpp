@@ -3,7 +3,6 @@
 
 #include <romfs/romfs.hpp>
 #include <font_settings.hpp>
-#include <fonts/fonts.hpp>
 #include <hex/api/task_manager.hpp>
 
 #include <imgui_freetype.h>
@@ -23,10 +22,10 @@ namespace hex::fonts::loader {
 
         ImFontConfig config;
         config.MergeMode = false;
-        config.SizePixels = settings.getFontSize() / ImHexApi::System::getNativeScale();
+        config.SizePixels = settings.getFontSize();
         config.OversampleH = 3;
         config.OversampleV = 2;
-        config.RasterizerDensity = ImHexApi::System::getNativeScale();
+        config.RasterizerDensity = 1.0F;
         config.Flags |= ImFontFlags_NoLoadError;
 
         std::memcpy(config.Name, name.get().c_str(), std::min(name.get().size(), sizeof(config.Name) - 1));
@@ -55,7 +54,7 @@ namespace hex::fonts::loader {
             else
                 std::strncat(config.Name, " Regular", sizeof(config.Name) - 1);
         } else {
-            config.FontLoaderFlags |= ImGuiFreeTypeLoaderFlags_NoHinting;
+            config.FontLoaderFlags |= ImGuiFreeTypeLoaderFlags_Monochrome | ImGuiFreeTypeLoaderFlags_MonoHinting;
         }
 
         {
@@ -66,9 +65,18 @@ namespace hex::fonts::loader {
 
             if (*imguiFont == nullptr) {
                 if (settings.isPixelPerfectFont()) {
-                    auto defaultConfig = config;
-                    defaultConfig.SizePixels = 0;
-                    *imguiFont = atlas->AddFontDefault(&defaultConfig);
+                    ImFontConfig defaultConfig;
+
+                    constexpr float NativeDesignSize = 13.0F;
+                    const auto nativeScale = ImHexApi::System::getGlobalScale();
+                    const auto integerMultiplier = std::max(1.0F, std::round(nativeScale));
+                    defaultConfig.SizePixels = (nativeScale > 0.0F)
+                        ? (NativeDesignSize * integerMultiplier) * nativeScale
+                        : NativeDesignSize;
+                    defaultConfig.OversampleH = 1;
+                    defaultConfig.OversampleV = 1;
+                    defaultConfig.PixelSnapH = true;
+                    *imguiFont = atlas->AddFontDefaultBitmap(&defaultConfig);
                     atlas->Sources.back().FontDataOwnedByAtlas = false;
                 } else {
                     static auto jetbrainsFont = romfs::get("fonts/JetBrainsMono.ttf");
@@ -88,9 +96,9 @@ namespace hex::fonts::loader {
         for (auto &extraFont : ImHexApi::Fonts::impl::getMergeFonts()) {
             config.OversampleH = 2;
             config.OversampleV = 1;
-            config.RasterizerDensity = 2;
+            config.RasterizerDensity = 1.0F;
             config.GlyphOffset = { extraFont.offset.x, -extraFont.offset.y };
-            config.SizePixels = settings.getFontSize() * extraFont.fontSizeMultiplier.value_or(1) / ImHexApi::System::getNativeScale();
+            config.SizePixels = settings.getFontSize() * extraFont.fontSizeMultiplier.value_or(1);
             atlas->AddFontFromMemoryTTF(const_cast<u8 *>(extraFont.fontData.data()), extraFont.fontData.size(), 0.0F, &config);
             atlas->Sources.back().FontDataOwnedByAtlas = false;
         }

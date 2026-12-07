@@ -1,18 +1,24 @@
 #include <content/recent.hpp>
+#include <content/global_actions.hpp>
+
+#include <content/legacy_project_importer.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <hex/api/content_registry/views.hpp>
 #include <hex/api/events/events_provider.hpp>
 #include <hex/api/events/events_lifecycle.hpp>
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/content_registry/user_interface.hpp>
+#include <hex/api/content_registry/provider.hpp>
 #include <hex/api/imhex_api/provider.hpp>
-#include <hex/api/project_file_manager.hpp>
+#include <hex/api/project_manager.hpp>
 #include <hex/api/task_manager.hpp>
 #include <hex/providers/provider.hpp>
-#include <hex/helpers/default_paths.hpp>
 
+#include <hex/helpers/default_paths.hpp>
+#include <hex/helpers/menu_items.hpp>
 #include <hex/helpers/fmt.hpp>
 #include <fmt/chrono.h>
 
@@ -21,110 +27,31 @@
 
 #include <toasts/toast_notification.hpp>
 #include <fonts/vscode_icons.hpp>
+#include <fonts/tabler_icons.hpp>
 
 #include <ranges>
 #include <unordered_set>
-#include <hex/api/content_registry/views.hpp>
-#include <hex/helpers/menu_items.hpp>
 
 namespace hex::plugin::builtin::recent {
 
     constexpr static auto MaxRecentEntries = 5;
-    constexpr static auto BackupFileName = "crash_backup.hexproj";
-
     namespace {
 
         std::atomic_bool s_recentEntriesUpdating = false;
         std::list<RecentEntry> s_recentEntries;
-        std::atomic_bool s_autoBackupsFound = false;
 
-    }
-
-    std::vector<PopupAutoBackups::BackupEntry> PopupAutoBackups::getAutoBackups() {
-        std::set<BackupEntry> result;
-
-        for (const auto &backupPath : paths::Backups.read()) {
-            for (const auto &entry : std::fs::directory_iterator(backupPath)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".hexproj") {
-                    // auto_backup.{:%y%m%d_%H%M%S}.hexproj
-                    auto fileName = wolv::util::toUTF8String(entry.path().stem());
-                    if (!fileName.starts_with("auto_backup."))
-                        continue;
-
-                    wolv::io::File backupFile(entry.path(), wolv::io::File::Mode::Read);
-
-                    auto creationTimeString = fileName.substr(12);
-
-                    std::tm utcTm = {};
-                    if (sscanf(creationTimeString.c_str(), "%2d%2d%2d_%2d%2d%2d",
-                        &utcTm.tm_year,
-                        &utcTm.tm_mon,
-                        &utcTm.tm_mday,
-                        &utcTm.tm_hour,
-                        &utcTm.tm_min,
-                        &utcTm.tm_sec
-                    ) != 6) {
-                        continue;
-                    }
-
-                    utcTm.tm_year += 100; // Years since 1900
-                    utcTm.tm_mon -= 1;    // Months since January
-
-                    auto utcTime = std::mktime(&utcTm);
-                    if (utcTime == 0)
-                        continue;
-
-                    std::tm *localTm = std::localtime(&utcTime);
-                    if (localTm == nullptr)
-                        continue;
-
-                    result.emplace(
-                        fmt::format("hex.builtin.welcome.start.recent.auto_backups.backup"_lang, *localTm),
-                        entry.path(),
-                        *localTm
-                    );
-                }
-            }
-        }
-
-        return { result.begin(), result.end() };
-    }
-
-    PopupAutoBackups::PopupAutoBackups() : Popup("hex.builtin.welcome.start.recent.auto_backups", true, true) {
-        m_backups = getAutoBackups();
-    }
-
-    void PopupAutoBackups::drawContent() {
-        if (ImGui::BeginTable("AutoBackups", 1, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5))) {
-            for (const auto &backup : m_backups | std::views::reverse | std::views::take(10)) {
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                if (ImGui::Selectable(backup.displayName.c_str())) {
-                    ProjectFile::load(backup.path);
-                    Popup::close();
-                }
-            }
-
-            ImGui::EndTable();
-        }
-
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-            this->close();
-    }
-
-    [[nodiscard]] ImGuiWindowFlags PopupAutoBackups::getFlags() const {
-        return ImGuiWindowFlags_AlwaysAutoResize;
     }
 
     static void saveCurrentProjectAsRecent() {
-        if (!ContentRegistry::Settings::read<bool>("hex.builtin.setting.general", "hex.builtin.setting.general.save_recent_providers", true)) {
+        if (ProjectManager::isTemporaryProject())
+            return;
+
+        if (!ContentRegistry::Settings::read<bool>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.save_recent_providers"_unlocalized, true)) {
             return;
         }
-        auto fileName = fmt::format("{:%y%m%d_%H%M%S}.json", fmt::gmtime(std::chrono::system_clock::now()));
+        auto fileName = fmt::format("project-{}.json", std::chrono::system_clock::now().time_since_epoch().count());
 
-        auto projectFileName = ProjectFile::getPath().filename();
-        if (projectFileName == BackupFileName)
-            return;
+        auto projectFileName = ProjectManager::getPath().filename();
 
         // The recent provider is saved to every "recent" directory
         for (const auto &recentPath : paths::Recent.write()) {
@@ -135,7 +62,7 @@ namespace hex::plugin::builtin::recent {
             nlohmann::json recentEntry {
                 { "type", "project" },
                 { "displayName", wolv::util::toUTF8String(projectFileName) },
-                { "path", wolv::util::toUTF8String(ProjectFile::getPath()) }
+                { "path", wolv::util::toUTF8String(ProjectManager::getPath()) }
             };
 
             recentFile.writeString(recentEntry.dump(4));
@@ -147,12 +74,8 @@ namespace hex::plugin::builtin::recent {
     void registerEventHandlers() {
         // Save every opened provider as a "recent" shortcut
         (void)EventProviderOpened::subscribe([](const prv::Provider *provider) {
-            if (ContentRegistry::Settings::read<bool>("hex.builtin.setting.general", "hex.builtin.setting.general.save_recent_providers", true)) {
-                auto fileName = fmt::format("{:%y%m%d_%H%M%S}.json", fmt::gmtime(std::chrono::system_clock::now()));
-
-                // Do not save to recents if the provider is part of a project
-                if (ProjectFile::hasPath())
-                    return;
+            if (ContentRegistry::Settings::read<bool>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.save_recent_providers"_unlocalized, true)) {
+                auto fileName = fmt::format("source-{}-{}.json", std::chrono::system_clock::now().time_since_epoch().count(), provider->getID());
 
                 // Do not save to recents if the provider doesn't want it
                 if (!provider->isSavableAsRecent())
@@ -165,13 +88,13 @@ namespace hex::plugin::builtin::recent {
                         continue;
 
                     {
-                        auto path = ProjectFile::getPath();
-                        ProjectFile::clearPath();
-
-                        if (auto settings = provider->storeSettings({}); !settings.is_null())
+                        // Recent sources must be independent of the current project's root.
+                        auto settings = provider->storeSettings({});
+                        if (auto *picker = dynamic_cast<const prv::IProviderFilePicker *>(provider);
+                            picker != nullptr && !picker->getPickedPath().empty())
+                            settings["path"] = wolv::io::fs::toNormalizedPathString(std::fs::absolute(picker->getPickedPath()));
+                        if (!settings.is_null())
                             recentFile.writeString(settings.dump(4));
-
-                        ProjectFile::setPath(path);
                     }
                 }
             }
@@ -210,8 +133,9 @@ namespace hex::plugin::builtin::recent {
             });
 
             std::unordered_set<RecentEntry, RecentEntry::HashFunction> alreadyAddedProviders;
+            size_t projectCount = 0, sourceCount = 0;
             for (const auto &path : recentFilePaths) {
-                if (s_recentEntries.size() >= MaxRecentEntries)
+                if (projectCount >= MaxRecentEntries && sourceCount >= MaxRecentEntries)
                     break;
 
                 try {
@@ -234,11 +158,19 @@ namespace hex::plugin::builtin::recent {
                         .data           = jsonData
                     };
 
+                    if (entry.displayName.empty()) {
+                        entry.displayName = recentFile.getPath().filename().string();
+                    }
+                    auto &count = entry.type == "project" ? projectCount : sourceCount;
+                    if (count >= MaxRecentEntries)
+                        continue;
+
                     // Do not add entry twice
                     if (!alreadyAddedProviders.insert(entry).second)
                         continue;
 
                     s_recentEntries.push_back(entry);
+                    count += 1;
                 } catch (const std::exception &e) {
                     log::error("Failed to parse recent file: {}", e.what());
                 }
@@ -258,28 +190,29 @@ namespace hex::plugin::builtin::recent {
                     wolv::io::fs::remove(path);
             }
 
-            s_autoBackupsFound = false;
-            for (const auto &backupPath : paths::Backups.read()) {
-                for (const auto &entry : std::fs::directory_iterator(backupPath)) {
-                    if (entry.is_regular_file() && entry.path().extension() == ".hexproj") {
-                        s_autoBackupsFound = true;
-                        break;
-                    }
-                }
-            }
         });
     }
 
     void loadRecentEntry(const RecentEntry &recentEntry) {
         if (recentEntry.type == "project") {
             std::fs::path projectPath = recentEntry.data["path"].get<std::string>();
-            if (!ProjectFile::load(projectPath)) {
-                ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(projectPath)));
+            if (isLegacyProjectFile(projectPath)) {
+                openLegacyProjectMigration(projectPath);
+                return;
             }
+            openProject(projectPath);
             return;
         }
 
-        auto provider = ImHexApi::Provider::createProvider(recentEntry.type, true);
+        if (const auto path = recentEntry.data.find("path"); path != recentEntry.data.end() && path->is_string()) {
+            const auto projectPath = std::fs::path(path->get<std::string>());
+            if (isLegacyProjectFile(projectPath)) {
+                openLegacyProjectMigration(projectPath);
+                return;
+            }
+        }
+
+        auto provider = ImHexApi::Provider::createProvider(UntranslatedString(recentEntry.type), true);
         if (provider != nullptr) {
             provider->loadSettings(recentEntry.data);
 
@@ -289,12 +222,26 @@ namespace hex::plugin::builtin::recent {
         }
     }
 
+    static const char* getProviderIcon(const UnlocalizedString &unlocalizedName) {
+        for (const auto &provider : ContentRegistry::Provider::impl::getEntries()) {
+            if (provider.unlocalizedName == unlocalizedName) {
+                return provider.icon;
+            }
+        }
+
+        if (unlocalizedName == UntranslatedString("project")) {
+            return ICON_VS_NOTEBOOK;
+        }
+
+        return ICON_TA_FILE_UNKNOWN;
+    }
 
     void draw() {
-        if (s_recentEntries.empty() && !s_autoBackupsFound)
+        if (s_recentEntries.empty())
             return;
 
         static bool collapsed = false;
+        const RecentEntry *entryToLoad = nullptr;
         if (ImGuiExt::BeginSubWindow("hex.builtin.welcome.start.recent"_lang, &collapsed, ImVec2(), ImGuiChildFlags_AutoResizeX)) {
             if (!s_recentEntriesUpdating) {
                 for (auto it = s_recentEntries.begin(); it != s_recentEntries.end();) {
@@ -306,16 +253,8 @@ namespace hex::plugin::builtin::recent {
                     ImGui::PushID(&recentEntry);
                     ON_SCOPE_EXIT { ImGui::PopID(); };
 
-                    const char* icon;
-                    if (isProject) {
-                        icon = ICON_VS_NOTEBOOK;
-                    } else {
-                        icon = ICON_VS_FILE_BINARY;
-                    }
-                  
-                    if (ImGuiExt::IconHyperlink(icon, hex::limitStringLength(recentEntry.displayName, 32).c_str())) {
-                        loadRecentEntry(recentEntry);
-                        break;
+                    if (ImGuiExt::IconHyperlink(getProviderIcon(UntranslatedString(recentEntry.type)), hex::limitStringLength(recentEntry.displayName, 32).c_str())) {
+                        entryToLoad = &recentEntry;
                     }
                     ImGui::SetItemTooltip("%s", recentEntry.displayName.c_str());
 
@@ -377,10 +316,8 @@ namespace hex::plugin::builtin::recent {
                     }
                 }
 
-                if (s_autoBackupsFound) {
-                    ImGui::Separator();
-                    if (ImGuiExt::IconHyperlink(ICON_VS_ARCHIVE, "hex.builtin.welcome.start.recent.auto_backups"_lang))
-                        PopupAutoBackups::open();
+                if (entryToLoad != nullptr) {
+                    loadRecentEntry(*entryToLoad);
                 }
             }
 
@@ -395,12 +332,17 @@ namespace hex::plugin::builtin::recent {
             return;
         #endif
 
-        ContentRegistry::UserInterface::addMenuItemSubMenu({ "hex.builtin.menu.file" }, 1200, [] {
+        ContentRegistry::UserInterface::addMenuItemSubMenu({ "hex.builtin.menu.file"_unlocalized }, 1200, [] {
             if (menu::beginMenuEx("hex.builtin.menu.file.open_recent"_lang, ICON_VS_ARCHIVE, !recent::s_recentEntriesUpdating && !s_recentEntries.empty())) {
                 // Copy to avoid changing list while iteration
                 auto recentEntries = s_recentEntries;
                 for (auto &recentEntry : recentEntries) {
-                    if (menu::menuItem(recentEntry.displayName.c_str())) {
+                    if (recentEntry.displayName.empty()) {
+                        // recent entry is invalid, happens when items are removed externally or from the projects view
+                        continue;
+                    }
+
+                    if (menu::menuItemEx(recentEntry.displayName.c_str(), getProviderIcon(UntranslatedString(recentEntry.type)))) {
                         loadRecentEntry(recentEntry);
                     }
                 }
@@ -420,6 +362,6 @@ namespace hex::plugin::builtin::recent {
             }
         }, [] {
             return TaskManager::getRunningTaskCount() == 0 && !s_recentEntriesUpdating && !s_recentEntries.empty();
-        }, ContentRegistry::Views::getViewByName("hex.builtin.view.hex_editor.name"), true);
+        }, nullptr, true);
     }
 }

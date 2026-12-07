@@ -15,9 +15,9 @@
 
 namespace hex::plugin::builtin {
 
-    ViewAchievements::ViewAchievements() : View::Floating("hex.builtin.view.achievements.name", ICON_VS_SPARKLE) {
+    ViewAchievements::ViewAchievements() : View::Floating("hex.builtin.view.achievements.name"_unlocalized, ICON_VS_SPARKLE) {
         // Add achievements menu item to Extas menu
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.extras", "hex.builtin.view.achievements.name" }, ICON_VS_SPARKLE, 2600, Shortcut::None, [&, this] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.extras"_unlocalized, "hex.builtin.view.achievements.name"_unlocalized }, ICON_VS_SPARKLE, 2600, Shortcut::None, [&, this] {
             this->getWindowOpenState() = true;
         });
 
@@ -36,12 +36,12 @@ namespace hex::plugin::builtin {
         });
 
 
-        // Load settings
+        // Set default state for popups
         {
             #if defined(OS_WEB)
-                m_showPopup = false;
+                m_showPopup.setDefault(false);
             #else
-                m_showPopup = true;
+                m_showPopup.setDefault(true);
             #endif
         }
     }
@@ -80,7 +80,7 @@ namespace hex::plugin::builtin {
         // Draw achievement background
         if (achievement.isUnlocked()) {
             drawList->AddRectFilled(position, position + achievementSize, fillColor, 2_scaled, 0);
-            drawList->AddRect(position, position + achievementSize, borderColor, 2_scaled, 0, 1_scaled);
+            drawList->AddRect(position, position + achievementSize, borderColor, 2_scaled, 1_scaled, 0);
         } else {
             drawList->AddRectFilled(position, position + achievementSize, ImGui::GetColorU32(ImGuiCol_WindowBg) | 0xFF000000, 2_scaled, 0);
         }
@@ -98,7 +98,7 @@ namespace hex::plugin::builtin {
         // Dim achievement if it is not unlocked
         if (!achievement.isUnlocked()) {
             drawList->AddRectFilled(position, position + achievementSize, fillColor, 5_scaled, 0);
-            drawList->AddRect(position, position + achievementSize, borderColor, 5_scaled, 0, 2_scaled);
+            drawList->AddRect(position, position + achievementSize, borderColor, 5_scaled, 2_scaled, 0);
         }
 
         auto tooltipPos = position + ImVec2(achievementSize.x, 0);
@@ -166,7 +166,7 @@ namespace hex::plugin::builtin {
         }
     }
 
-    void drawOverlay(ImDrawList *drawList, ImVec2 windowMin, ImVec2 windowMax, const std::string &currCategory) {
+    void drawOverlay(ImDrawList *drawList, ImVec2 windowMin, ImVec2 windowMax, const UnlocalizedString &currCategory) {
         auto &achievements = AchievementManager::getAchievements().at(currCategory);
 
         // Calculate number of achievements that have been unlocked
@@ -214,7 +214,7 @@ namespace hex::plugin::builtin {
 
         // Draw a border around the entire background
         drawList->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_WindowBg));
-        drawList->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border), 0.0F, 0, 1.0_scaled);
+        drawList->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border), 0.0F, 1.0_scaled, 0);
 
         // Draw a checkerboard pattern
         for (float x = min.x + offset.x; x < max.x; x += i32(patternSize.x)) {
@@ -306,9 +306,9 @@ namespace hex::plugin::builtin {
             auto &startNodes = AchievementManager::getAchievementStartNodes();
 
             // Get all achievement category names
-            std::vector<std::string> categories;
+            std::vector<UnlocalizedString> categories;
             categories.reserve(startNodes.size());
-for (const auto &[categoryName, achievements] : startNodes) {
+            for (const auto &[categoryName, achievements] : startNodes) {
                 categories.push_back(categoryName);
             }
 
@@ -375,7 +375,7 @@ for (const auto &[categoryName, achievements] : startNodes) {
 
                     // Handle dragging the achievement tree around
                     if (ImGui::IsMouseHoveringRect(innerWindowPos, innerWindowPos + innerWindowSize)) {
-                        auto dragDelta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left);
+                        auto dragDelta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0);
                         m_offset += dragDelta;
                         ImGui::ResetMouseDragDelta(ImGuiMouseButton_Left);
                     }

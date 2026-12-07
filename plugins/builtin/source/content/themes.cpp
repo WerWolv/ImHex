@@ -16,9 +16,15 @@
 namespace hex::plugin::builtin {
 
     void registerThemeHandlers() {
-        RequestInitThemeHandlers::subscribe([] {
+        RequestInitThemeHandlers::subscribe([
+            ImGuiColorMap      = ThemeManager::ColorMap(),
+            ImPlotColorMap     = ThemeManager::ColorMap(),
+            ImNodesColorMap    = ThemeManager::ColorMap(),
+            ImHexColorMap      = ThemeManager::ColorMap(),
+            TextEditorColorMap = ThemeManager::ColorMap()
+        ] mutable {
             {
-                const static ThemeManager::ColorMap ImGuiColorMap = {
+                ImGuiColorMap = {
                     { "text",                           ImGuiCol_Text                   },
                     { "text-disabled",                  ImGuiCol_TextDisabled           },
                     { "window-background",              ImGuiCol_WindowBg               },
@@ -93,7 +99,7 @@ namespace hex::plugin::builtin {
             }
 
             {
-                const static ThemeManager::ColorMap ImPlotColorMap = {
+                ImPlotColorMap = {
                     { "line",               ImPlotCol_Line              },
                     { "fill",               ImPlotCol_Fill              },
                     { "marker-outline",     ImPlotCol_MarkerOutline     },
@@ -128,7 +134,7 @@ namespace hex::plugin::builtin {
             }
 
             {
-                const static ThemeManager::ColorMap ImNodesColorMap = {
+                ImNodesColorMap = {
                     { "node-background",                    ImNodesCol_NodeBackground                   },
                     { "node-background-hovered",            ImNodesCol_NodeBackgroundHovered            },
                     { "node-background-selected",           ImNodesCol_NodeBackgroundSelected           },
@@ -171,7 +177,7 @@ namespace hex::plugin::builtin {
             }
 
             {
-                const static ThemeManager::ColorMap ImHexColorMap = {
+                ImHexColorMap = {
                     { "desc-button",                ImGuiCustomCol_DescButton                   },
                     { "desc-button-hovered",        ImGuiCustomCol_DescButtonHovered            },
                     { "desc-button-active",         ImGuiCustomCol_DescButtonActive             },
@@ -217,7 +223,7 @@ namespace hex::plugin::builtin {
                 );
             }
             {
-                const static ThemeManager::ColorMap TextEditorColorMap = {
+                TextEditorColorMap = {
                     { "attribute",                  u32(ui::TextEditor::PaletteIndex::Attribute)                },
                     { "background",                 u32(ui::TextEditor::PaletteIndex::Background)               },
                     { "breakpoint",                 u32(ui::TextEditor::PaletteIndex::Breakpoint)               },
@@ -280,10 +286,15 @@ namespace hex::plugin::builtin {
     }
 
     void registerStyleHandlers() {
-        RequestInitThemeHandlers::subscribe([] {
+        RequestInitThemeHandlers::subscribe([
+            ImGuiStyleMap   = ThemeManager::StyleMap(),
+            ImPlotStyleMap  = ThemeManager::StyleMap(),
+            ImNodesStyleMap = ThemeManager::StyleMap(),
+            ImHexStyleMap   = ThemeManager::StyleMap()
+        ] mutable  {
             {
                 auto &style = ImGui::GetStyle();
-                const static ThemeManager::StyleMap ImGuiStyleMap = {
+                ImGuiStyleMap = {
                     { "alpha",                                  { .value=&style.Alpha,                             .min=0.1F,    .max=1.0F,    .needsScaling=false } },
                     { "disabled-alpha",                         { .value=&style.DisabledAlpha,                     .min=0.0F,    .max=1.0F,    .needsScaling=false } },
                     { "window-padding",                         { .value=&style.WindowPadding,                     .min=0.0F,    .max=20.0F,   .needsScaling=true  } },
@@ -328,11 +339,12 @@ namespace hex::plugin::builtin {
                     { "display-safe-area-padding",              { .value=&style.DisplaySafeAreaPadding,            .min=0.0F,    .max=20.0F,   .needsScaling=true  } },
                     { "docking-separator-size",                 { .value=&style.DockingSeparatorSize,              .min=0.0F,    .max=20.0F,   .needsScaling=true  } },
                     { "mouse-cursor-scale",                     { .value=&style.MouseCursorScale,                  .min=0.1F,    .max=10.0F,   .needsScaling=true  } },
-                    { "curve-tessellation-tol",                 { .value=&style.CurveTessellationTol,              .min=0.0F,    .max=10.0F,   .needsScaling=true  } },
+                    { "curve-tessellation-tol",                 { .value=&style.CurveTessellationMaxError,         .min=0.0F,    .max=10.0F,   .needsScaling=true  } },
                     { "circle-tessellation-max-error",          { .value=&style.CircleTessellationMaxError,        .min=0.0F,    .max=10.0F,   .needsScaling=true  } },
                     { "window-shadow-size",                     { .value=&style.WindowShadowSize,                  .min=0.0F,    .max=100.0F,  .needsScaling=true  } },
                     { "window-shadow-offset",                   { .value=&style.WindowShadowOffsetDist,            .min=0.0F,    .max=100.0F,  .needsScaling=true  } },
-                    { "window-shadow-angle",                    { .value=&style.WindowShadowOffsetAngle,           .min=0.0F,    .max=10.0F,   .needsScaling=false } }
+                    { "window-shadow-angle",                    { .value=&style.WindowShadowOffsetAngle,           .min=0.0F,    .max=10.0F,   .needsScaling=false } },
+                    { "separator-size",                         { .value=&style.SeparatorSize,                     .min=1.0F,    .max=10.0F,   .needsScaling=false  } },
                 };
 
                 ThemeManager::addStyleHandler("imgui", ImGuiStyleMap);
@@ -340,7 +352,7 @@ namespace hex::plugin::builtin {
 
             {
                 auto &style = ImPlot::GetStyle();
-                const static ThemeManager::StyleMap ImPlotStyleMap = {
+                ImPlotStyleMap = {
                         { "line-weight",            { .value=&style.LineWeight,         .min=0.0F, .max=5.0F,    .needsScaling=true  } },
                         { "marker-size",            { .value=&style.MarkerSize,         .min=2.0F, .max=10.0F,   .needsScaling=true  } },
                         { "marker-weight",          { .value=&style.MarkerWeight,       .min=0.0F, .max=5.0F,    .needsScaling=true  } },
@@ -374,7 +386,7 @@ namespace hex::plugin::builtin {
 
             {
                 auto &style = ImNodes::GetStyle();
-                const static ThemeManager::StyleMap ImNodesStyleMap = {
+                ImNodesStyleMap = {
                         { "grid-spacing",                  { .value=&style.GridSpacing,               .min=0.0F,    .max=100.0F, .needsScaling=true } },
                         { "node-corner-rounding",          { .value=&style.NodeCornerRounding,        .min=0.0F,    .max=12.0F,  .needsScaling=true } },
                         { "node-padding",                  { .value=&style.NodePadding,               .min=0.0F,    .max=20.0F,  .needsScaling=true } },
@@ -397,7 +409,7 @@ namespace hex::plugin::builtin {
 
             {
                 auto &style = ImGuiExt::GetCustomStyle();
-                const static ThemeManager::StyleMap ImHexStyleMap = {
+                ImHexStyleMap = {
                         { "window-blur",    { .value=&style.WindowBlur,    .min=0.0F,   .max=1.0F,   .needsScaling=true } },
                         { "popup-alpha",            { .value=&style.PopupWindowAlpha,          .min=0.0F,   .max=1.0F,    .needsScaling=false } },
                 };

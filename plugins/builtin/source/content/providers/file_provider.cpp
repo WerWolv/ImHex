@@ -1,11 +1,8 @@
 #include "content/providers/file_provider.hpp"
-#include "content/providers/memory_file_provider.hpp"
 
 #include <hex/api/content_registry/settings.hpp>
-#include <hex/api/imhex_api/provider.hpp>
 #include <hex/api/localization_manager.hpp>
-#include <hex/api/project_file_manager.hpp>
-#include <hex/api/task_manager.hpp>
+#include <hex/api/project_manager.hpp>
 #include <hex/api/events/requests_gui.hpp>
 #include <hex/api/events/events_interaction.hpp>
 
@@ -24,17 +21,15 @@
 
 #if defined(OS_WINDOWS)
     #include <windows.h>
+#elif defined(OS_FREEBSD)
+    #include <sys/extattr.h>
 #elif defined(OS_MACOS) || defined(OS_LINUX)
     #include <sys/xattr.h>
 #endif
 
 namespace hex::plugin::builtin {
 
-    static std::mutex s_openCloseMutex;
-
     using namespace wolv::literals;
-
-    std::set<FileProvider*> FileProvider::s_openedFiles;
 
     bool FileProvider::isAvailable() const {
         return true;
@@ -70,23 +65,29 @@ namespace hex::plugin::builtin {
         if ((offset + size) > this->getActualSize() || buffer == nullptr || size == 0)
             return;
 
-        if (m_loadedIntoMemory)
+        if (m_loadedIntoMemory) {
             std::memcpy(m_data.data() + offset, buffer, size);
-        else {
+        } else {
             this->createBackupIfNeeded(m_file.getPath());
-            m_file.writeBufferAtomic(offset, static_cast<const u8*>(buffer), size);
+            if (m_file.writeBufferAtomic(offset, static_cast<const u8*>(buffer), size) != static_cast<i64>(size))
+                m_writeFailed = true;
         }
     }
 
     void FileProvider::save() {
+        bool result = true;
         if (m_loadedIntoMemory) {
             m_ignoreNextChangeEvent = true;
             this->createBackupIfNeeded(m_file.getPath());
             m_file.open();
-            m_file.writeVectorAtomic(0x00, m_data);
-            m_file.setSize(m_data.size());
+            result = m_file.isValid() &&
+                m_file.writeVectorAtomic(0x00, m_data) == static_cast<i64>(m_data.size());
+            if (result)
+                result = m_file.setSize(m_data.size());
+            if (result)
+                result = m_file.flush();
         } else {
-            m_file.flush();
+            result = !m_writeFailed && m_file.flush();
         }
 
         #if defined(OS_WINDOWS)
@@ -105,22 +106,26 @@ namespace hex::plugin::builtin {
         if (m_loadedIntoMemory)
             m_file.close();
 
-        Provider::save();
+        if (result) {
+            m_writeFailed = false;
+            Provider::save();
+        }
     }
 
     void FileProvider::saveAs(const std::fs::path &path) {
-        if (path == m_path)
+        if (path == getPickedPath())
             this->save();
         else
             Provider::saveAs(path);
     }
 
     void FileProvider::resizeRaw(u64 newSize) {
-        if (m_loadedIntoMemory)
+        if (m_loadedIntoMemory) {
             m_data.resize(newSize);
-        else {
+        } else {
             this->createBackupIfNeeded(m_file.getPath());
-            m_file.setSize(newSize);
+            if (!m_file.setSize(newSize))
+                m_writeFailed = true;
         }
 
         m_fileSize = newSize;
@@ -131,13 +136,13 @@ namespace hex::plugin::builtin {
     }
 
     std::string FileProvider::getName() const {
-        return wolv::util::toUTF8String(m_path.filename());
+        return wolv::util::toUTF8String(getPickedPath().filename());
     }
 
     std::vector<FileProvider::Description> FileProvider::getDataDescription() const {
         std::vector<Description> result;
 
-        result.emplace_back("hex.builtin.provider.file.path"_lang, wolv::util::toUTF8String(m_path));
+        result.emplace_back("hex.builtin.provider.file.path"_lang, wolv::util::toUTF8String(getPickedPath()));
         result.emplace_back("hex.builtin.provider.file.size"_lang, hex::toByteString(this->getActualSize()));
 
         if (m_fileStats.has_value()) {
@@ -168,10 +173,11 @@ namespace hex::plugin::builtin {
             };
 
             {
-                auto xattrSize = getxattrs(m_path.c_str(), nullptr, 0);
+                const auto &path = getPickedPath();
+                auto xattrSize = getxattrs(path.c_str(), nullptr, 0);
                 if (xattrSize > 0) {
                     std::string xattrList(xattrSize, 0x00);
-                    getxattrs(m_path.c_str(), xattrList.data(), xattrSize);
+                    getxattrs(path.c_str(), xattrList.data(), xattrSize);
 
                     std::string formattedXattrs;
                     for (const auto &xattr : wolv::util::splitString(xattrList, std::string(1, 0x00))) {
@@ -188,13 +194,18 @@ namespace hex::plugin::builtin {
         return result;
     }
 
+    std::vector<fs::ItemFilter> FileProvider::getValidExtensions() const {
+        return {};
+    }
+
     std::variant<std::string, i128> FileProvider::queryInformation(const std::string &category, const std::string &argument) {
+        const auto &path = getPickedPath();
         if (category == "file_path")
-            return wolv::io::fs::toNormalizedPathString(m_path);
+            return wolv::io::fs::toNormalizedPathString(path);
         else if (category == "file_name")
-            return wolv::io::fs::toNormalizedPathString(m_path.filename());
+            return wolv::io::fs::toNormalizedPathString(path.filename());
         else if (category == "file_extension")
-            return wolv::io::fs::toNormalizedPathString(m_path.extension());
+            return wolv::io::fs::toNormalizedPathString(path.extension());
         else if (category == "creation_time")
             return m_fileStats->st_ctime;
         else if (category == "access_time")
@@ -202,45 +213,61 @@ namespace hex::plugin::builtin {
         else if (category == "modification_time")
             return m_fileStats->st_mtime;
         else if (category == "permissions")
-            return m_fileStats->st_mode & 0777;
+            return m_fileStats->st_mode & 0777U;
         else
             return Provider::queryInformation(category, argument);
-    }
-
-    bool FileProvider::handleFilePicker() {
-        return fs::openFileBrowser(fs::DialogMode::Open, {}, [this](const auto &path) {
-            this->setPath(path);
-        });
     }
 
     std::vector<FileProvider::MenuEntry> FileProvider::getMenuEntries() {
         MenuEntry loadMenuItem;
 
-        if (m_loadedIntoMemory)
-            loadMenuItem = { .name="hex.builtin.provider.file.menu.direct_access"_lang, .icon=ICON_VS_ARROW_SWAP, .callback=[this] { this->convertToDirectAccess(); } };
-        else
-            loadMenuItem = { .name="hex.builtin.provider.file.menu.into_memory"_lang, .icon=ICON_VS_ARROW_SWAP, .callback=[this] { this->convertToMemoryFile(); } };
+        if (m_loadedIntoMemory) {
+            loadMenuItem = {
+                .name = "hex.builtin.provider.file.menu.direct_access"_unlocalized,
+                .icon = ICON_VS_ARROW_SWAP,
+                .callback = [this] {
+                    this->convertToDirectAccess();
+                },
+            };
+        } else {
+            loadMenuItem = {
+                .name = "hex.builtin.provider.file.menu.into_memory"_unlocalized,
+                .icon = ICON_VS_ARROW_SWAP,
+                .callback = [this] {
+                    this->convertToMemoryFile();
+                },
+            };
+        }
 
         return {
-            { "hex.builtin.provider.file.menu.open_folder"_lang, ICON_VS_FOLDER_OPENED, [this] { fs::openFolderWithSelectionExternal(m_path); } },
-            { "hex.builtin.provider.file.menu.open_file"_lang,   ICON_VS_FILE, [this] { fs::openFileExternal(m_path); } },
-            loadMenuItem
+            {
+                .name = "hex.builtin.provider.file.menu.open_folder"_unlocalized,
+                .icon = ICON_VS_FOLDER_OPENED,
+                .callback = [this] {
+                    fs::openFolderWithSelectionExternal(getPickedPath());
+                },
+            },
+            {
+                .name = "hex.builtin.provider.file.menu.open_file"_unlocalized,
+                .icon = ICON_VS_FILE,
+                .callback = [this] {
+                    fs::openFileExternal(getPickedPath());
+                },
+            },
+            loadMenuItem,
         };
     }
 
-    void FileProvider::setPath(const std::fs::path &path) {
-        m_path = path;
-        m_path.make_preferred();
-    }
-
     prv::Provider::OpenResult FileProvider::open() {
-        const auto maxMemoryFileSize = ContentRegistry::Settings::read<u64>("hex.builtin.setting.general", "hex.builtin.setting.general.max_mem_file_size", 128_MiB);
+        const auto maxMemoryFileSize = ContentRegistry::Settings::read<u64>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.max_mem_file_size"_unlocalized, 128_MiB);
+
+        const auto &path = getPickedPath();
 
         size_t fileSize = 0x00;
         {
-            wolv::io::File file(m_path, wolv::io::File::Mode::Read);
+            wolv::io::File file(path, wolv::io::File::Mode::Read);
             if (!file.isValid()) {
-                return OpenResult::failure(fmt::format("hex.builtin.provider.file.error.open"_lang, m_path.string(), formatSystemError(file.getOpenError().value_or(0))));
+                return OpenResult::failure(fmt::format("hex.builtin.provider.file.error.open"_lang, path.string(), formatSystemError(file.getOpenError().value_or(0))));
             }
 
             fileSize = file.getSize();
@@ -249,13 +276,17 @@ namespace hex::plugin::builtin {
         const bool directAccess = fileSize >= maxMemoryFileSize;
         const auto result = open(directAccess);
 
-        if (result.isSuccess() && directAccess) {
-            m_writable = false;
+        if (result.isSuccess()) {
+            this->lockFile(getPickedPath());
 
-            ui::BannerButton::open(ICON_VS_WARNING, "hex.builtin.provider.file.too_large", ImColor(135, 116, 66), "hex.builtin.provider.file.too_large.allow_write", [this]{
-                m_writable = true;
-                RequestUpdateWindowTitle::post();
-            });
+            if (directAccess) {
+                m_writable = false;
+
+                ui::BannerButtonProviderSpecific::open(this, ICON_VS_WARNING, "hex.builtin.provider.file.too_large"_unlocalized, ImColor(135, 116, 66), "hex.builtin.provider.file.too_large.allow_write"_unlocalized, [this]{
+                    m_writable = true;
+                    RequestUpdateWindowTitle::post();
+                });
+            }
         }
 
         return result;
@@ -265,39 +296,30 @@ namespace hex::plugin::builtin {
         m_readable = true;
         m_writable = true;
 
-        if (wolv::io::fs::isDirectory(m_path))
-            return OpenResult::failure(fmt::format("hex.builtin.provider.file.error.is_directory"_lang, m_path.string()));
+        const auto &path = getPickedPath();
+        if (wolv::io::fs::isDirectory(path))
+            return OpenResult::failure(fmt::format("hex.builtin.provider.file.error.is_directory"_lang, path.string()));
 
-        wolv::io::File file(m_path, wolv::io::File::Mode::Write);
+        wolv::io::File file(path, wolv::io::File::Mode::Write);
         if (!file.isValid()) {
             m_writable = false;
 
-            file = wolv::io::File(m_path, wolv::io::File::Mode::Read);
+            file = wolv::io::File(path, wolv::io::File::Mode::Read);
             if (!file.isValid()) {
                 m_readable = false;
-                return OpenResult::failure(fmt::format("hex.builtin.provider.file.error.open"_lang, m_path.string(), formatSystemError(file.getOpenError().value_or(0))));
+                return OpenResult::failure(fmt::format("hex.builtin.provider.file.error.open"_lang, path.string(), formatSystemError(file.getOpenError().value_or(0))));
             }
 
             ui::ToastInfo::open("hex.builtin.popup.error.read_only"_lang);
         }
-
-        std::scoped_lock lock(s_openCloseMutex);
 
         m_file      = std::move(file);
         m_fileStats = m_file.getFileInfo();
         m_fileSize  = m_file.getSize();
 
         // Make sure the current file is not already opened
-        {
-            auto alreadyOpenedFileProvider = std::ranges::find_if(s_openedFiles, [this](const FileProvider *provider) {
-                return provider->m_path == m_path;
-            });
-
-            if (alreadyOpenedFileProvider != s_openedFiles.end()) {
-                return OpenResult::redirect(*alreadyOpenedFileProvider);
-            } else {
-                s_openedFiles.insert(this);
-            }
+        if (auto provider = isFileLocked(path); provider != nullptr) {
+            return OpenResult::redirect(provider);
         }
 
         if (m_writable) {
@@ -326,28 +348,82 @@ namespace hex::plugin::builtin {
                     if (!m_data.empty()) {
                         m_changeTracker = wolv::io::ChangeTracker(m_file);
                         m_changeTracker.startTracking([this]{ this->handleFileChange(); });
-                        m_file.close();
                         m_loadedIntoMemory = true;
                     }
                 }
             }
         }
 
+        if (m_loadedIntoMemory)
+            m_file.close();
+
         m_changeEventAcknowledgementPending = false;
+        m_writeFailed = false;
+        m_ignoreNextChangeEvent = false;
 
         return {};
     }
 
 
     void FileProvider::close() {
-        std::scoped_lock lock(s_openCloseMutex);
-
         m_file.close();
         m_data.clear();
-        s_openedFiles.erase(this);
         m_changeTracker.stopTracking();
         m_readable = false;
         m_writable = false;
+    }
+
+    bool FileProvider::relocateFile(const std::fs::path &path) {
+        if (path == getPickedPath())
+            return true;
+
+        if (auto *provider = isFileLocked(path); provider != nullptr && provider != this)
+            return false;
+
+        const bool wasWritable = m_writable;
+        bool writable = true;
+        wolv::io::File file(path, wolv::io::File::Mode::Write);
+        if (!file.isValid()) {
+            writable = false;
+            file = wolv::io::File(path, wolv::io::File::Mode::Read);
+            if (!file.isValid())
+                return false;
+        }
+
+        m_changeTracker.stopTracking();
+        m_file.close();
+        this->setPickedPath(path);
+        m_file = std::move(file);
+        m_fileStats = m_file.getFileInfo();
+        m_readable = true;
+        m_writable = writable && wasWritable;
+        this->lockFile(path);
+
+        if (m_loadedIntoMemory) {
+            m_changeTracker = wolv::io::ChangeTracker(m_file);
+            m_changeTracker.startTracking([this]{ this->handleFileChange(); });
+            m_file.close();
+        } else {
+            m_fileSize = m_file.getSize();
+        }
+
+        return true;
+    }
+
+    bool FileProvider::flushFile() {
+        if (!m_loadedIntoMemory)
+            return !m_writeFailed && m_file.flush();
+
+        m_ignoreNextChangeEvent = true;
+        m_file.open();
+        bool result = m_file.isValid() &&
+            m_file.writeVectorAtomic(0x00, m_data) == static_cast<i64>(m_data.size());
+        if (result)
+            result = m_file.setSize(m_data.size());
+        if (result)
+            result = m_file.flush();
+        m_file.close();
+        return result;
     }
 
     void FileProvider::loadSettings(const nlohmann::json &settings) {
@@ -356,12 +432,12 @@ namespace hex::plugin::builtin {
         auto pathString = settings.at("path").get<std::string>();
         std::fs::path path = std::u8string(pathString.begin(), pathString.end());
 
-        if (auto projectPath = ProjectFile::getPath(); !projectPath.empty()) {
+        if (auto projectPath = ProjectManager::getProjectRoot(); !projectPath.empty()) {
             std::fs::path fullPath;
             try {
-                fullPath = std::fs::weakly_canonical(projectPath.parent_path() / path);
+                fullPath = std::fs::weakly_canonical(projectPath / path);
             } catch (const std::fs::filesystem_error &) {
-                fullPath = projectPath.parent_path() / path;
+                fullPath = projectPath / path;
             }
 
             if (!wolv::io::fs::exists(fullPath))
@@ -370,19 +446,20 @@ namespace hex::plugin::builtin {
             path = std::move(fullPath);
         }
 
-        this->setPath(path);
+        this->setPickedPath(path);
     }
 
     nlohmann::json FileProvider::storeSettings(nlohmann::json settings) const {
-        std::fs::path path;
+        const auto &pickedPath = getPickedPath();
 
-        if (m_path.u8string().starts_with(u8"//")) {
-            path = m_path;
+        std::fs::path path;
+        if (pickedPath.u8string().starts_with(u8"//")) {
+            path = pickedPath;
         } else {
-            if (auto projectPath = ProjectFile::getPath(); !projectPath.empty())
-                path = std::fs::proximate(m_path, projectPath.parent_path());
+            if (auto projectPath = ProjectManager::getProjectRoot(); !projectPath.empty())
+                path = std::fs::proximate(pickedPath, projectPath);
             if (path.empty())
-                path = m_path;
+                path = pickedPath;
         }
 
         settings["path"] = wolv::io::fs::toNormalizedPathString(path);
@@ -401,11 +478,13 @@ namespace hex::plugin::builtin {
 
     void FileProvider::convertToMemoryFile() {
         this->close();
+        this->unlockFile(getPickedPath());
         this->open(false);
     }
 
     void FileProvider::convertToDirectAccess() {
         this->close();
+        this->unlockFile(getPickedPath());
         this->open(true);
     }
 
@@ -420,7 +499,7 @@ namespace hex::plugin::builtin {
         }
 
         m_changeEventAcknowledgementPending = true;
-        ui::BannerButton::open(ICON_VS_INFO, "hex.builtin.provider.file.reload_changes", ImColor(66, 104, 135), "hex.builtin.provider.file.reload_changes.reload", [this] {
+        ui::BannerButtonProviderSpecific::open(this, ICON_VS_INFO, "hex.builtin.provider.file.reload_changes"_unlocalized, ImColor(66, 104, 135), "hex.builtin.provider.file.reload_changes.reload"_unlocalized, [this] {
             this->close();
             (void)this->open(!m_loadedIntoMemory);
 

@@ -10,13 +10,16 @@ set(LIBIMHEX_SOURCES
         source/api/task_manager.cpp
         source/api/shortcut_manager.cpp
         source/api/plugin_manager.cpp
-        source/api/project_file_manager.cpp
+        source/api/project_manager.cpp
         source/api/theme_manager.cpp
         source/api/layout_manager.cpp
         source/api/workspace_manager.cpp
         source/api/achievement_manager.cpp
         source/api/localization_manager.cpp
         source/api/tutorial_manager.cpp
+        source/api/http/github_api.cpp
+        source/api/http/store_api.cpp
+        source/api/http/tips_api.cpp
 
         source/data_processor/attribute.cpp
         source/data_processor/link.cpp
@@ -32,7 +35,10 @@ set(LIBIMHEX_SOURCES
         source/helpers/http_requests_emscripten.cpp
         source/helpers/opengl.cpp
         source/helpers/patches.cpp
+        source/helpers/codepage.cpp
         source/helpers/encoding_file.cpp
+        source/helpers/string_codec.cpp
+        source/helpers/unicode.cpp
         source/helpers/logger.cpp
         source/helpers/tar.cpp
         source/helpers/debugging.cpp
@@ -43,11 +49,14 @@ set(LIBIMHEX_SOURCES
         source/helpers/udp_server.cpp
         source/helpers/scaling.cpp
         source/helpers/binary_pattern.cpp
+        source/helpers/formatting.cpp
 
         source/test/tests.cpp
 
         source/providers/provider.cpp
+        source/providers/file_backed_provider_data.cpp
         source/providers/cached_provider.cpp
+        source/providers/concatenated_provider.cpp
         source/providers/memory_provider.cpp
         source/providers/undo/stack.cpp
 
@@ -62,6 +71,12 @@ set(LIBIMHEX_SOURCES
 
         source/subcommands/subcommands.cpp
 )
+
+if (CRYPTO_BACKEND STREQUAL "mbedtls")
+    list(APPEND LIBIMHEX_SOURCES source/helpers/crypto_mbedtls.cpp)
+else ()
+    list(APPEND LIBIMHEX_SOURCES source/helpers/crypto_nettle.cpp)
+endif ()
 
 if (APPLE)
     set(LIBIMHEX_SOURCES ${LIBIMHEX_SOURCES}
@@ -132,6 +147,10 @@ addDefineToSource(source/api/imhex_api.cpp "IMHEX_VERSION=\"${IMHEX_VERSION_STRI
 string(TIMESTAMP IMHEX_BUILD_DATE UTC)
 addDefineToSource(source/api/imhex_api.cpp "IMHEX_BUILD_DATE=\"${IMHEX_BUILD_DATE}\"")
 
+# fs.cpp pulls in GLFW/X11 headers that #define Status and None, which breaks
+# other members of its unity batch. Compile it standalone.
+set_source_files_properties(source/helpers/fs.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 enableUnityBuild(libimhex)
 setupCompilerFlags(libimhex)
 
@@ -151,11 +170,13 @@ if (NOT IMHEX_EXTERNAL_PLUGIN_BUILD)
     elseif (APPLE)
         find_library(FOUNDATION NAMES Foundation)
         find_library(USERNOTIFICATIONS NAMES UserNotifications)
-        target_link_libraries(libimhex PUBLIC ${FOUNDATION} ${USERNOTIFICATIONS})
+        find_library(SECURITY_FRAMEWORK Security REQUIRED)
+        find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+        target_link_libraries(libimhex PUBLIC ${FOUNDATION} ${USERNOTIFICATIONS} ${SECURITY_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
     endif ()
 
-    target_link_libraries(libimhex PRIVATE libpl microtar ${NFD_LIBRARIES} magic)
-    target_link_libraries(libimhex PUBLIC libwolv libpl_includes libpl-gen ${IMGUI_LIBRARIES} ${JTHREAD_LIBRARIES})
+    target_link_libraries(libimhex PRIVATE libpl microtar ${NFD_LIBRARIES} ${LIBMAGIC_LIBRARY})
+    target_link_libraries(libimhex PUBLIC libwolv libpl_includes libpl-gen ${IMGUI_LIBRARIES})
 
     if (IMHEX_ENABLE_IMGUI_TEST_ENGINE)
         target_link_libraries(libimhex PUBLIC imgui_test_engine)
@@ -168,11 +189,20 @@ if (NOT IMHEX_EXTERNAL_PLUGIN_BUILD)
     if (NOT EMSCRIPTEN)
         # curl is only used in non-emscripten builds
         target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} CURL::libcurl)
+    else()
+        target_link_options(libimhex PUBLIC -sFETCH)
     endif()
 
-    target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_INCLUDE_DIR} ${LIBBACKTRACE_INCLUDE_DIRS} ${MAGIC_INCLUDE_DIRS})
-    target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARIES})
-    target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARY_DIR} ${MAGIC_LIBRARY_DIRS})
+    target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${LIBBACKTRACE_INCLUDE_DIRS} ${LIBMAGIC_INCLUDE_DIR})
+    target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MAGIC_LIBRARY_DIRS})
+
+    if (CRYPTO_BACKEND STREQUAL "mbedtls")
+        target_include_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_INCLUDE_DIR})
+        target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARIES})
+        target_link_directories(libimhex ${LIBIMHEX_LIBRARY_TYPE} ${MBEDTLS_LIBRARY_DIR})
+    else ()
+        target_link_libraries(libimhex ${LIBIMHEX_LIBRARY_TYPE} Nettle::Nettle)
+    endif ()
 
     precompileHeaders(libimhex "${CMAKE_CURRENT_SOURCE_DIR}/include")
 endif()

@@ -1,4 +1,3 @@
-#include <hex/helpers/http_requests.hpp>
 #include <hex/helpers/fmt.hpp>
 #include <hex/helpers/literals.hpp>
 #include <hex/helpers/fs.hpp>
@@ -93,7 +92,7 @@ namespace hex::plugin::builtin {
                 ImGuiExt::TextSpinner("hex.builtin.tools.file_tools.splitter.picker.splitting"_lang);
             } else {
                 if (ImGui::Button("hex.builtin.tools.file_tools.splitter.picker.split"_lang)) {
-                    splitterTask = TaskManager::createTask("hex.builtin.tools.file_tools.splitter.picker.splitting", 0, [](auto &task) {
+                    splitterTask = TaskManager::createTask("hex.builtin.tools.file_tools.splitter.picker.splitting"_unlocalized, ProgressValue::None(), [](auto &task) {
                         ON_SCOPE_EXIT {
                             selectedFile.clear();
                             baseOutputPath.clear();

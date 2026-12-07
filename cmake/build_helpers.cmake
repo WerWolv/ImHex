@@ -73,9 +73,6 @@ function(addCppCheck target)
     endif()
 
     find_program(cppcheck_exe NAMES cppcheck REQUIRED)
-    if (NOT cppcheck_exe)
-        return()
-    endif()
 
     set(target_build_dir $<TARGET_FILE_DIR:${target}>)
     set(cppcheck_opts
@@ -135,6 +132,10 @@ macro(addDefines)
     if (IMHEX_STATIC_LINK_PLUGINS)
         add_compile_definitions(IMHEX_STATIC_LINK_PLUGINS)
     endif ()
+
+    if (IMHEX_ENABLE_UPDATER)
+        add_compile_definitions(IMHEX_ENABLE_UPDATER)
+    endif()
 endmacro()
 
 function(addDefineToSource SOURCE DEFINE)
@@ -304,16 +305,19 @@ macro(createPackage)
 
         # Grab all dynamically linked dependencies.
         install(CODE "set(CMAKE_INSTALL_BINDIR \"${CMAKE_INSTALL_BINDIR}\")")
+        install(CODE "set(IMHEX_RESOLVE_RUNTIME_DEPS ${IMHEX_RESOLVE_RUNTIME_DEPS})")
         install(CODE "set(PLUGIN_TARGET_FILES \"${PLUGIN_TARGET_FILES}\")")
         install(CODE [[
-        file(GET_RUNTIME_DEPENDENCIES
-            EXECUTABLES ${PLUGIN_TARGET_FILES} $<TARGET_FILE:libimhex> $<TARGET_FILE:main>
-            RESOLVED_DEPENDENCIES_VAR _r_deps
-            UNRESOLVED_DEPENDENCIES_VAR _u_deps
-            CONFLICTING_DEPENDENCIES_PREFIX _c_deps
-            DIRECTORIES ${DEP_FOLDERS} $ENV{PATH}
-            POST_EXCLUDE_REGEXES ".*system32/.*\\.dll"
-        )
+        if (IMHEX_RESOLVE_RUNTIME_DEPS)
+            file(GET_RUNTIME_DEPENDENCIES
+                EXECUTABLES ${PLUGIN_TARGET_FILES} $<TARGET_FILE:libimhex> $<TARGET_FILE:main>
+                RESOLVED_DEPENDENCIES_VAR _r_deps
+                UNRESOLVED_DEPENDENCIES_VAR _u_deps
+                CONFLICTING_DEPENDENCIES_PREFIX _c_deps
+                DIRECTORIES ${DEP_FOLDERS} $ENV{PATH}
+                POST_EXCLUDE_REGEXES ".*system32/.*\\.dll"
+            )
+        endif()
 
         if(_c_deps_FILENAMES AND _c_deps AND NOT (_c_deps STREQUAL ""))
             message(WARNING "Conflicting dependencies for library: \"${_c_deps}\"!")
@@ -337,8 +341,6 @@ macro(createPackage)
         downloadImHexPatternsFiles(".")
     elseif(UNIX AND NOT APPLE)
         set_target_properties(libimhex PROPERTIES SOVERSION ${IMHEX_VERSION})
-
-        configure_file(${IMHEX_BASE_FOLDER}/dist/DEBIAN/control.in ${CMAKE_BINARY_DIR}/DEBIAN/control)
 
         install(FILES ${IMHEX_BASE_FOLDER}/LICENSE              DESTINATION ${CMAKE_INSTALL_PREFIX}/share/licenses/imhex)
         install(FILES ${IMHEX_BASE_FOLDER}/dist/imhex.desktop   DESTINATION ${CMAKE_INSTALL_PREFIX}/share/applications)
@@ -438,16 +440,6 @@ macro(createPackage)
     endif()
 endmacro()
 
-function(JOIN OUTPUT GLUE)
-    set(_TMP_RESULT "")
-    set(_GLUE "") # effective glue is empty at the beginning
-    foreach(arg ${ARGN})
-        set(_TMP_RESULT "${_TMP_RESULT}${_GLUE}${arg}")
-        set(_GLUE "${GLUE}")
-    endforeach()
-    set(${OUTPUT} "${_TMP_RESULT}" PARENT_SCOPE)
-endfunction()
-
 macro(configureCMake)
     message(STATUS "Configuring ImHex v${IMHEX_VERSION}")
 
@@ -464,7 +456,6 @@ macro(configureCMake)
         message(STATUS "Configuring CMake to use recommended build tools...")
 
         find_program(CCACHE_PATH ccache)
-        find_program(NINJA_PATH ninja)
         find_program(LD_LLD_PATH ld.lld)
         find_program(AR_LLVMLIBS_PATH llvm-ar)
         find_program(RANLIB_LLVMLIBS_PATH llvm-ranlib)
@@ -493,23 +484,22 @@ macro(configureCMake)
 
             if (NOT XCODE AND NOT MSVC)
                 add_link_options("-fuse-ld=lld")
-                add_link_options("-fuse-ld=lld")
             endif()
         else ()
             message(WARNING "lld not found, using default linker!")
-        endif ()
-
-        if (NINJA_PATH)
-            set(CMAKE_GENERATOR Ninja)
-        else ()
-            message(WARNING "ninja not found, using default generator!")
         endif ()
     endif()
 endmacro()
 
 function(configureProject)
-    # Enable C and C++ languages
-    enable_language(C CXX)
+    # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
+    if (NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-g1>")
+        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-gstatement-frontiers>")
+            addCCXXFlag("$<$<CONFIG:RelWithDebInfo>:-ginline-points>")
+        endif()
+    endif()
 
     if (XCODE)
         # Support Xcode's multi configuration paradigm by placing built artifacts into separate directories
@@ -533,6 +523,10 @@ function(configureProject)
 
     if (APPLE)
         addCCXXFlag("-Wno-#warnings")
+    endif()
+
+    if (NOT IMHEX_GENERATE_PDBS AND WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options("$<$<CONFIG:Debug,RelWithDebInfo>:-gdwarf-5;-glldb>")
     endif()
 endfunction()
 
@@ -669,6 +663,11 @@ function(downloadImHexPatternsFiles dest)
         if (NOT EXISTS ${imhex_patterns_SOURCE_DIR})
             set(imhex_patterns_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../ImHex-Patterns")
         endif()
+
+        # it does not exist, fallback to empty path to skip installing.
+        if (NOT EXISTS ${imhex_patterns_SOURCE_DIR})
+            set(imhex_patterns_SOURCE_DIR "")
+        endif()
     endif ()
 
     install(CODE "set(imhex_patterns_SOURCE_DIR \"${imhex_patterns_SOURCE_DIR}\")")
@@ -702,7 +701,7 @@ function(downloadImHexPatternsFiles dest)
 endfunction()
 
 # Compress debug info. See https://github.com/WerWolv/ImHex/issues/1714 for relevant problem
-macro(setupDebugCompressionFlag)
+macro(setupDebugCompressionFlag target)
     include(CheckCXXCompilerFlag)
     include(CheckLinkerFlag)
 
@@ -723,7 +722,10 @@ macro(setupDebugCompressionFlag)
         endif()
     endif()
 
-    addCommonFlag(${DEBUG_COMPRESSION_FLAG})
+    if (DEBUG_COMPRESSION_FLAG)
+        addCommonFlag("${DEBUG_COMPRESSION_FLAG}" ${target})
+        addLinkerFlag("${DEBUG_COMPRESSION_FLAG}" ${target})
+    endif()
 endmacro()
 
 macro(setupCompilerFlags target)
@@ -763,6 +765,11 @@ macro(setupCompilerFlags target)
         addCCXXFlag("-Wno-deprecated-declarations" ${target})
         addCCXXFlag("-Wno-unknown-pragmas" ${target})
         addCXXFlag("-Wno-include-angled-in-module-purview" ${target})
+        addCXXFlag("-Wno-unused-template" ${target})
+
+        if (UNIX)
+            set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+        endif()
 
         # Enable hardening flags
         if (IMHEX_BUILD_HARDENING)
@@ -823,20 +830,7 @@ macro(setupCompilerFlags target)
     endif ()
 
     if (IMHEX_COMPRESS_DEBUG_INFO)
-        setupDebugCompressionFlag()
-    endif()
-
-    # Only generate minimal debug information for stacktraces in RelWithDebInfo builds
-    if (CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-        if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            addCCXXFlag("-g1" ${target})
-        endif()
-
-        if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            # Add flags for debug info in inline functions
-            addCCXXFlag("-gstatement-frontiers" ${target})
-            addCCXXFlag("-ginline-points" ${target})
-        endif()
+        setupDebugCompressionFlag(${target})
     endif()
 endmacro()
 
@@ -875,7 +869,7 @@ macro(addBundledLibraries)
     if(NOT USE_SYSTEM_FMT)
         set(FMT_INSTALL OFF CACHE BOOL "Disable install targets for libfmt" FORCE)
         add_subdirectory(${THIRD_PARTY_LIBS_FOLDER}/fmt EXCLUDE_FROM_ALL)
-        set(FMT_LIBRARIES fmt::fmt-header-only)
+        set(FMT_LIBRARIES fmt::fmt)
     else()
         find_package(fmt REQUIRED)
         set(FMT_LIBRARIES fmt::fmt)
@@ -913,8 +907,14 @@ macro(addBundledLibraries)
         add_subdirectory(${THIRD_PARTY_LIBS_FOLDER}/lunasvg EXCLUDE_FROM_ALL)
         set(LUNASVG_LIBRARIES lunasvg)
     else()
-        find_package(lunasvg REQUIRED)
-        set(LUNASVG_LIBRARIES lunasvg::lunasvg)
+        find_package(lunasvg QUIET)
+        if(lunasvg_FOUND)
+            set(LUNASVG_LIBRARIES lunasvg::lunasvg)
+        else()
+            find_package(PkgConfig REQUIRED)
+            pkg_check_modules(PC_LUNASVG REQUIRED IMPORTED_TARGET lunasvg)
+            set(LUNASVG_LIBRARIES PkgConfig::PC_LUNASVG)
+        endif()
     endif()
 
     if (NOT USE_SYSTEM_MD4C)
@@ -945,35 +945,17 @@ macro(addBundledLibraries)
     set(LIBPL_BUILD_CLI_AS_EXECUTABLE OFF CACHE BOOL "" FORCE)
     set(LIBPL_ENABLE_PRECOMPILED_HEADERS ${IMHEX_ENABLE_PRECOMPILED_HEADERS} CACHE BOOL "" FORCE)
 
-    set(LIBPL_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
-
-    add_subdirectory(${EXTERNAL_LIBS_FOLDER}/pattern_language EXCLUDE_FROM_ALL)
-    add_subdirectory(${EXTERNAL_LIBS_FOLDER}/disassembler EXCLUDE_FROM_ALL)
-
     add_subdirectory(${THIRD_PARTY_LIBS_FOLDER}/imgui)
 
-    if (LIBPL_SHARED_LIBRARY)
-        install(
-            TARGETS
-                libpl
-            DESTINATION
-                "${CMAKE_INSTALL_LIBDIR}"
-            PERMISSIONS
-                OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
-        )
-    endif()
-
-    if (WIN32)
-        set_target_properties(
-                libpl
-                PROPERTIES
-                    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-                    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-        )
-    endif()
+    add_subdirectory(${EXTERNAL_LIBS_FOLDER}/pattern_language EXCLUDE_FROM_ALL)
     enableUnityBuild(libpl)
+    setupCompilerFlags(libpl)
 
-    find_package(mbedTLS 3.4.0 REQUIRED)
+    if (CRYPTO_BACKEND STREQUAL "mbedtls")
+        find_package(mbedTLS 3.4.0 REQUIRED)
+    else ()
+        find_package(Nettle 3.4 REQUIRED)
+    endif ()
     find_package(Magic 5.39 REQUIRED)
 endmacro()
 
@@ -991,8 +973,6 @@ function(setSDKPaths)
     else()
         set(SDK_PATH "share/imhex/sdk" PARENT_SCOPE)
     endif()
-
-    set(SDK_BUILD_PATH "${CMAKE_BINARY_DIR}/sdk" PARENT_SCOPE)
 endfunction()
 
 function(generateSDKDirectory)

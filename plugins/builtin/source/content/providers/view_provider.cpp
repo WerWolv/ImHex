@@ -112,6 +112,20 @@ namespace hex::plugin::builtin {
         m_provider->writeRaw(offset, buffer, size);
     }
 
+    void ViewProvider::markDataDirty(bool dirty) {
+        if (m_provider == nullptr)
+            return;
+
+        m_provider->markDataDirty(dirty);
+    }
+
+    void ViewProvider::markMetadataDirty(bool dirty) {
+        if (m_provider == nullptr)
+            return;
+
+        m_provider->markMetadataDirty(dirty);
+    }
+
     [[nodiscard]] u64 ViewProvider::getActualSize() const {
         return m_size;
     }
@@ -164,7 +178,7 @@ namespace hex::plugin::builtin {
     }
 
     [[nodiscard]] UnlocalizedString ViewProvider::getTypeName() const {
-        return "hex.builtin.provider.view";
+        return "hex.builtin.provider.view"_unlocalized;
     }
 
     void ViewProvider::setProvider(u64 startAddress, size_t size, hex::prv::Provider *provider) {
@@ -189,12 +203,16 @@ namespace hex::plugin::builtin {
 
     std::vector<prv::IProviderMenuItems::MenuEntry> ViewProvider::getMenuEntries() {
         return {
-            MenuEntry { .name=Lang("hex.builtin.provider.rename"), .icon=ICON_VS_TAG, .callback=[this] { this->renameFile(); } }
+            MenuEntry {
+                .name = "hex.builtin.provider.rename"_unlocalized,
+                .icon = ICON_VS_TAG,
+                .callback = [this] { this->renameFile(); }
+            }
         };
     }
 
     void ViewProvider::renameFile() {
-        ui::PopupTextInput::open("hex.builtin.provider.rename", "hex.builtin.provider.rename.desc", [this](const std::string &name) {
+        ui::PopupTextInput::open("hex.builtin.provider.rename"_unlocalized, "hex.builtin.provider.rename.desc"_unlocalized, [this](const std::string &name) {
             m_name = name;
             RequestUpdateWindowTitle::post();
         });

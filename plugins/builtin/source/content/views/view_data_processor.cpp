@@ -5,7 +5,6 @@
 #include <hex/api/content_registry/data_processor.hpp>
 #include <hex/api/content_registry/user_interface.hpp>
 #include <hex/api/content_registry/file_type_handler.hpp>
-#include <hex/api/project_file_manager.hpp>
 #include <hex/api/achievement_manager.hpp>
 
 #include <hex/api/events/events_provider.hpp>
@@ -31,7 +30,13 @@ namespace hex::plugin::builtin {
      */
     class NodeCustomInput : public dp::Node {
     public:
-        NodeCustomInput() : Node("hex.builtin.nodes.custom.input.header", { dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Integer, "hex.builtin.nodes.common.input") }) { }
+        NodeCustomInput() : Node(
+            "hex.builtin.nodes.custom.input.header"_unlocalized,
+            {
+                dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Integer, "hex.builtin.nodes.common.input"_unlocalized)
+            }
+        ) { }
+
         ~NodeCustomInput() override = default;
 
         void drawNode() override {
@@ -39,13 +44,15 @@ namespace hex::plugin::builtin {
             // Draw combo box to select the type of the input
             if (ImGui::Combo("##type", &m_type, "Integer\0Float\0Buffer\0")) {
                 this->setAttributes({
-                    { dp::Attribute(dp::Attribute::IOType::Out, this->getType(), "hex.builtin.nodes.common.input") }
+                    { dp::Attribute(dp::Attribute::IOType::Out, this->getType(), "hex.builtin.nodes.common.input"_unlocalized) }
                 });
+                this->markPersistentDataChanged();
             }
 
             // Draw text input to set the name of the input
             if (ImGui::InputText("##name", m_name)) {
                 this->setUnlocalizedTitle(m_name);
+                this->markPersistentDataChanged();
             }
 
             ImGui::PopItemWidth();
@@ -85,7 +92,7 @@ namespace hex::plugin::builtin {
 
             this->setUnlocalizedTitle(m_name);
             this->setAttributes({
-                { dp::Attribute(dp::Attribute::IOType::Out, this->getType(), "hex.builtin.nodes.common.input") }
+                { dp::Attribute(dp::Attribute::IOType::Out, this->getType(), "hex.builtin.nodes.common.input"_unlocalized) }
             });
         }
 
@@ -101,7 +108,13 @@ namespace hex::plugin::builtin {
      */
     class NodeCustomOutput : public dp::Node {
     public:
-        NodeCustomOutput() : Node("hex.builtin.nodes.custom.output.header", { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Integer, "hex.builtin.nodes.common.output") }) { }
+        NodeCustomOutput() : Node(
+            "hex.builtin.nodes.custom.output.header"_unlocalized,
+            {
+                dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Integer, "hex.builtin.nodes.common.output"_unlocalized)
+            }
+        ) { }
+
         ~NodeCustomOutput() override = default;
 
         void drawNode() override {
@@ -110,13 +123,15 @@ namespace hex::plugin::builtin {
             // Draw combo box to select the type of the output
             if (ImGui::Combo("##type", &m_type, "Integer\0Float\0Buffer\0")) {
                 this->setAttributes({
-                    { dp::Attribute(dp::Attribute::IOType::In, this->getType(), "hex.builtin.nodes.common.output") }
+                    { dp::Attribute(dp::Attribute::IOType::In, this->getType(), "hex.builtin.nodes.common.output"_unlocalized) }
                 });
+                this->markPersistentDataChanged();
             }
 
             // Draw text input to set the name of the output
             if (ImGui::InputText("##name", m_name)) {
                 this->setUnlocalizedTitle(m_name);
+                this->markPersistentDataChanged();
             }
 
             ImGui::PopItemWidth();
@@ -155,7 +170,7 @@ namespace hex::plugin::builtin {
 
             this->setUnlocalizedTitle(m_name);
             this->setAttributes({
-                { dp::Attribute(dp::Attribute::IOType::In, this->getType(), "hex.builtin.nodes.common.output") }
+                { dp::Attribute(dp::Attribute::IOType::In, this->getType(), "hex.builtin.nodes.common.output"_unlocalized) }
             });
         }
 
@@ -171,7 +186,9 @@ namespace hex::plugin::builtin {
      */
     class NodeCustom : public dp::Node {
     public:
-        explicit NodeCustom(ViewDataProcessor *dataProcessor) : Node("hex.builtin.nodes.custom.custom.header", {}), m_dataProcessor(dataProcessor) { }
+        explicit NodeCustom(ViewDataProcessor *dataProcessor) : Node("hex.builtin.nodes.custom.custom.header"_unlocalized, {}), m_dataProcessor(dataProcessor) {
+            this->setUnlocalizedTitle(m_name);
+        }
         ~NodeCustom() override = default;
 
         void drawNode() override {
@@ -182,6 +199,7 @@ namespace hex::plugin::builtin {
                 // Find all input and output nodes that are used by the workspace of this node
                 // and set the attributes of this node to the attributes of the input and output nodes
                 this->setAttributes(this->findAttributes());
+                this->markPersistentDataChanged();
             }
 
             ImGui::PushItemWidth(200_scaled);
@@ -189,14 +207,17 @@ namespace hex::plugin::builtin {
             bool editing = false;
             if (m_editable) {
                 // Draw name input field
-                ImGuiExt::InputTextIcon("##name", ICON_VS_SYMBOL_KEY, m_name);
+                if (ImGuiExt::InputTextIcon("##name", ICON_VS_SYMBOL_KEY, m_name)) {
+                    this->setUnlocalizedTitle(m_name);
+                    this->markPersistentDataChanged();
+                }
 
                 // Prevent editing mode from deactivating when the input field is focused
                 editing = ImGui::IsItemActive();
 
                 // Draw edit button
                 if (ImGui::Button("hex.builtin.nodes.custom.custom.edit"_lang, ImVec2(200_scaled, ImGui::GetTextLineHeightWithSpacing()))) {
-                    AchievementManager::unlockAchievement("hex.builtin.achievement.data_processor", "hex.builtin.achievement.data_processor.custom_node.name");
+                    AchievementManager::unlockAchievement("hex.builtin.achievement.data_processor"_unlocalized, "hex.builtin.achievement.data_processor.custom_node.name"_unlocalized);
 
                     // Open the custom node's workspace
                     m_dataProcessor->getWorkspaceStack().push_back(&m_workspace);
@@ -205,8 +226,6 @@ namespace hex::plugin::builtin {
                     m_dataProcessor->updateNodePositions();
                 }
             } else {
-                this->setUnlocalizedTitle(m_name);
-
                 if (this->getAttributes().empty()) {
                     ImGui::TextUnformatted("hex.builtin.nodes.custom.custom.edit_hint"_lang);
                 }
@@ -321,26 +340,26 @@ namespace hex::plugin::builtin {
             // Search through all nodes in the workspace and add all input and output nodes to the result
             for (auto &node : m_workspace.nodes) {
                 if (auto *inputNode = dynamic_cast<NodeCustomInput*>(node.get()); inputNode != nullptr)
-                    result.emplace_back(dp::Attribute::IOType::In, inputNode->getType(), inputNode->getName());
+                    result.emplace_back(dp::Attribute::IOType::In, inputNode->getType(), UntranslatedString(inputNode->getName()));
                 else if (auto *outputNode = dynamic_cast<NodeCustomOutput*>(node.get()); outputNode != nullptr)
-                    result.emplace_back(dp::Attribute::IOType::Out, outputNode->getType(), outputNode->getName());
+                    result.emplace_back(dp::Attribute::IOType::Out, outputNode->getType(), UntranslatedString(outputNode->getName()));
             }
 
             return result;
         }
 
-        [[nodiscard]] NodeCustomInput* findInput(const std::string &name) const {
+        [[nodiscard]] NodeCustomInput* findInput(const UnlocalizedString &name) const {
             for (auto &node : m_workspace.nodes) {
-                if (auto *inputNode = dynamic_cast<NodeCustomInput*>(node.get()); inputNode != nullptr && inputNode->getName() == name)
+                if (auto *inputNode = dynamic_cast<NodeCustomInput*>(node.get()); inputNode != nullptr && UnlocalizedString(inputNode->getName()) == name)
                     return inputNode;
             }
 
             return nullptr;
         }
 
-        [[nodiscard]] NodeCustomOutput* findOutput(const std::string &name) const {
+        [[nodiscard]] NodeCustomOutput* findOutput(const UnlocalizedString &name) const {
             for (auto &node : m_workspace.nodes) {
-                if (auto *outputNode = dynamic_cast<NodeCustomOutput*>(node.get()); outputNode != nullptr && outputNode->getName() == name)
+                if (auto *outputNode = dynamic_cast<NodeCustomOutput*>(node.get()); outputNode != nullptr && UnlocalizedString(outputNode->getName()) == name)
                     return outputNode;
             }
 
@@ -357,32 +376,48 @@ namespace hex::plugin::builtin {
         ViewDataProcessor::Workspace m_workspace;
     };
 
-    ViewDataProcessor::ViewDataProcessor() : View::Window("hex.builtin.view.data_processor.name", ICON_VS_CHIP) {
-        ContentRegistry::DataProcessor::add<NodeCustom>("hex.builtin.nodes.custom", "hex.builtin.nodes.custom.custom", this);
-        ContentRegistry::DataProcessor::add<NodeCustomInput>("hex.builtin.nodes.custom", "hex.builtin.nodes.custom.input");
-        ContentRegistry::DataProcessor::add<NodeCustomOutput>("hex.builtin.nodes.custom", "hex.builtin.nodes.custom.output");
+    ViewDataProcessor::ViewDataProcessor()
+        : View::Window("hex.builtin.view.data_processor.name"_unlocalized, ICON_VS_CHIP),
+          m_mainWorkspace({
+              .typeId = "hex.builtin.data-processor",
+              .displayName = "hex.builtin.view.data_processor.name"_unlocalized,
+              .displayIcon = ICON_VS_CHIP,
+              .extensions = { { "hex.builtin.view.data_processor.name"_lang, "hexnode" } },
+              .encode = [](const Workspace &workspace) {
+                  const auto data = ViewDataProcessor::saveNodes(workspace).dump(4);
+                  return FileBackedProviderData<Workspace>::SerializedData(data.begin(), data.end());
+              },
+              .decode = [this](std::span<const u8> data) -> std::optional<Workspace> {
+                  try {
+                      Workspace workspace;
+                      ViewDataProcessor::loadNodes(workspace, nlohmann::json::parse(data.begin(), data.end()));
+                      return std::optional<Workspace>(std::in_place, std::move(workspace));
+                  } catch (const std::exception &) {
+                      return std::nullopt;
+                  }
+              },
+              .open = [this](prv::Provider *) { this->bringToFront(); }
+          }) {
+        ContentRegistry::DataProcessor::add<NodeCustom>("hex.builtin.nodes.custom"_unlocalized, "hex.builtin.nodes.custom.custom"_unlocalized, this);
+        ContentRegistry::DataProcessor::add<NodeCustomInput>("hex.builtin.nodes.custom"_unlocalized, "hex.builtin.nodes.custom.input"_unlocalized);
+        ContentRegistry::DataProcessor::add<NodeCustomOutput>("hex.builtin.nodes.custom"_unlocalized, "hex.builtin.nodes.custom.output"_unlocalized);
 
-        ProjectFile::registerPerProviderHandler({
-            .basePath = "data_processor.json",
-            .required = false,
-            .load = [this](prv::Provider *provider, const std::fs::path &basePath, const Tar &tar) {
-                std::string save = tar.readString(basePath);
-
-                ViewDataProcessor::loadNodes(m_mainWorkspace.get(provider), nlohmann::json::parse(save));
-                m_updateNodePositions = true;
-
-                return true;
-            },
-            .store = [this](prv::Provider *provider, const std::fs::path &basePath, const Tar &tar) {
-                tar.writeString(basePath, ViewDataProcessor::saveNodes(m_mainWorkspace.get(provider)).dump(4));
-
-                return true;
+        m_mainWorkspace.setChangedCallback([this](prv::Provider *provider) {
+            auto &mainWorkspace = m_mainWorkspace.get(provider);
+            auto &mainWorkspaceContext = m_mainWorkspaceContexts.get(provider);
+            if (mainWorkspaceContext != mainWorkspace.context.get()) {
+                auto &workspaceStack = m_workspaceStack.get(provider);
+                workspaceStack.clear();
+                workspaceStack.push_back(&mainWorkspace);
+                mainWorkspaceContext = mainWorkspace.context.get();
             }
+            m_updateNodePositions = true;
         });
 
         EventProviderOpened::subscribe(this, [this](auto *provider) {
-            m_mainWorkspace.get(provider) = { };
-            m_workspaceStack.get(provider).push_back(&m_mainWorkspace.get(provider));
+            auto &mainWorkspace = m_mainWorkspace.get(provider);
+            m_workspaceStack.get(provider).push_back(&mainWorkspace);
+            m_mainWorkspaceContexts.get(provider) = mainWorkspace.context.get();
         });
 
         EventProviderChanged::subscribe(this, [this](const auto *, const auto *newProvider) {
@@ -401,19 +436,20 @@ namespace hex::plugin::builtin {
         });
 
         /* Import Nodes */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file", "hex.builtin.menu.file.import", "hex.builtin.menu.file.import.data_processor" }, ICON_VS_CHIP, 5600, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this]{
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.data_processor"_unlocalized }, ICON_VS_CHIP, 5600, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this]{
             fs::openFileBrowser(fs::DialogMode::Open, { {"hex.builtin.view.data_processor.name"_lang, "hexnode" } },
                                 [&](const std::fs::path &path) {
                                     wolv::io::File file(path, wolv::io::File::Mode::Read);
                                     if (file.isValid()) {
-                                        ViewDataProcessor::loadNodes(*m_mainWorkspace, nlohmann::json::parse(file.readString()));
-                                        m_updateNodePositions = true;
+                                         ViewDataProcessor::loadNodes(*m_mainWorkspace, nlohmann::json::parse(file.readString()));
+                                         m_mainWorkspace.markChanged();
+                                         m_updateNodePositions = true;
                                     }
                                 });
         }, ImHexApi::Provider::isValid);
 
         /* Export Nodes */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file", "hex.builtin.menu.file.export", "hex.builtin.menu.file.export.data_processor" }, ICON_VS_CHIP, 8050, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this]{
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.data_processor"_unlocalized }, ICON_VS_CHIP, 8050, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this]{
             fs::openFileBrowser(fs::DialogMode::Save, { {"hex.builtin.view.data_processor.name"_lang, "hexnode" } },
                                 [&, this](const std::fs::path &path) {
                                     wolv::io::File file(path, wolv::io::File::Mode::Create);
@@ -429,10 +465,11 @@ namespace hex::plugin::builtin {
             if (!file.isValid()) return false;
 
             ViewDataProcessor::loadNodes(*m_mainWorkspace, file.readString());
+            m_mainWorkspace.markChanged();
             m_updateNodePositions = true;
 
             return true;
-        });
+        }, ICON_VS_CHIP);
     }
 
     ViewDataProcessor::~ViewDataProcessor() {
@@ -465,7 +502,7 @@ namespace hex::plugin::builtin {
         // Remove the link from the workspace
         workspace.links.erase(link);
 
-        ImHexApi::Provider::markDirty();
+        m_mainWorkspace.markChanged();
     }
 
     void ViewDataProcessor::eraseNodes(Workspace &workspace, const std::vector<int> &ids) {
@@ -517,7 +554,7 @@ namespace hex::plugin::builtin {
             workspace.nodes.erase(node);
         }
 
-        ImHexApi::Provider::markDirty();
+        m_mainWorkspace.markChanged();
     }
 
     void ViewDataProcessor::processNodes(Workspace &workspace) {
@@ -544,7 +581,7 @@ namespace hex::plugin::builtin {
         // Reset any potential node errors
         workspace.currNodeError.reset();
 
-        m_evaluationTask = TaskManager::createTask("hex.builtin.task.evaluating_nodes", 0, [this, workspace = &workspace](Task& task) {
+        m_evaluationTask = TaskManager::createTask("hex.builtin.task.evaluating_nodes"_unlocalized, ProgressValue::None(), [this, workspace = &workspace](Task& task) {
             task.setInterruptCallback([]{
                 dp::Node::interrupt();
             });
@@ -752,8 +789,8 @@ namespace hex::plugin::builtin {
 
                 workspace.nodes.push_back(std::move(node));
 
-                ImHexApi::Provider::markDirty();
-                AchievementManager::unlockAchievement("hex.builtin.achievement.data_processor", "hex.builtin.achievement.data_processor.place_node.name");
+                m_mainWorkspace.markChanged();
+                AchievementManager::unlockAchievement("hex.builtin.achievement.data_processor"_unlocalized, "hex.builtin.achievement.data_processor.place_node.name"_unlocalized);
             }
 
             ImGui::EndPopup();
@@ -797,14 +834,20 @@ namespace hex::plugin::builtin {
         }
     }
 
-    void ViewDataProcessor::drawNode(dp::Node &node) const {
+    void ViewDataProcessor::drawNode(dp::Node &node) {
         // If a node position update is pending, update the node position
         int nodeId = node.getId();
         if (m_updateNodePositions) {
             ImNodes::SetNodeGridSpacePos(nodeId, node.getPosition());
         } else {
-            if (ImNodes::ObjectPoolFind(ImNodes::EditorContextGet().Nodes, nodeId) >= 0)
-                node.setPosition(ImNodes::GetNodeGridSpacePos(nodeId));
+            if (ImNodes::ObjectPoolFind(ImNodes::EditorContextGet().Nodes, nodeId) >= 0) {
+                const auto position = ImNodes::GetNodeGridSpacePos(nodeId);
+                const auto oldPosition = node.getPosition();
+                if (position.x != oldPosition.x || position.y != oldPosition.y) {
+                    node.setPosition(position);
+                    m_mainWorkspace.markChanged();
+                }
+            }
         }
 
         // Draw the node
@@ -820,70 +863,76 @@ namespace hex::plugin::builtin {
             // Draw the node's body
             ImGui::PopStyleVar();
             if (!m_evaluationTask.isRunning()) {
-                node.draw();
+                if (node.draw())
+                    m_mainWorkspace.markChanged();
             }
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1.0F, 1.0F));
 
             // Draw all attributes of the node
-            for (auto &attribute : node.getAttributes()) {
-                ImNodesPinShape pinShape;
+            for (const auto ioType : { dp::Attribute::IOType::In, dp::Attribute::IOType::Out }) {
+                for (auto &attribute : node.getAttributes()) {
+                    if (attribute.getIOType() != ioType)
+                        continue;
 
-                // Set the pin shape depending on the attribute type
-                auto attributeType = attribute.getType();
-                switch (attributeType) {
-                    default:
-                    case dp::Attribute::Type::Integer:
-                        pinShape = ImNodesPinShape_Circle;
-                        break;
-                    case dp::Attribute::Type::Float:
-                        pinShape = ImNodesPinShape_Triangle;
-                        break;
-                    case dp::Attribute::Type::Buffer:
-                        pinShape = ImNodesPinShape_Quad;
-                        break;
-                }
+                    ImNodesPinShape pinShape;
 
-                // Draw the attribute
-                if (attribute.getIOType() == dp::Attribute::IOType::In) {
-                    ImNodes::BeginInputAttribute(attribute.getId(), pinShape);
-
-                    // Draw input fields for attributes that have no connected links
-                    if (attribute.getConnectedAttributes().empty() && attributeType != dp::Attribute::Type::Buffer) {
-                        auto &defaultValue = attribute.getDefaultData();
-
-                        ImGui::PushItemWidth(100_scaled);
-                        if (attributeType == dp::Attribute::Type::Integer) {
-                            defaultValue.resize(sizeof(i128));
-
-                            auto value = i64(*reinterpret_cast<i128*>(defaultValue.data()));
-                            if (ImGui::InputScalar(Lang(attribute.getUnlocalizedName()), ImGuiDataType_S64, &value)) {
-                                std::ranges::fill(defaultValue, 0x00);
-
-                                i128 writeValue = value;
-                                std::memcpy(defaultValue.data(), &writeValue, sizeof(writeValue));
-                            }
-                        } else if (attributeType == dp::Attribute::Type::Float) {
-                            defaultValue.resize(sizeof(long double));
-
-                            auto value = double(*reinterpret_cast<long double*>(defaultValue.data()));
-                            if (ImGui::InputScalar(Lang(attribute.getUnlocalizedName()), ImGuiDataType_Double, &value)) {
-                                std::ranges::fill(defaultValue, 0x00);
-
-                                long double writeValue = value;
-                                std::memcpy(defaultValue.data(), &writeValue, sizeof(writeValue));
-                            }
-                        }
-                        ImGui::PopItemWidth();
-
-                    } else {
-                        ImGui::TextUnformatted(Lang(attribute.getUnlocalizedName()));
+                    // Set the pin shape depending on the attribute type
+                    auto attributeType = attribute.getType();
+                    switch (attributeType) {
+                        default:
+                        case dp::Attribute::Type::Integer:
+                            pinShape = ImNodesPinShape_Circle;
+                            break;
+                        case dp::Attribute::Type::Float:
+                            pinShape = ImNodesPinShape_Triangle;
+                            break;
+                        case dp::Attribute::Type::Buffer:
+                            pinShape = ImNodesPinShape_Quad;
+                            break;
                     }
 
-                    ImNodes::EndInputAttribute();
-                } else if (attribute.getIOType() == dp::Attribute::IOType::Out) {
-                    ImNodes::BeginOutputAttribute(attribute.getId(), ImNodesPinShape(pinShape + 1));
-                    ImGui::TextUnformatted(Lang(attribute.getUnlocalizedName()));
-                    ImNodes::EndOutputAttribute();
+                    // Draw the attribute
+                    if (attribute.getIOType() == dp::Attribute::IOType::In) {
+                        ImNodes::BeginInputAttribute(attribute.getId(), pinShape);
+
+                        // Draw input fields for attributes that have no connected links
+                        if (attribute.getConnectedAttributes().empty() && attributeType != dp::Attribute::Type::Buffer) {
+                            auto &defaultValue = attribute.getDefaultData();
+
+                            ImGui::PushItemWidth(100_scaled);
+                            if (attributeType == dp::Attribute::Type::Integer) {
+                                defaultValue.resize(sizeof(i128));
+
+                                auto value = i64(*reinterpret_cast<i128*>(defaultValue.data()));
+                                if (ImGui::InputScalar(Lang(attribute.getUnlocalizedName()), ImGuiDataType_S64, &value)) {
+                                    std::ranges::fill(defaultValue, 0x00);
+
+                                    i128 writeValue = value;
+                                    std::memcpy(defaultValue.data(), &writeValue, sizeof(writeValue));
+                                }
+                            } else if (attributeType == dp::Attribute::Type::Float) {
+                                defaultValue.resize(sizeof(long double));
+
+                                auto value = double(*reinterpret_cast<long double*>(defaultValue.data()));
+                                if (ImGui::InputScalar(Lang(attribute.getUnlocalizedName()), ImGuiDataType_Double, &value)) {
+                                    std::ranges::fill(defaultValue, 0x00);
+
+                                    long double writeValue = value;
+                                    std::memcpy(defaultValue.data(), &writeValue, sizeof(writeValue));
+                                }
+                            }
+                            ImGui::PopItemWidth();
+
+                        } else {
+                            ImGui::TextUnformatted(Lang(attribute.getUnlocalizedName()));
+                        }
+
+                        ImNodes::EndInputAttribute();
+                    } else if (attribute.getIOType() == dp::Attribute::IOType::Out) {
+                        ImNodes::BeginOutputAttribute(attribute.getId(), ImNodesPinShape(pinShape + 1));
+                        ImGui::TextUnformatted(Lang(attribute.getUnlocalizedName()));
+                        ImNodes::EndOutputAttribute();
+                    }
                 }
             }
         }
@@ -1062,7 +1111,9 @@ namespace hex::plugin::builtin {
                     fromAttr->addConnectedAttribute(newLink.getId(), toAttr);
                     toAttr->addConnectedAttribute(newLink.getId(), fromAttr);
 
-                    AchievementManager::unlockAchievement("hex.builtin.achievement.data_processor", "hex.builtin.achievement.data_processor.create_connection.name");
+                    m_mainWorkspace.markChanged();
+
+                    AchievementManager::unlockAchievement("hex.builtin.achievement.data_processor"_unlocalized, "hex.builtin.achievement.data_processor.create_connection.name"_unlocalized);
                 } while (false);
             }
         }
@@ -1158,7 +1209,7 @@ namespace hex::plugin::builtin {
 
             std::unique_ptr<dp::Node> newNode;
             for (auto &entry : nodeEntries) {
-                if (data.contains("name") && entry.unlocalizedName == data["type"].get<std::string>())
+                if (data.contains("name") && entry.unlocalizedName == UntranslatedString(data["type"].get<std::string>()))
                     newNode = entry.creatorFunction();
             }
 
@@ -1170,16 +1221,6 @@ namespace hex::plugin::builtin {
 
             if (data.contains("name"))
                 newNode->setUnlocalizedTitle(data["name"]);
-
-            u32 attrIndex  = 0;
-            for (auto &attr : newNode->getAttributes()) {
-                if (attrIndex < data["attrs"].size())
-                    attr.setId(data["attrs"][attrIndex]);
-                else
-                    attr.setId(-1);
-
-                attrIndex++;
-            }
 
             if (!data["data"].is_null())
                 newNode->load(data["data"]);
@@ -1281,6 +1322,13 @@ namespace hex::plugin::builtin {
                 if (node->getId() == -1) {
                     maxNodeId += 1;
                     node->setId(maxNodeId);
+                }
+
+                for (auto &attr : node->getAttributes()) {
+                    if (attr.getId() == -1) {
+                        maxAttrId += 1;
+                        attr.setId(maxAttrId);
+                    }
                 }
             }
 

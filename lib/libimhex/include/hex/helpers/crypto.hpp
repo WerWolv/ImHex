@@ -10,6 +10,9 @@
 
 #define CRYPTO_ERROR_INVALID_KEY_LENGTH (-1)
 #define CRYPTO_ERROR_INVALID_MODE (-2)
+#define CRYPTO_ERROR_INVALID_INPUT (-3)
+#define CRYPTO_ERROR_UNSUPPORTED_MODE (-4)
+#define CRYPTO_ERROR_AUTHENTICATION_FAILED (-5)
 
 namespace hex::prv {
     class Provider;
@@ -42,6 +45,7 @@ namespace hex::crypt {
     std::vector<u8> encode64(const std::vector<u8> &input);
     std::vector<u8> decode16(const std::string &input);
     std::string encode16(const std::vector<u8> &input);
+    std::string getErrorString(int error);
 
     i128 decodeSleb128(const std::vector<u8> &bytes);
     u128 decodeUleb128(const std::vector<u8> &bytes);
@@ -65,5 +69,5 @@ namespace hex::crypt {
         Key256Bits = 2
     };
 
-    wolv::util::Expected<std::vector<u8>, int> aesDecrypt(AESMode mode, KeyLength keyLength, const std::vector<u8> &key, std::array<u8, 8> nonce, std::array<u8, 8> iv, const std::vector<u8> &input);
+    wolv::util::Expected<std::vector<u8>, int> aesDecrypt(AESMode mode, KeyLength keyLength, const std::vector<u8> &key, const std::vector<u8> &nonce, const std::vector<u8> &iv, const std::vector<u8> &input, const std::vector<u8> &tag, const std::vector<u8> &aad);
 }

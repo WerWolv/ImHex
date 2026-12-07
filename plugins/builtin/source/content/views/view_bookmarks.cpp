@@ -3,7 +3,6 @@
 #include <hex/api/content_registry/reports.hpp>
 #include <hex/api/content_registry/views.hpp>
 #include <hex/api/content_registry/user_interface.hpp>
-#include <hex/api/project_file_manager.hpp>
 #include <hex/api/achievement_manager.hpp>
 #include <hex/api/task_manager.hpp>
 #include <hex/api/events/requests_interaction.hpp>
@@ -24,7 +23,21 @@
 
 namespace hex::plugin::builtin {
 
-    ViewBookmarks::ViewBookmarks() : View::Window("hex.builtin.view.bookmarks.name", ICON_VS_BOOKMARK) {
+    ViewBookmarks::ViewBookmarks()
+        : View::Window("hex.builtin.view.bookmarks.name"_unlocalized, ICON_VS_BOOKMARK),
+          m_bookmarks({
+              .typeId = "hex.builtin.bookmarks",
+              .displayName = "hex.builtin.view.bookmarks.name"_unlocalized,
+              .displayIcon = ICON_VS_BOOKMARK,
+              .extensions = { { "Bookmarks File", "hexbm" } },
+              .encode = &ViewBookmarks::encodeBookmarks,
+              .decode = &ViewBookmarks::decodeBookmarks,
+              .open = [this](prv::Provider *) { this->bringToFront(); }
+          }) {
+
+        m_bookmarks.setChangedCallback([this](prv::Provider *provider) {
+            this->refreshBookmarkState(provider);
+        });
 
         // Handle bookmark add requests sent by the API
         RequestAddBookmark::subscribe(this, [this](Region region, std::string name, std::string comment, color_t color, u64 *id) {
@@ -49,29 +62,38 @@ namespace hex::plugin::builtin {
                 .id=bookmarkId
             };
 
-            m_bookmarks->emplace_back(std::move(bookmark), true, ui::Markdown(bookmark.comment));
-
-            ImHexApi::Provider::markDirty();
+            auto commentDisplay = ui::Markdown(bookmark.comment);
+            auto baseAddress = ImHexApi::Provider::get()->getBaseAddress();
+            m_bookmarks->emplace_back(std::move(bookmark), true, std::move(commentDisplay), baseAddress);
+            m_bookmarks.markChanged();
 
             EventBookmarkCreated::post(m_bookmarks->back().entry);
             EventHighlightingChanged::post();
         });
 
         RequestRemoveBookmark::subscribe([this](u64 id) {
-            std::erase_if(m_bookmarks.get(), [id](const auto &bookmark) {
+            if (std::erase_if(m_bookmarks.get(), [id](const auto &bookmark) {
                 return bookmark.entry.id == id;
-            });
+            }) > 0)
+                m_bookmarks.markChanged();
         });
 
         // Draw hex editor background highlights for bookmarks
         ImHexApi::HexEditor::addBackgroundHighlightingProvider([this](u64 address, const u8* data, size_t size, bool) -> std::optional<color_t> {
             std::ignore = data;
 
+            i8 sign;
             // Check all bookmarks for potential overlaps with the current address
             std::optional<ImColor> color;
-            for (const auto &bookmark : *m_bookmarks) {
+            for (auto &bookmark : *m_bookmarks) {
                 if (!bookmark.highlightVisible)
                     continue;
+                if (auto baseAddressChange = baseAddressChangeHandler(sign, bookmark.baseAddress); baseAddressChange != 0) {
+                    bookmark.entry.region.address += sign * baseAddressChange;
+                    bookmark.baseAddress = ImHexApi::Provider::get()->getBaseAddress();
+                    EventHighlightingChanged::post();
+                    m_bookmarks.markChanged();
+                }
 
                 if (Region { .address=address, .size=size }.isWithin(bookmark.entry.region)) {
                     color = blendColors(color, bookmark.entry.color);
@@ -86,7 +108,7 @@ namespace hex::plugin::builtin {
             std::ignore = data;
 
             // Loop over all bookmarks
-            for (auto &[bookmark, highlightVisible, commentDisplay] : *m_bookmarks) {
+            for (auto &[bookmark, highlightVisible, commentDisplay, baseAddress] : *m_bookmarks) {
                 if (!highlightVisible)
                     continue;
 
@@ -152,29 +174,6 @@ namespace hex::plugin::builtin {
             }
         });
 
-        // Handle saving / restoring of bookmarks in projects
-        ProjectFile::registerPerProviderHandler({
-            .basePath = "bookmarks.json",
-            .required = false,
-            .load = [this](prv::Provider *provider, const std::fs::path &basePath, const Tar &tar) -> bool {
-                auto fileContent = tar.readString(basePath);
-                if (fileContent.empty())
-                    return true;
-
-                auto data = nlohmann::json::parse(fileContent.begin(), fileContent.end());
-                m_bookmarks.get(provider).clear();
-                return this->importBookmarks(provider, data);
-            },
-            .store = [this](prv::Provider *provider, const std::fs::path &basePath, const Tar &tar) -> bool {
-                nlohmann::json data;
-
-                bool result = this->exportBookmarks(provider, data);
-                tar.writeString(basePath, data.dump(4));
-
-                return result;
-            }
-        });
-
         ContentRegistry::Reports::addReportProvider([this](prv::Provider *provider) -> std::string {
             std::string result;
 
@@ -184,7 +183,7 @@ namespace hex::plugin::builtin {
 
             result += "## Bookmarks\n\n";
 
-            for (const auto &[bookmark, highlightVisible, commentDisplay] : bookmarks) {
+            for (const auto &[bookmark, highlightVisible, commentDisplay, baseAddress] : bookmarks) {
                 result += fmt::format("### <span style=\"background-color: #{:06X}80\">{} [0x{:04X} - 0x{:04X}]</span>\n\n", hex::changeEndianness(bookmark.color, std::endian::big) >> 8, bookmark.name, bookmark.region.getStartAddress(), bookmark.region.getEndAddress());
 
                 for (const auto &line : wolv::util::splitString(bookmark.comment, "\n"))
@@ -200,6 +199,14 @@ namespace hex::plugin::builtin {
         });
 
         this->registerMenuItems();
+    }
+
+    u64 ViewBookmarks::baseAddressChangeHandler(i8 &sign, u64 baseAddress) {
+        auto provider = ImHexApi::Provider::get();
+        if (provider == nullptr || baseAddress == provider->getBaseAddress())
+            return 0;
+        sign = ((provider->getBaseAddress() > baseAddress) << 1) - 1;
+        return std::abs(static_cast<i64>(provider->getBaseAddress() - baseAddress));
     }
 
     ViewBookmarks::~ViewBookmarks() {
@@ -253,7 +260,7 @@ namespace hex::plugin::builtin {
             EventHighlightingChanged::post();
     }
 
-    void ViewBookmarks::drawDropTarget(std::list<Bookmark>::iterator it, float height) {
+    void ViewBookmarks::drawDropTarget(Bookmarks::iterator it, float height) {
         height = std::max(height, 1.0F);
 
         if (it != m_bookmarks->begin()) {
@@ -285,6 +292,7 @@ namespace hex::plugin::builtin {
                 // Swap the two bookmarks
                 if (droppedIter != m_bookmarks->end()) {
                     m_bookmarks->splice(it, m_bookmarks, droppedIter);
+                    m_bookmarks.markChanged();
 
                     EventHighlightingChanged::post();
                 }
@@ -318,7 +326,7 @@ namespace hex::plugin::builtin {
 
             // Draw all bookmarks
             for (auto it = m_bookmarks->begin(); it != m_bookmarks->end(); ++it) {
-                auto &[bookmark, highlightVisible, commentDisplay] = *it;
+                auto &[bookmark, highlightVisible, commentDisplay, baseAddress] = *it;
                 auto &[region, name, comment, color, locked, bookmarkId] = bookmark;
 
                 // Apply filter
@@ -389,14 +397,14 @@ namespace hex::plugin::builtin {
                     if (ImGuiExt::IconButton(ICON_VS_GO_TO_FILE, ImGui::GetStyleColorVec4(ImGuiCol_Text))) {
                         auto provider = ImHexApi::Provider::get();
                         TaskManager::doLater([region, provider, name]{
-                            auto newProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.view", true);
+                            auto newProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.view"_unlocalized, true);
                             if (auto *viewProvider = dynamic_cast<ViewProvider*>(newProvider.get()); viewProvider != nullptr) {
                                 viewProvider->setProvider(region.getStartAddress(), region.getSize(), provider);
                                 viewProvider->setName(fmt::format("'{}' View", name));
 
                                 ImHexApi::Provider::openProvider(newProvider);
 
-                                AchievementManager::unlockAchievement("hex.builtin.achievement.hex_editor", "hex.builtin.achievement.hex_editor.open_new_view.name");
+                                AchievementManager::unlockAchievement("hex.builtin.achievement.hex_editor"_unlocalized, "hex.builtin.achievement.hex_editor.open_new_view.name"_unlocalized);
                             }
                         });
                     }
@@ -407,6 +415,7 @@ namespace hex::plugin::builtin {
                     // Draw highlight visible toggle
                     if (ImGuiExt::IconButton(highlightVisible ? ICON_VS_EYE : ICON_VS_EYE_CLOSED, ImGui::GetStyleColorVec4(ImGuiCol_Text))) {
                         highlightVisible = !highlightVisible;
+                        m_bookmarks.markChanged();
                         EventHighlightingChanged::post();
                     }
 
@@ -436,7 +445,8 @@ namespace hex::plugin::builtin {
                         ImGui::TableNextColumn();
 
                         // Draw lock/unlock button
-                        ImGuiExt::DimmedIconToggle(ICON_VS_LOCK, ICON_VS_UNLOCK, &locked);
+                        if (ImGuiExt::DimmedIconToggle(ICON_VS_LOCK, ICON_VS_UNLOCK, &locked))
+                            m_bookmarks.markChanged();
                         if (locked)
                             ImGuiExt::InfoTooltip("hex.builtin.view.bookmarks.tooltip.unlock"_lang);
                         else
@@ -453,8 +463,11 @@ namespace hex::plugin::builtin {
 
                         // Draw color picker
                         if (ImGui::BeginPopup("hex.builtin.view.bookmarks.header.color"_lang)) {
+                            const auto oldColor = color;
                             drawColorPopup(headerColor);
                             color = headerColor;
+                            if (color != oldColor)
+                                m_bookmarks.markChanged();
                             ImGui::EndPopup();
                         }
 
@@ -465,7 +478,8 @@ namespace hex::plugin::builtin {
                             ImGui::TextUnformatted(name.data());
                         } else {
                             ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
-                            ImGui::InputText("##nameInput", name);
+                            if (ImGui::InputText("##nameInput", name))
+                                m_bookmarks.markChanged();
                             ImGui::PopItemWidth();
                         }
 
@@ -498,6 +512,7 @@ namespace hex::plugin::builtin {
 
                             if (updated && end >= begin) {
                                 region = Region(begin, end - begin + 1);
+                                m_bookmarks.markChanged();
                                 EventHighlightingChanged::post();
                             }
                         } else {
@@ -523,6 +538,7 @@ namespace hex::plugin::builtin {
                             if (!locked) {
                                 if (ImGui::InputTextMultiline("##comment", comment, ImVec2(ImGui::GetContentRegionAvail().x, 150_scaled), locked ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None)) {
                                     commentDisplay = ui::Markdown(comment);
+                                    m_bookmarks.markChanged();
                                 }
                             } else {
                                 commentDisplay.draw();
@@ -544,49 +560,31 @@ namespace hex::plugin::builtin {
             // Remove the bookmark that was marked for removal
             if (bookmarkToRemove != m_bookmarks->end()) {
                 m_bookmarks->erase(bookmarkToRemove);
+                m_bookmarks.markChanged();
                 EventHighlightingChanged::post();
             }
         }
         ImGuiExt::EndSubWindow();
     }
 
-    bool ViewBookmarks::importBookmarks(prv::Provider *provider, const nlohmann::json &json) {
-        if (!json.contains("bookmarks"))
-            return false;
-
-        for (const auto &bookmark : json["bookmarks"]) {
-            if (!bookmark.contains("name") || !bookmark.contains("comment") || !bookmark.contains("color") || !bookmark.contains("region") || !bookmark.contains("locked"))
-                continue;
-
-            const auto &region = bookmark["region"];
-            if (!region.contains("address") || !region.contains("size"))
-                continue;
-
-            m_bookmarks.get(provider).push_back({
-                {
-                    .region     = { .address=region["address"], .size=region["size"] },
-                    .name       = bookmark["name"],
-                    .comment    = bookmark["comment"],
-                    .color      = bookmark["color"],
-                    .locked     = bookmark["locked"],
-                    .id         = bookmark.contains("id") ? bookmark["id"].get<u64>() : m_currBookmarkId.get(provider),
-                },
-                bookmark.contains("highlightVisible") ? bookmark["highlightVisible"].get<bool>() : true,
-                ui::Markdown(bookmark["comment"])
-            });
-            if (bookmark.contains("id"))
-                m_currBookmarkId.get(provider) = std::max<u64>(m_currBookmarkId.get(provider), bookmark["id"].get<i64>() + 1);
-            else
-                m_currBookmarkId.get(provider) += 1;
-        }
-
-        return true;
+    FileBackedProviderData<ViewBookmarks::Bookmarks>::SerializedData ViewBookmarks::encodeBookmarks(const Bookmarks &bookmarks) {
+        const auto data = bookmarksToJson(bookmarks).dump(4);
+        return { data.begin(), data.end() };
     }
 
-    bool ViewBookmarks::exportBookmarks(prv::Provider *provider, nlohmann::json &json) {
+    std::optional<ViewBookmarks::Bookmarks> ViewBookmarks::decodeBookmarks(std::span<const u8> data) {
+        try {
+            return bookmarksFromJson(nlohmann::json::parse(data.begin(), data.end()));
+        } catch (const std::exception &) {
+            return std::nullopt;
+        }
+    }
+
+    nlohmann::json ViewBookmarks::bookmarksToJson(const Bookmarks &bookmarks) {
+        nlohmann::json json;
         json["bookmarks"] = nlohmann::json::array();
         size_t index = 0;
-        for (const auto &[bookmark, highlightVisible, commentDisplay]  : m_bookmarks.get(provider)) {
+        for (const auto &[bookmark, highlightVisible, commentDisplay, baseAddress] : bookmarks) {
             json["bookmarks"][index] = {
                     { "name",       bookmark.name },
                     { "comment",    bookmark.comment },
@@ -598,31 +596,97 @@ namespace hex::plugin::builtin {
                     },
                     { "locked",     bookmark.locked },
                     { "id",         bookmark.id },
-                    { "highlightVisible", highlightVisible }
+                    { "highlightVisible", highlightVisible },
+                    { "baseAddress", baseAddress }
             };
 
             index++;
         }
 
+        return json;
+    }
+
+    std::optional<ViewBookmarks::Bookmarks> ViewBookmarks::bookmarksFromJson(const nlohmann::json &json) {
+        if (!json.contains("bookmarks") || !json["bookmarks"].is_array())
+            return std::nullopt;
+
+        Bookmarks bookmarks;
+        u64 nextBookmarkId = 0;
+        for (const auto &bookmark : json["bookmarks"]) {
+            if (!bookmark.contains("name") || !bookmark.contains("comment") || !bookmark.contains("color") || !bookmark.contains("region") || !bookmark.contains("locked"))
+                continue;
+
+            const auto &region = bookmark["region"];
+            if (!region.contains("address") || !region.contains("size"))
+                continue;
+
+            const auto comment = bookmark["comment"].get<std::string>();
+            const auto id = bookmark.contains("id") ? bookmark["id"].get<u64>() : nextBookmarkId;
+            bookmarks.push_back({
+                {
+                    .region     = { .address=region["address"], .size=region["size"] },
+                    .name       = bookmark["name"],
+                    .comment    = comment,
+                    .color      = bookmark["color"],
+                    .locked     = bookmark["locked"],
+                    .id         = id,
+                },
+                bookmark.contains("highlightVisible") ? bookmark["highlightVisible"].get<bool>() : true,
+                ui::Markdown(comment),
+                bookmark.contains("baseAddress") ? bookmark["baseAddress"].get<u64>() : 0
+            });
+            nextBookmarkId = std::max(nextBookmarkId, id + 1);
+        }
+
+        return bookmarks;
+    }
+
+    void ViewBookmarks::refreshBookmarkState(prv::Provider *provider) {
+        u64 currentBookmarkId = 0;
+        for (auto &bookmark : m_bookmarks.get(provider)) {
+            currentBookmarkId = std::max(currentBookmarkId, bookmark.entry.id);
+            bookmark.commentDisplay = ui::Markdown(bookmark.entry.comment);
+        }
+
+        m_currBookmarkId.get(provider) = currentBookmarkId;
+        EventHighlightingChanged::post();
+    }
+
+    bool ViewBookmarks::importBookmarks(prv::Provider *provider, const nlohmann::json &json) {
+        auto importedBookmarks = bookmarksFromJson(json);
+        if (!importedBookmarks.has_value())
+            return false;
+
+        auto &bookmarks = m_bookmarks.get(provider);
+        const bool changed = !importedBookmarks->empty();
+        bookmarks.splice(bookmarks.end(), *importedBookmarks);
+        if (changed)
+            m_bookmarks.markChanged(provider);
+        this->refreshBookmarkState(provider);
+        return true;
+    }
+
+    bool ViewBookmarks::exportBookmarks(prv::Provider *provider, nlohmann::json &json) {
+        json = bookmarksToJson(m_bookmarks.get(provider));
         return true;
     }
 
     void ViewBookmarks::registerMenuItems() {
         /* Create bookmark */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit", "hex.builtin.menu.edit.bookmark.create" }, ICON_VS_BOOKMARK, 1900, CTRLCMD + Keys::B, [&] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.menu.edit.bookmark.create"_unlocalized }, ICON_VS_BOOKMARK, 1900, CTRLCMD + Keys::B, [&] {
             if (!ImHexApi::HexEditor::isSelectionValid())
                 return;
 
             auto selection = ImHexApi::HexEditor::getSelection();
             ImHexApi::Bookmarks::add(selection->getStartAddress(), selection->getSize(), {}, {});
         }, []{ return ImHexApi::Provider::isValid() && ImHexApi::HexEditor::isSelectionValid(); },
-        ContentRegistry::Views::getViewByName("hex.builtin.view.hex_editor.name"));
+        ContentRegistry::Views::getViewByName("hex.builtin.view.hex_editor.name"_unlocalized));
 
 
-        ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.file", "hex.builtin.menu.file.import" }, 5400);
+        ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized }, 5400);
 
         /* Import bookmarks */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file", "hex.builtin.menu.file.import", "hex.builtin.menu.file.import.bookmark" }, ICON_VS_BOOKMARK, 5500, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this]{
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.bookmark"_unlocalized }, ICON_VS_BOOKMARK, 5500, Shortcut::None, [this]{
             fs::openFileBrowser(fs::DialogMode::Open, { { "Bookmarks File", "hexbm"} }, [&, this](const std::fs::path &path) {
                 try {
                     this->importBookmarks(ImHexApi::Provider::get(), nlohmann::json::parse(wolv::io::File(path, wolv::io::File::Mode::Read).readString()));
@@ -632,11 +696,11 @@ namespace hex::plugin::builtin {
             });
         }, ImHexApi::Provider::isValid);
 
-        ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.file", "hex.builtin.menu.file.export" }, 6200);
+        ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized }, 6200);
 
 
         /* Export bookmarks */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file", "hex.builtin.menu.file.export", "hex.builtin.menu.file.export.bookmark" }, ICON_VS_BOOKMARK, 6250, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this]{
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.bookmark"_unlocalized }, ICON_VS_BOOKMARK, 6250, Shortcut::None, [this]{
             fs::openFileBrowser(fs::DialogMode::Save, { { "Bookmarks File", "hexbm"} }, [&, this](const std::fs::path &path) {
                 nlohmann::json json;
                 this->exportBookmarks(ImHexApi::Provider::get(), json);
@@ -657,8 +721,8 @@ namespace hex::plugin::builtin {
             "To create a Bookmark, select a byte region in the Hex Editor view and use the {} option in the {} menu or use the shortcut '{}'.",
             "hex.builtin.menu.edit.bookmark.create"_lang, "hex.builtin.menu.edit"_lang,
             ShortcutManager::getShortcutByName(
-                { "hex.builtin.menu.edit", "hex.builtin.menu.edit.bookmark.create" },
-                ContentRegistry::Views::getViewByName("hex.builtin.view.hex_editor.name")
+                { "hex.builtin.menu.edit"_unlocalized, "hex.builtin.menu.edit.bookmark.create"_unlocalized },
+                ContentRegistry::Views::getViewByName("hex.builtin.view.hex_editor.name"_unlocalized)
             ).toString()
         );
     }

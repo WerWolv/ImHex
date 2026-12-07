@@ -1,6 +1,5 @@
 #include <hex/api/content_registry/pattern_language.hpp>
 
-#include <hex/helpers/http_requests.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/fmt.hpp>
 
@@ -97,6 +96,8 @@ namespace hex::plugin::disasm {
                         syntax = CS_OPT_SYNTAX_MASM;
                     else if (equalsIgnoreCase(syntaxString, "motorola"))
                         syntax = CS_OPT_SYNTAX_MOTOROLA;
+                    else if (equalsIgnoreCase(syntaxString, "default"))
+                        syntax = CS_OPT_SYNTAX_DEFAULT;
                     else
                         err::E0012.throwError(fmt::format("Invalid disassembler syntax name '{}'", syntaxString));
 

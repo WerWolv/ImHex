@@ -29,13 +29,20 @@ namespace hex::fonts {
         static DropDown create() {
             if (isSubpixelRenderingSupported()) {
                 return DropDown(
-                    std::vector<UnlocalizedString>{ "hex.fonts.setting.font.antialias_none", "hex.fonts.setting.font.antialias_grayscale", "hex.fonts.setting.font.antialias_subpixel" },
+                    std::vector{
+                        "hex.fonts.setting.font.antialias_none"_unlocalized,
+                        "hex.fonts.setting.font.antialias_grayscale"_unlocalized,
+                        "hex.fonts.setting.font.antialias_subpixel"_unlocalized
+                    },
                     { "none", "grayscale" , "subpixel" },
                     "subpixel"
                 );
             } else {
                 return DropDown(
-                    std::vector<UnlocalizedString>{ "hex.fonts.setting.font.antialias_none", "hex.fonts.setting.font.antialias_grayscale" },
+                    std::vector{
+                        "hex.fonts.setting.font.antialias_none"_unlocalized,
+                        "hex.fonts.setting.font.antialias_grayscale"_unlocalized
+                    },
                     { "none", "grayscale" },
                     "grayscale"
                 );
@@ -73,7 +80,7 @@ namespace hex::fonts {
 
     class FontSelector : public ContentRegistry::Settings::Widgets::Widget {
     public:
-        FontSelector() : m_fontSize(14, 2, 100), m_bold(false), m_italic(false) { }
+        FontSelector() : m_fontSize(12, 2, 100), m_bold(false), m_italic(false) { }
 
         bool draw(const std::string &name) override;
 

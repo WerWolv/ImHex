@@ -16,19 +16,65 @@
 
 EXPORT_MODULE namespace hex {
 
-    struct SubCommand {
+    class CommandResult {
+    public:
+        CommandResult() = default;
+
+        static CommandResult Exit(int exitCode = 0) {
+            return CommandResult { Type::Exit, exitCode };
+        }
+
+        static CommandResult Success() {
+            return Exit(EXIT_SUCCESS);
+        }
+
+        static CommandResult Failure() {
+            return Exit(EXIT_FAILURE);
+        }
+
+        static CommandResult Continue() {
+            return CommandResult { Type::Continue, 0 };
+        }
+
         enum class Type : u8 {
-            Option,
-            SubCommand
+            Exit,
+            Continue
+        };
+
+        [[nodiscard]] Type getType() const { return type; }
+        [[nodiscard]] int getExitCode() const { return exitCode; }
+
+    private:
+
+        CommandResult(Type type, int exitCode) : type(type), exitCode(exitCode) {}
+
+        Type type = Type::Exit;
+        int exitCode = 0;
+    };
+
+    struct SubCommand {
+        enum class Flags : u8 {
+            Option      = 1U << 0U,
+            SubCommand  = 1U << 1U,
+            InitPlugins = 1U << 2U,
         };
 
         std::string commandLong;
         std::string commandShort;
 
         std::string commandDescription;
-        std::function<void(const std::vector<std::string>&)> callback;
-        Type type = Type::Option;
+        std::function<CommandResult(std::span<const std::string>)> callback;
+        Flags flags = Flags::Option;
     };
+
+    #define EXIT_CONTINUE 77
+
+    constexpr SubCommand::Flags operator|(SubCommand::Flags lhs, SubCommand::Flags rhs) {
+        return static_cast<SubCommand::Flags>(static_cast<u8>(lhs) | static_cast<u8>(rhs));
+    }
+    constexpr SubCommand::Flags operator&(SubCommand::Flags lhs, SubCommand::Flags rhs) {
+        return static_cast<SubCommand::Flags>(static_cast<u8>(lhs) & static_cast<u8>(rhs));
+    }
 
     struct Feature {
         std::string name;

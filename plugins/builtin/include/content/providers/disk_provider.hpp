@@ -1,7 +1,10 @@
 #pragma once
 #if !defined(OS_WEB)
 
-#include <hex/providers/provider.hpp>
+#include <hex/providers/cached_provider.hpp>
+#include <hex/providers/matchers/mime.hpp>
+#include <hex/providers/matchers/magic.hpp>
+#include <hex/providers/matchers/provider_type.hpp>
 
 #include <set>
 #include <string>
@@ -11,9 +14,14 @@
 
 namespace hex::plugin::builtin {
 
-    class DiskProvider : public prv::Provider,
+    class DiskProvider : public prv::CachedProvider,
                          public prv::IProviderDataDescription,
-                         public prv::IProviderLoadInterface {
+                         public prv::IProviderLoadInterface,
+                         public prv::ProviderMatchStrategies<
+                             prv::PatternMatcherMIME,
+                             prv::PatternMatcherMagic,
+                             prv::PatternMatcherProviderType
+                         > {
     public:
         DiskProvider() = default;
         ~DiskProvider() override = default;
@@ -23,10 +31,6 @@ namespace hex::plugin::builtin {
         [[nodiscard]] bool isWritable() const override;
         [[nodiscard]] bool isResizable() const override;
         [[nodiscard]] bool isSavable() const override;
-
-        void readRaw(u64 offset, void *buffer, size_t size) override;
-        void writeRaw(u64 offset, const void *buffer, size_t size) override;
-        [[nodiscard]] u64 getActualSize() const override;
 
         void setPath(const std::fs::path &path);
 
@@ -42,7 +46,7 @@ namespace hex::plugin::builtin {
         [[nodiscard]] nlohmann::json storeSettings(nlohmann::json settings) const override;
 
         [[nodiscard]] UnlocalizedString getTypeName() const override {
-            return "hex.builtin.provider.disk";
+            return "hex.builtin.provider.disk"_unlocalized;
         }
 
         [[nodiscard]] const char* getIcon() const override {
@@ -54,6 +58,10 @@ namespace hex::plugin::builtin {
 
     protected:
         void reloadDrives();
+
+        void readFromSource(u64 offset, void *buffer, size_t size) override;
+        void writeToSource(u64 offset, const void *buffer, size_t size) override;
+        [[nodiscard]] u64 getSourceSize() const override;
 
         struct DriveInfo {
             std::string path;

@@ -6,10 +6,10 @@ pacboy -S --needed --noconfirm  \
   lld:p             \
   cmake:p           \
   ccache:p          \
-  glfw:p            \
   file:p            \
   curl-winssl:p     \
   mbedtls:p         \
+  nettle:p          \
   freetype:p        \
   dlfcn:p           \
   ninja:p           \

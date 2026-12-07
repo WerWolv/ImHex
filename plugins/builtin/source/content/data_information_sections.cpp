@@ -23,7 +23,7 @@ namespace hex::plugin::builtin {
 
     class InformationProvider : public ContentRegistry::DataInformation::InformationSection {
     public:
-        InformationProvider() : InformationSection("hex.builtin.information_section.provider_information") { }
+        InformationProvider() : InformationSection("hex.builtin.information_section.provider_information"_unlocalized) { }
         ~InformationProvider() override = default;
 
         void process(Task &task, prv::Provider *provider, Region region) override {
@@ -72,7 +72,7 @@ namespace hex::plugin::builtin {
 
     class InformationMagic : public ContentRegistry::DataInformation::InformationSection {
     public:
-        InformationMagic() : InformationSection("hex.builtin.information_section.magic") { }
+        InformationMagic() : InformationSection("hex.builtin.information_section.magic"_unlocalized) { }
         ~InformationMagic() override = default;
 
         void process(Task &task, prv::Provider *provider, Region region) override {
@@ -90,7 +90,7 @@ namespace hex::plugin::builtin {
                 m_dataExtensions            = magic::getExtensions(data);
                 m_patternDataDescription    = std::nullopt;
 
-                const auto foundPatterns = magic::findViablePatterns(provider, &task);
+                const auto foundPatterns = magic::findViablePatterns(provider, false, &task);
                 if (!foundPatterns.empty()) {
                     pl::PatternLanguage runtime;
                     ContentRegistry::PatternLanguage::configureRuntime(runtime, provider);
@@ -239,7 +239,7 @@ namespace hex::plugin::builtin {
 
     class InformationByteAnalysis : public ContentRegistry::DataInformation::InformationSection {
     public:
-        InformationByteAnalysis() : InformationSection("hex.builtin.information_section.info_analysis", "", true) {
+        InformationByteAnalysis() : InformationSection("hex.builtin.information_section.info_analysis"_unlocalized, {}, true) {
             EventRegionSelected::subscribe(this, [this](const ImHexApi::HexEditor::ProviderRegion &region) {
                 m_byteTypesDistribution.setHandlePosition(region.getStartAddress());
                 m_chunkBasedEntropy.setHandlePosition(region.getStartAddress());
@@ -250,14 +250,13 @@ namespace hex::plugin::builtin {
         }
 
         void process(Task &task, prv::Provider *provider, Region region) override {
-            if (m_inputChunkSize == 0)
-                m_inputChunkSize = 256;
+            const auto inputChunkSize = m_inputChunkSize == 0 ? 256 : m_inputChunkSize;
 
             m_blockSize = std::max<u32>(std::ceil(region.getSize() / 2048.0F), 256);
 
             m_byteDistribution.reset();
             m_byteTypesDistribution.reset(region.getStartAddress(), region.getEndAddress(), provider->getBaseAddress(), provider->getActualSize());
-            m_chunkBasedEntropy.reset(m_inputChunkSize, region.getStartAddress(), region.getEndAddress(),
+            m_chunkBasedEntropy.reset(inputChunkSize, region.getStartAddress(), region.getEndAddress(),
                 provider->getBaseAddress(), provider->getActualSize());
 
             m_chunkBasedEntropy.enableAnnotations(m_showAnnotations);
@@ -291,9 +290,10 @@ namespace hex::plugin::builtin {
             m_plainTextCharacterPercentage = -1.0;
         }
 
-        void drawSettings() override {
-            ImGuiExt::SliderBytes("hex.builtin.information_section.info_analysis.block_size"_lang, &m_inputChunkSize, 0, 1_MiB);
-            ImGui::Checkbox("hex.builtin.information_section.info_analysis.show_annotations"_lang, &m_showAnnotations);
+        bool drawSettings() override {
+            bool changed = ImGuiExt::SliderBytes("hex.builtin.information_section.info_analysis.block_size"_lang, &m_inputChunkSize, 0, 1_MiB);
+            changed = ImGui::Checkbox("hex.builtin.information_section.info_analysis.show_annotations"_lang, &m_showAnnotations) || changed;
+            return changed;
         }
 
         void drawContent() override {
@@ -473,7 +473,7 @@ namespace hex::plugin::builtin {
 
 class InformationByteRelationshipAnalysis : public ContentRegistry::DataInformation::InformationSection {
     public:
-        InformationByteRelationshipAnalysis() : InformationSection("hex.builtin.information_section.relationship_analysis", "", true) {
+        InformationByteRelationshipAnalysis() : InformationSection("hex.builtin.information_section.relationship_analysis"_unlocalized, {}, true) {
 
         }
 
@@ -502,18 +502,23 @@ class InformationByteRelationshipAnalysis : public ContentRegistry::DataInformat
             updateSettings();
         }
 
-        void drawSettings() override {
+        bool drawSettings() override {
+            bool changed = false;
             if (ImGuiExt::InputHexadecimal("hex.builtin.information_section.relationship_analysis.sample_size"_lang, &m_sampleSize)) {
                 updateSettings();
+                changed = true;
             }
 
             if (ImGui::SliderFloat("hex.builtin.information_section.relationship_analysis.brightness"_lang, &m_brightness, 0.0F, 1.0F)) {
                 updateSettings();
+                changed = true;
             }
 
             if (ImGui::Combo("hex.builtin.information_section.relationship_analysis.filter"_lang, reinterpret_cast<int*>(&m_filter), "Linear Interpolation\0Nearest Neighbour\0\0")) {
                 updateSettings();
+                changed = true;
             }
+            return changed;
         }
 
         void drawContent() override {

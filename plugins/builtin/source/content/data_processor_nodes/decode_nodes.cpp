@@ -1,10 +1,8 @@
-#include <algorithm>
 #include <hex/api/content_registry/data_processor.hpp>
 #include <hex/api/localization_manager.hpp>
 #include <hex/helpers/scaling.hpp>
 #include <hex/helpers/crypto.hpp>
 #include <hex/data_processor/node.hpp>
-#include <mbedtls/error.h>
 
 #include <nlohmann/json.hpp>
 
@@ -12,17 +10,21 @@ namespace hex::plugin::builtin {
 
     class NodeCryptoAESDecrypt : public dp::Node {
     public:
-        NodeCryptoAESDecrypt() : Node("hex.builtin.nodes.crypto.aes.header",
-                                     { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.key"),
-                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.iv"),
-                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.nonce"),
-                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.input"),
-                                         dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.output") }) { }
+        NodeCryptoAESDecrypt() : Node("hex.builtin.nodes.crypto.aes.header"_unlocalized,
+                                     { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.key"_unlocalized),
+                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.iv"_unlocalized),
+                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.nonce"_unlocalized),
+                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.input"_unlocalized),
+                                         dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.output"_unlocalized),
+                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.tag"_unlocalized),
+                                         dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.crypto.aes.aad"_unlocalized) }) { }
 
         void drawNode() override {
             ImGui::PushItemWidth(100_scaled);
-            ImGui::Combo("hex.builtin.nodes.crypto.aes.mode"_lang, &m_mode, "ECB\x00""CBC\x00""CFB128\x00""CTR\x00""GCM\x00""CCM\x00""OFB\x00");
-            ImGui::Combo("hex.builtin.nodes.crypto.aes.key_length"_lang, &m_keyLength, "128 Bits\x00""192 Bits\x00""256 Bits\x00");
+            if (ImGui::Combo("hex.builtin.nodes.crypto.aes.mode"_lang, &m_mode, "ECB\x00""CBC\x00""CFB128\x00""CTR\x00""GCM\x00""CCM\x00""OFB\x00"))
+                this->markPersistentDataChanged();
+            if (ImGui::Combo("hex.builtin.nodes.crypto.aes.key_length"_lang, &m_keyLength, "128 Bits\x00""192 Bits\x00""256 Bits\x00"))
+                this->markPersistentDataChanged();
             ImGui::PopItemWidth();
         }
 
@@ -30,9 +32,7 @@ namespace hex::plugin::builtin {
             const auto mode = static_cast<crypt::AESMode>(m_mode);
             const auto keyLength = static_cast<crypt::KeyLength>(m_keyLength);
 
-            const auto &key   = this->getBufferOnInput(0);
-            const auto &iv    = this->getBufferOnInput(1);
-            const auto &nonce = this->getBufferOnInput(2);
+            const auto &key = this->getBufferOnInput(0);
             const auto &input = this->getBufferOnInput(3);
 
             if (key.empty())
@@ -41,34 +41,31 @@ namespace hex::plugin::builtin {
             if (input.empty())
                 throwNodeError("Input cannot be empty");
 
-            std::array<u8, 8> ivData = { 0 }, nonceData = { 0 };
+            const bool isAuthenticatedMode = mode == crypt::AESMode::GCM || mode == crypt::AESMode::CCM;
+            const bool requiresIv = mode != crypt::AESMode::ECB && mode != crypt::AESMode::CCM;
+            const bool requiresNonce = mode == crypt::AESMode::CCM;
+            const std::vector<u8> empty;
 
-            if (mode != crypt::AESMode::ECB) {
-                if (iv.empty())
-                    throwNodeError("IV cannot be empty");
+            const auto &iv = requiresIv ? this->getBufferOnInput(1) : empty;
+            const auto &nonce = requiresNonce ? this->getBufferOnInput(2) : empty;
 
-                if (nonce.empty())
-                    throwNodeError("Nonce cannot be empty");
+            if (requiresIv && iv.empty())
+                throwNodeError("IV cannot be empty");
 
-                std::ranges::copy(iv, ivData.begin());
-                std::ranges::copy(nonce, nonceData.begin());
-            }
+            if (requiresNonce && nonce.empty())
+                throwNodeError("Nonce cannot be empty");
 
-            auto output = crypt::aesDecrypt(mode, keyLength, key, nonceData, ivData, input);
-            if (!output) {
-                switch (output.error()) {
-                    case CRYPTO_ERROR_INVALID_KEY_LENGTH:
-                        throwNodeError("Invalid key length");
-                    case CRYPTO_ERROR_INVALID_MODE:
-                        throwNodeError("Invalid mode");
-                    default: {
-                        std::array<char, 128> errorBuffer = { 0 };
-                        mbedtls_strerror(output.error(), errorBuffer.data(), errorBuffer.size());
+            const auto &tag = isAuthenticatedMode ? this->getBufferOnInput(5) : empty;
+            if (isAuthenticatedMode && tag.empty())
+                throwNodeError("Tag cannot be empty");
 
-                        throwNodeError(std::string(errorBuffer.data()));
-                    }
-                }
-            }
+            const auto &aad = isAuthenticatedMode && !this->getAttributes()[6].getConnectedAttributes().empty()
+                ? this->getBufferOnInput(6)
+                : empty;
+
+            auto output = crypt::aesDecrypt(mode, keyLength, key, nonce, iv, input, tag, aad);
+            if (!output)
+                throwNodeError(crypt::getErrorString(output.error()));
 
             this->setBufferOnOutput(4, output.value());
         }
@@ -93,7 +90,7 @@ namespace hex::plugin::builtin {
 
     class NodeDecodingBase64 : public dp::Node {
     public:
-        NodeDecodingBase64() : Node("hex.builtin.nodes.decoding.base64.header", { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.input"), dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.output") }) { }
+        NodeDecodingBase64() : Node("hex.builtin.nodes.decoding.base64.header"_unlocalized, { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.input"_unlocalized), dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.output"_unlocalized) }) { }
 
         void process() override {
             const auto &input = this->getBufferOnInput(0);
@@ -106,7 +103,7 @@ namespace hex::plugin::builtin {
 
     class NodeDecodingHex : public dp::Node {
     public:
-        NodeDecodingHex() : Node("hex.builtin.nodes.decoding.hex.header", { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.input"), dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.output") }) { }
+        NodeDecodingHex() : Node("hex.builtin.nodes.decoding.hex.header"_unlocalized, { dp::Attribute(dp::Attribute::IOType::In, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.input"_unlocalized), dp::Attribute(dp::Attribute::IOType::Out, dp::Attribute::Type::Buffer, "hex.builtin.nodes.common.output"_unlocalized) }) { }
 
         void process() override {
             auto input = this->getBufferOnInput(0);
@@ -143,9 +140,9 @@ namespace hex::plugin::builtin {
     };
 
     void registerDecodeDataProcessorNodes() {
-        ContentRegistry::DataProcessor::add<NodeDecodingBase64>("hex.builtin.nodes.decoding", "hex.builtin.nodes.decoding.base64");
-        ContentRegistry::DataProcessor::add<NodeDecodingHex>("hex.builtin.nodes.decoding", "hex.builtin.nodes.decoding.hex");
-        ContentRegistry::DataProcessor::add<NodeCryptoAESDecrypt>("hex.builtin.nodes.crypto", "hex.builtin.nodes.crypto.aes");
+        ContentRegistry::DataProcessor::add<NodeDecodingBase64>("hex.builtin.nodes.decoding"_unlocalized, "hex.builtin.nodes.decoding.base64"_unlocalized);
+        ContentRegistry::DataProcessor::add<NodeDecodingHex>("hex.builtin.nodes.decoding"_unlocalized, "hex.builtin.nodes.decoding.hex"_unlocalized);
+        ContentRegistry::DataProcessor::add<NodeCryptoAESDecrypt>("hex.builtin.nodes.crypto"_unlocalized, "hex.builtin.nodes.crypto.aes"_unlocalized);
     }
 
 }

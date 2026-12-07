@@ -4,6 +4,7 @@
 
 #include <list>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -14,6 +15,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <hex/providers/undo_redo/stack.hpp>
+#include <hex/providers/matchers/base_matcher.hpp>
 
 namespace hex::prv {
     /**
@@ -34,13 +36,50 @@ namespace hex::prv {
         virtual void drawSidebarInterface() = 0;
     };
 
+    class IProviderFileBacked {
+    public:
+        virtual ~IProviderFileBacked();
+
+        std::set<std::fs::path> getBackedFiles() const;
+        static std::set<std::fs::path> getAllLockedFiles();
+
+        Provider* isFileLocked(const std::fs::path &path);
+
+        void lockFile(const std::fs::path &path);
+        void unlockFile(const std::fs::path &path);
+
+    private:
+        std::set<std::fs::path> m_backedFiles;
+    };
+
     /**
      * @brief Interface for providers that need to show a file picker dialog when being created
      */
-    class IProviderFilePicker {
+    class IProviderFilePicker : public IProviderFileBacked {
     public:
-        virtual ~IProviderFilePicker() = default;
-        virtual bool handleFilePicker() = 0;
+        ~IProviderFilePicker() override = default;
+        [[nodiscard]] virtual std::vector<fs::ItemFilter> getValidExtensions() const = 0;
+        [[nodiscard]] virtual bool canOpenFile(const std::fs::path &path) const { std::ignore = path; return true; }
+        void setPickedPath(const std::fs::path &path) {
+            this->unlockFile(m_path);
+
+            m_path = path;
+            m_path.make_preferred();
+        }
+        virtual bool relocateFile(const std::fs::path &path) {
+            std::error_code error;
+            const auto oldPath = std::fs::weakly_canonical(m_path, error);
+            const bool wasLocked = !error && getBackedFiles().contains(oldPath);
+            this->setPickedPath(path);
+            if (wasLocked)
+                this->lockFile(path);
+            return true;
+        }
+        virtual bool flushFile() { return true; }
+        [[nodiscard]] std::fs::path getPickedPath() const { return m_path; }
+
+    private:
+        std::fs::path m_path;
     };
 
     /**
@@ -49,13 +88,13 @@ namespace hex::prv {
     class IProviderMenuItems {
     public:
         struct MenuEntry {
-            std::string name;
+            UnlocalizedString name;
             const char *icon;
             std::function<void()> callback;
         };
 
         virtual ~IProviderMenuItems() = default;
-        virtual std::vector<MenuEntry> getMenuEntries() = 0;
+        [[nodiscard]] virtual std::vector<MenuEntry> getMenuEntries() = 0;
     };
 
     /**
@@ -206,7 +245,7 @@ namespace hex::prv {
         /**
          * @brief Controls whether the provider can be saved ("saved", not "saved as")
          *   This is mainly used by providers that aren't buffered, and so don't need to be saved
-         *   This function will usually return false for providers that aren't writable, but this isn't guaranted
+         *   This function will usually return false for providers that aren't writable, but this isn't guaranteed
          */
         [[nodiscard]] virtual bool isSavable() const = 0;
 
@@ -324,12 +363,15 @@ namespace hex::prv {
 
         [[nodiscard]] u32 getID() const;
         void setID(u32 id);
+        static void reserveID(u32 id);
 
         [[nodiscard]] virtual nlohmann::json storeSettings(nlohmann::json settings) const;
         virtual void loadSettings(const nlohmann::json &settings);
 
-        void markDirty(bool dirty = true) { m_dirty = dirty; }
-        [[nodiscard]] bool isDirty() const { return m_dirty; }
+        virtual void markDataDirty(bool dirty = true) { m_dataDirty = dirty; }
+        virtual void markMetadataDirty(bool dirty = true) { m_metadataDirty = dirty; }
+        [[nodiscard]] bool isDataDirty() const { return m_dataDirty; }
+        [[nodiscard]] bool isMetadataDirty() const { return m_metadataDirty; }
 
         [[nodiscard]] virtual std::pair<Region, bool> getRegionValidity(u64 address) const;
 
@@ -354,9 +396,14 @@ namespace hex::prv {
         u32 m_id;
 
         /**
-         * @brief true if there is any data that needs to be saved
+         * @brief true if binary data has been modified and needs to be saved to disk
          */
-        bool m_dirty = false;
+        bool m_dataDirty = false;
+
+        /**
+         * @brief true if metadata (patterns, bookmarks, highlights, etc.) has been modified and needs to be saved to a project
+         */
+        bool m_metadataDirty = false;
 
         /**
          * @brief Control if provider initialization should be skipped.

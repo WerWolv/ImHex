@@ -65,6 +65,7 @@ EXPORT_MODULE namespace hex {
             void setMainWindowFocusState(bool focused);
 
             void setGlobalScale(float scale);
+            void setScaleMultiplier(float scale);
             void setNativeScale(float scale);
 
             void setBorderlessWindowMode(bool enabled);
@@ -390,6 +391,12 @@ EXPORT_MODULE namespace hex {
          * @param fragmentShader The fragment shader to use
          */
         void setPostProcessingShader(const std::string &vertexShader, const std::string &fragmentShader);
+
+        /**
+         * @brief Checks if anonymous statistic tracking are allowed by the system
+         * @return True if anonymous statistic tracking are allowed, false otherwise
+         */
+        bool anonymousTrackingAllowed();
 
     }
 

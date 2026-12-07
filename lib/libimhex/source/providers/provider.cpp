@@ -1,20 +1,21 @@
 #include <hex/providers/provider.hpp>
 
-#include <hex.hpp>
 #include <hex/api/events/events_provider.hpp>
 #include <hex/api/events/events_interaction.hpp>
+#include <hex/api/content_registry/settings.hpp>
+#include <hex/api/imhex_api/provider.hpp>
+
+#include <hex/helpers/magic.hpp>
+#include <hex/helpers/auto_reset.hpp>
+#include <wolv/io/file.hpp>
+#include <wolv/literals.hpp>
+#include <wolv/utils/string.hpp>
 
 #include <cmath>
 #include <cstring>
 #include <optional>
-#include <hex/api/content_registry/settings.hpp>
-
-#include <hex/helpers/magic.hpp>
-#include <wolv/io/file.hpp>
-#include <wolv/literals.hpp>
 
 #include <nlohmann/json.hpp>
-#include <wolv/utils/string.hpp>
 
 namespace hex::prv {
 
@@ -24,12 +25,18 @@ namespace hex::prv {
 
         u32 s_idCounter = 0;
 
+        u32 allocateProviderId() {
+            if (s_idCounter >= std::numeric_limits<u32>::max() - 1)
+                throw std::overflow_error("Provider ID space exhausted");
+            return s_idCounter++;
+        }
+
     }
 
     IProviderDataBackupable::IProviderDataBackupable(Provider* provider) : m_provider(provider) {
-        m_shouldCreateBackups = ContentRegistry::Settings::read<bool>("hex.builtin.setting.general", "hex.builtin.setting.general.backups.file_backup.enable", true);
-        m_maxSize = ContentRegistry::Settings::read<u32>("hex.builtin.setting.general", "hex.builtin.setting.general.backups.file_backup.max_size", 1_MiB);
-        m_backupExtension = ContentRegistry::Settings::read<std::string>("hex.builtin.setting.general", "hex.builtin.setting.general.backups.file_backup.extension", ".bak");
+        m_shouldCreateBackups = ContentRegistry::Settings::read<bool>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.backups.file_backup.enable"_unlocalized, true);
+        m_maxSize = ContentRegistry::Settings::read<u32>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.backups.file_backup.max_size"_unlocalized, 1_MiB);
+        m_backupExtension = ContentRegistry::Settings::read<std::string>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.backups.file_backup.extension"_unlocalized, ".bak");
     }
 
     void IProviderDataBackupable::createBackupIfNeeded(const std::fs::path &inputFilePath) {
@@ -48,8 +55,79 @@ namespace hex::prv {
         }
     }
 
+    static AutoReset<std::set<std::fs::path>> s_lockedFiles;
+    static std::mutex s_lockedFilesMutex;
+    std::set<std::fs::path> IProviderFileBacked::getAllLockedFiles() {
+        std::lock_guard lock(s_lockedFilesMutex);
+        auto result = *s_lockedFiles;
 
-    Provider::Provider() : m_undoRedoStack(this), m_id(s_idCounter++) {
+        return result;
+    }
+
+    static bool containsEqualPath(const std::set<std::fs::path> &paths, const std::fs::path &path) {
+        return std::ranges::find_if(paths, [&path](const std::fs::path &lockedPath) {
+            std::error_code error;
+            return std::fs::equivalent(path, lockedPath, error) && !error;
+        }) != paths.end();
+    }
+
+    Provider* IProviderFileBacked::isFileLocked(const std::fs::path& path) {
+        if (containsEqualPath(getAllLockedFiles(), path)) {
+            const auto &providers = ImHexApi::Provider::getProviders();
+            auto alreadyOpenedFileProvider = std::ranges::find_if(providers, [&path](const Provider *provider) {
+                auto fileBackedProvider = dynamic_cast<const IProviderFileBacked*>(provider);
+                if (fileBackedProvider == nullptr)
+                    return false;
+
+                return containsEqualPath(fileBackedProvider->getBackedFiles(), path);
+            });
+
+            if (alreadyOpenedFileProvider != providers.end()) {
+                return *alreadyOpenedFileProvider;
+            }
+        }
+
+        return nullptr;
+    }
+
+    std::set<std::fs::path> IProviderFileBacked::getBackedFiles() const {
+        std::lock_guard lock(s_lockedFilesMutex);
+        auto result = m_backedFiles;
+
+        return result;
+    }
+
+    void IProviderFileBacked::lockFile(const std::fs::path &path) {
+        std::lock_guard lock(s_lockedFilesMutex);
+
+        const auto canonical_path = std::fs::weakly_canonical(path);
+
+        s_lockedFiles->insert(canonical_path);
+        m_backedFiles.insert(canonical_path);
+    }
+
+    void IProviderFileBacked::unlockFile(const std::fs::path &path) {
+        std::lock_guard lock(s_lockedFilesMutex);
+
+        const auto canonical_path = std::fs::weakly_canonical(path);
+
+        s_lockedFiles->erase(canonical_path);
+        m_backedFiles.erase(canonical_path);
+    }
+
+    IProviderFileBacked::~IProviderFileBacked() {
+        std::set<std::fs::path> backedFiles;
+        {
+            std::lock_guard lock(s_lockedFilesMutex);
+            backedFiles = m_backedFiles;
+        }
+
+        for (const auto &path : backedFiles)
+            this->unlockFile(path);
+    }
+
+
+    Provider::Provider() : m_undoRedoStack(this), m_id(allocateProviderId()) {
 
     }
 
@@ -72,13 +150,14 @@ namespace hex::prv {
             return;
 
         EventProviderDataModified::post(this, offset, size, static_cast<const u8*>(buffer));
-        this->markDirty();
+        this->markDataDirty();
     }
 
     void Provider::save() {
         if (!this->isWritable())
             return;
-        
+
+        this->markDataDirty(false);
         EventProviderSaved::post(this);
     }
     void Provider::saveAs(const std::fs::path &path) {
@@ -95,6 +174,7 @@ namespace hex::prv {
                 file.writeBuffer(buffer.data(), bufferSize);
             }
 
+            this->markDataDirty(false);
             EventProviderSaved::post(this);
         }
     }
@@ -107,24 +187,24 @@ namespace hex::prv {
         i64 difference = newSize - this->getActualSize();
 
         if (difference > 0)
-            EventProviderDataInserted::post(this, this->getActualSize(), difference);
+            EventProviderDataInserted::post(this, this->getBaseAddress() + this->getActualSize(), difference);
         else if (difference < 0)
-            EventProviderDataRemoved::post(this, this->getActualSize() + difference, -difference);
+            EventProviderDataRemoved::post(this, this->getBaseAddress() + this->getActualSize() + difference, -difference);
 
-        this->markDirty();
+        this->markDataDirty();
         return true;
     }
 
     void Provider::insert(u64 offset, u64 size) {
         EventProviderDataInserted::post(this, offset, size);
 
-        this->markDirty();
+        this->markDataDirty();
     }
 
     void Provider::remove(u64 offset, u64 size) {
         EventProviderDataRemoved::post(this, offset, size);
 
-        this->markDirty();
+        this->markDataDirty();
     }
 
     void Provider::insertRaw(u64 offset, u64 size) {
@@ -238,7 +318,6 @@ namespace hex::prv {
 
     void Provider::setBaseAddress(u64 address) {
         m_baseAddress = address;
-        this->markDirty();
     }
 
     u64 Provider::getBaseAddress() const {
@@ -327,7 +406,13 @@ namespace hex::prv {
 
     void Provider::setID(u32 id) {
         m_id = id;
-        if (id > s_idCounter)
+        reserveID(id);
+    }
+
+    void Provider::reserveID(u32 id) {
+        if (id >= std::numeric_limits<u32>::max() - 1)
+            throw std::overflow_error("Cannot reserve provider ID");
+        if (id >= s_idCounter)
             s_idCounter = id + 1;
     }
 

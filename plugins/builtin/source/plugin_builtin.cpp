@@ -8,7 +8,6 @@
 #include <hex/helpers/utils.hpp>
 
 #include <romfs/romfs.hpp>
-#include <nlohmann/json.hpp>
 
 #include "content/command_line_interface.hpp"
 #include <banners/banner_icon.hpp>
@@ -34,7 +33,7 @@ IMHEX_PLUGIN_SUBCOMMANDS() {
     { "encode",          "",  "Encode a string",                              hex::plugin::builtin::handleEncodeCommand           },
     { "decode",          "",  "Decode a string",                              hex::plugin::builtin::handleDecodeCommand           },
     { "magic",           "",  "Identify file types",                          hex::plugin::builtin::handleMagicCommand            },
-    { "pl",              "",  "Interact with the pattern language",           hex::plugin::builtin::handlePatternLanguageCommand, SubCommand::Type::SubCommand },
+    { "pl",              "",  "Interact with the pattern language",           hex::plugin::builtin::handlePatternLanguageCommand, SubCommand::Flags::SubCommand | SubCommand::Flags::InitPlugins },
     { "hexdump",         "",  "Generate a hex dump of the provided file",     hex::plugin::builtin::handleHexdumpCommand          },
     { "demangle",        "",  "Demangle a mangled symbol",                    hex::plugin::builtin::handleDemangleCommand         },
     { "reset-settings",  "",  "Resets all settings back to default",          hex::plugin::builtin::handleSettingsResetCommand    },
@@ -43,6 +42,10 @@ IMHEX_PLUGIN_SUBCOMMANDS() {
     { "save-editor",     "",  "Opens a pattern file for save file editing",   hex::plugin::builtin::handleSaveEditorCommand       },
     { "file-info",       "i", "Displays information about a file",            hex::plugin::builtin::handleFileInfoCommand         },
     { "mcp",             "",  "Starts a MCP Server for AI to interact with",  hex::plugin::builtin::handleMCPCommand              },
+    #if defined(IMGUI_TEST_ENGINE)
+        { "run-ui-tests", "", "Run UI tests, optionally filtered by name",    hex::plugin::builtin::handleUiTestsCommand          },
+    #endif
+    { "scaling",         "",  "Sets the global scaling factor for ImHex",     hex::plugin::builtin::handleScalingCommand          }
 };
 
 IMHEX_PLUGIN_SETUP_BUILTIN("Built-in", "WerWolv", "Default ImHex functionality") {
@@ -51,12 +54,14 @@ IMHEX_PLUGIN_SETUP_BUILTIN("Built-in", "WerWolv", "Default ImHex functionality")
     // Show a warning banner on debug builds
     #if defined(DEBUG)
         if (!hex::getEnvironmentVariable("NO_DEBUG_BANNER").has_value()) {
-            ui::BannerIcon::open(ICON_VS_ERROR, "You're running a Debug build of ImHex. Performance will be degraded!", ImColor(153, 58, 58));
+            ui::BannerIcon::open(ICON_VS_ERROR, "You're running a Debug build of ImHex. Performance will be degraded!"_untranslated, ImColor(153, 58, 58));
         }
         dbg::setDebugModeEnabled(true);
     #else
-        const auto enabled = ContentRegistry::Settings::read<bool>("hex.builtin.setting.general", "hex.builtin.setting.general.debug_mode_enabled", false);
-        dbg::setDebugModeEnabled(enabled);
+        if (!dbg::debugModeEnabled()) {
+            const auto enabled = ContentRegistry::Settings::read<bool>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.debug_mode_enabled"_untranslated, false);
+            dbg::setDebugModeEnabled(enabled);
+        }
     #endif
 
     hex::log::debug("Using romfs: '{}'", romfs::name());
@@ -97,6 +102,7 @@ IMHEX_PLUGIN_SETUP_BUILTIN("Built-in", "WerWolv", "Default ImHex functionality")
     registerMCPTools();
     registerFileHandlers();
     registerProjectHandlers();
+    registerLegacyProjectImporter();
     registerCommandForwarders();
     registerAchievements();
     registerReportGenerators();

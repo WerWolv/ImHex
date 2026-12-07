@@ -2,9 +2,7 @@
 
 #include <hex/providers/provider.hpp>
 
-#include <hex/api/project_file_manager.hpp>
 #include <hex/api/events/events_interaction.hpp>
-#include <nlohmann/json.hpp>
 
 #include <content/providers/undo_operations/operation_write.hpp>
 #include <content/providers/undo_operations/operation_insert.hpp>
@@ -17,31 +15,7 @@ using namespace std::literals::string_literals;
 
 namespace hex::plugin::builtin {
 
-    ViewPatches::ViewPatches() : View::Window("hex.builtin.view.patches.name", ICON_VS_GIT_PULL_REQUEST_NEW_CHANGES) {
-
-        ProjectFile::registerPerProviderHandler({
-            .basePath = "patches.json",
-            .required = false,
-            .load = [](prv::Provider *provider, const std::fs::path &basePath, const Tar &tar) {
-                auto content = tar.readString(basePath);
-                if (content.empty())
-                    return true;
-
-                auto json = nlohmann::json::parse(content);
-                auto patches = json.at("patches").get<std::map<u64, u8>>();
-
-                for (const auto &[address, value] : patches) {
-                    provider->write(address, &value, sizeof(value));
-                }
-
-                provider->getUndoStack().groupOperations(patches.size(), "hex.builtin.undo_operation.patches");
-
-                return true;
-            },
-            .store = [](prv::Provider *, const std::fs::path &, Tar &) {
-                return true;
-            }
-        });
+    ViewPatches::ViewPatches() : View::Window("hex.builtin.view.patches.name"_unlocalized, ICON_VS_GIT_PULL_REQUEST_NEW_CHANGES) {
 
         MovePerProviderData::subscribe(this, [this](prv::Provider *from, prv::Provider *to) {
              m_savedOperations.get(from) = 0;
@@ -70,6 +44,7 @@ namespace hex::plugin::builtin {
 
         EventProviderSaved::subscribe([this](prv::Provider *provider) {
             m_savedOperations.get(provider) = provider->getUndoStack().getAppliedOperations().size();
+            m_modifiedAddresses.get(provider).clear();
             EventHighlightingChanged::post();
         });
 
@@ -85,8 +60,6 @@ namespace hex::plugin::builtin {
         });
 
         EventProviderDataInserted::subscribe(this, [](prv::Provider *provider, u64 offset, u64 size) {
-            offset -= provider->getBaseAddress();
-
             provider->getUndoStack().add<undo::OperationInsert>(offset, size);
         });
 
@@ -103,7 +76,7 @@ namespace hex::plugin::builtin {
             const auto stackSize = undoStack.getAppliedOperations().size();
             const auto savedStackSize = m_savedOperations.get(provider);
 
-            m_modifiedAddresses->clear();
+            m_modifiedAddresses.get(provider).clear();
             if (stackSize == savedStackSize) {
                 // Do nothing
             } else if (stackSize > savedStackSize) {
@@ -113,7 +86,7 @@ namespace hex::plugin::builtin {
 
                     auto region = operation->getRegion();
                     for (u64 addr = region.getStartAddress(); addr <= region.getEndAddress(); addr++) {
-                        m_modifiedAddresses->insert(addr);
+                        m_modifiedAddresses.get(provider).insert(addr);
                     }
                 }
             } else {
@@ -123,7 +96,7 @@ namespace hex::plugin::builtin {
 
                     auto region = operation->getRegion();
                     for (u64 addr = region.getStartAddress(); addr <= region.getEndAddress(); addr++) {
-                        m_modifiedAddresses->insert(addr);
+                        m_modifiedAddresses.get(provider).insert(addr);
                     }
                 }
             }

@@ -10,6 +10,7 @@ set(AVAILABLE_TESTS
         64BitFloatEndianSwap
 
     # Crypto
+        AESDecrypt
         EncodeDecode16
         EncodeDecode64
         EncodeDecodeLEB128
@@ -31,6 +32,7 @@ set(AVAILABLE_TESTS
 add_executable(${PROJECT_NAME}
         source/endian.cpp
         source/crypto.cpp
+        source/aes.cpp
 )
 
 
@@ -38,8 +40,11 @@ add_executable(${PROJECT_NAME}
 
 target_include_directories(${PROJECT_NAME} PRIVATE include)
 target_link_libraries(${PROJECT_NAME} PRIVATE libimhex tests_common ${FMT_LIBRARIES})
+if (CRYPTO_BACKEND STREQUAL "mbedtls")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE IMHEX_CRYPTO_BACKEND_MBEDTLS)
+endif ()
 
-set_target_properties(${PROJECT_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+set_target_properties(${PROJECT_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${IMHEX_MAIN_OUTPUT_DIRECTORY})
 
 foreach (test IN LISTS AVAILABLE_TESTS)
     add_test(NAME "${TEST_CATEGORY}/${test}" COMMAND ${PROJECT_NAME} "${test}" WORKING_DIRECTORY ${CMAKE_BINARY_DIR})

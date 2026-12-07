@@ -9,17 +9,20 @@
 #include <hex/api/localization_manager.hpp>
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/content_registry/file_type_handler.hpp>
-#include <hex/api/project_file_manager.hpp>
+#include <hex/api/content_registry/provider.hpp>
+#include <hex/api/project_manager.hpp>
 #include <hex/api/achievement_manager.hpp>
 #include <hex/api/workspace_manager.hpp>
 
 #include <hex/trace/exceptions.hpp>
 
 #include <hex/providers/provider.hpp>
+#include <hex/providers/file_backed_provider_data.hpp>
 #include <hex/ui/view.hpp>
 
 #include <imgui.h>
 #include <content/global_actions.hpp>
+#include <content/legacy_project_importer.hpp>
 
 #include <content/providers/file_provider.hpp>
 
@@ -28,9 +31,9 @@
 
 #include <toasts/toast_notification.hpp>
 #include <popups/popup_notification.hpp>
-#include <popups/popup_question.hpp>
 #include <content/popups/popup_tasks_waiting.hpp>
 #include <content/popups/popup_unsaved_changes.hpp>
+#include <content/project.hpp>
 #include <content/popups/popup_crash_recovered.hpp>
 
 #include <GLFW/glfw3.h>
@@ -39,33 +42,68 @@
 
 namespace hex::plugin::builtin {
 
+    static bool openFileWithProvider(UnlocalizedString providerName, const std::fs::path &path) {
+        auto provider = ImHexApi::Provider::createProvider(providerName, true);
+        if (auto *fileProvider = dynamic_cast<prv::IProviderFilePicker*>(provider.get()); fileProvider != nullptr) {
+            fileProvider->setPickedPath(path);
+
+            ImHexApi::Provider::openProvider(provider);
+
+            AchievementManager::unlockAchievement("hex.builtin.achievement.starting_out"_unlocalized, "hex.builtin.achievement.starting_out.open_file.name"_unlocalized);
+
+            glfwRequestWindowAttention(ImHexApi::System::getMainWindowHandle());
+            glfwFocusWindow(ImHexApi::System::getMainWindowHandle());
+            return true;
+        }
+
+        ImHexApi::Provider::remove(provider.get());
+
+        return false;
+    }
+
     static void openFile(const std::fs::path &path) {
         TaskManager::doLater([path] {
-            if (path.extension() == ".hexproj") {
-                if (!ProjectFile::load(path)) {
-                    ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(path)));
-                }
-
+            if (isLegacyProjectFile(path)) {
+                openLegacyProjectMigration(path);
                 return;
             }
 
-            auto provider = ImHexApi::Provider::createProvider("hex.builtin.provider.file", true);
-            if (auto *fileProvider = dynamic_cast<FileProvider*>(provider.get()); fileProvider != nullptr) {
-                fileProvider->setPath(path);
-
-                ImHexApi::Provider::openProvider(provider);
-
-                AchievementManager::unlockAchievement("hex.builtin.achievement.starting_out", "hex.builtin.achievement.starting_out.open_file.name");
-
-                glfwRequestWindowAttention(ImHexApi::System::getMainWindowHandle());
-                glfwFocusWindow(ImHexApi::System::getMainWindowHandle());
+            // Used when launching projects from the CLI
+            std::error_code error;
+            if (std::fs::is_regular_file(path / ProjectManager::ProjectDirectory / "project.json", error)) {
+                openProject(path);
+                return;
             }
+
+            for (const auto &entry : ContentRegistry::Provider::impl::getEntries()) {
+                for (const auto &extension : entry.validFileExtensions) {
+                    if (path.extension() == fmt::format(".{}", extension.spec)) {
+                        if (openFileWithProvider(entry.unlocalizedName, path))
+                            return;
+                    }
+                }
+            }
+
+            openFileWithProvider("hex.builtin.provider.file"_unlocalized, path);
         });
     }
 
     void registerEventHandlers() {
 
         static bool imhexClosing = false;
+
+        static auto requestExit = [](GLFWwindow *window) {
+            confirmProjectTransition([window] {
+                // Metadata was already saved by confirmProjectTransition. Never
+                // serialize the empty session after removing its providers.
+                std::ignore = project::prepareForShutdown(false);
+                imhexClosing = true;
+                for (auto *provider : ImHexApi::Provider::getProviders())
+                    ImHexApi::Provider::remove(provider, true);
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+            });
+        };
+
         EventCrashRecovered::subscribe([](const std::exception &e) {
             PopupCrashRecovered::open(e);
 
@@ -78,19 +116,10 @@ namespace hex::plugin::builtin {
         });
 
         EventWindowClosing::subscribe([](GLFWwindow *window) {
-            imhexClosing = false;
-            if (ImHexApi::Provider::isDirty() && !imhexClosing) {
-                glfwSetWindowShouldClose(window, GLFW_FALSE);
-                ui::PopupQuestion::open("hex.builtin.popup.exit_application.desc"_lang,
-                    [] {
-                        imhexClosing = true;
-                        for (const auto &provider : ImHexApi::Provider::getProviders())
-                            ImHexApi::Provider::remove(provider);
-                    },
-                    [] { }
-                );
-            } else if (TaskManager::getRunningTaskCount() > 0 || TaskManager::getRunningBackgroundTaskCount() > 0) {
-                glfwSetWindowShouldClose(window, GLFW_FALSE);
+            if (imhexClosing)
+                return;
+            glfwSetWindowShouldClose(window, GLFW_FALSE);
+            if (TaskManager::getRunningTaskCount() > 0) {
                 TaskManager::doLater([] {
                     for (auto &task : TaskManager::getRunningTasks())
                         task->interrupt();
@@ -98,54 +127,64 @@ namespace hex::plugin::builtin {
                         ImHexApi::System::closeImHex();
                     });
                 });
+            } else {
+                requestExit(window);
             }
         });
 
         EventCloseButtonPressed::subscribe([]() {
-            if (ImHexApi::Provider::isValid()) {
-                if (ImHexApi::Provider::isDirty()) {
-                    ui::PopupQuestion::open("hex.builtin.popup.exit_application.desc"_lang,
-                        [] {
-                            for (const auto &provider : ImHexApi::Provider::getProviders())
-                                ImHexApi::Provider::remove(provider);
-                        },
-                        [] { }
-                    );
-                } else if (TaskManager::getRunningTaskCount() > 0 || TaskManager::getRunningBackgroundTaskCount() > 0) {
-                    TaskManager::doLater([] {
-                        for (auto &task : TaskManager::getRunningTasks())
-                            task->interrupt();
-                        PopupTasksWaiting::open([]() {
-                            EventCloseButtonPressed::post();
-                        });
-                    });
-                } else {
-                    for (const auto &provider : ImHexApi::Provider::getProviders())
-                        ImHexApi::Provider::remove(provider);
-                }
+            if (TaskManager::getRunningTaskCount() > 0) {
+                TaskManager::doLater([] {
+                    for (auto &task : TaskManager::getRunningTasks())
+                        task->interrupt();
+                    PopupTasksWaiting::open([] { EventCloseButtonPressed::post(); });
+                });
             } else {
-                ImHexApi::System::closeImHex();
+                requestExit(ImHexApi::System::getMainWindowHandle());
             }
         });
 
         EventProviderClosing::subscribe([](const prv::Provider *provider, bool *shouldClose) {
-            if (provider->isDirty()) {
+            if (ProjectManager::hasPath() && !saveProject()) {
                 *shouldClose = false;
-                PopupUnsavedChanges::open("hex.builtin.popup.close_provider.desc"_lang,
-                    []{
-                        const bool projectSaved = ProjectFile::hasPath() ? saveProject() : saveProjectAs();
-                        if (projectSaved) {
-                            for (const auto &provider : ImHexApi::Provider::impl::getClosingProviders())
-                                ImHexApi::Provider::remove(provider, true);
+                ImHexApi::Provider::impl::resetClosingProviders();
+                return;
+            }
+            if (provider->isDataDirty()) {
+                // Block the close until the user responds to the popup
+                *shouldClose = false;
 
-                            if (imhexClosing)
-                                ImHexApi::System::closeImHex(true);
-                        } else {
-                            ImHexApi::Provider::impl::resetClosingProvider();
-                            imhexClosing = false;
+                // Build dirty state for the popup table (single provider in this case)
+                std::vector<prv::Provider *> dirtyStates = { const_cast<prv::Provider*>(provider) };
+
+                PopupUnsavedChanges::open(dirtyStates,
+                    [dirtyStates]{
+                        // Save data: write file data to disk for each dirty provider
+                        for (auto *entry : dirtyStates) {
+                            // TODO add save() failure detection on all possible providers
+                            const bool file = dynamic_cast<FileProvider *>(entry) != nullptr;
+                            if (entry->isSavable())
+                                entry->save();
+                            else if (auto *picker = dynamic_cast<prv::IProviderFilePicker *>(entry); picker != nullptr && picker->flushFile())
+                                entry->markDataDirty(false);
+                            const auto providers = ImHexApi::Provider::getProviders();
+                            if (file && std::ranges::find(providers, entry) != providers.end() &&
+                                entry->isDataDirty()) {
+                                ui::ToastError::open("hex.builtin.popup.error.project.save_data"_lang);
+                                return false;
+                            }
                         }
+
+                        // Once saved, close requested providers and close the window if it was closing
+                        for (const auto &provider : ImHexApi::Provider::impl::getClosingProviders())
+                            ImHexApi::Provider::remove(provider, true);
+
+                        if (imhexClosing)
+                            ImHexApi::System::closeImHex(true);
+                        return true;
                     },
                     [] {
+                        // Discard: remove all queued providers without saving
                         for (const auto &provider : ImHexApi::Provider::impl::getClosingProviders())
                             ImHexApi::Provider::remove(provider, true);
 
@@ -153,7 +192,7 @@ namespace hex::plugin::builtin {
                             ImHexApi::System::closeImHex(true);
                     },
                     [] {
-                        ImHexApi::Provider::impl::resetClosingProvider();
+                        ImHexApi::Provider::impl::resetClosingProviders();
                         imhexClosing = false;
                     }
                 );
@@ -177,42 +216,15 @@ namespace hex::plugin::builtin {
 
         RequestOpenWindow::subscribe([](const std::string &name) {
             if (name == "Create File") {
-                auto newProvider = ImHexApi::Provider::createProvider("hex.builtin.provider.mem_file", true);
-                ImHexApi::Provider::openProvider(newProvider);
+                std::ignore = project::createProjectFile();
             } else if (name == "Open File") {
                 fs::openFileBrowser(fs::DialogMode::Open, { }, [](const auto &path) {
-                    if (path.extension() == ".hexproj") {
-                        if (!ProjectFile::load(path)) {
-                            ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(path)));
-                        } else {
-                            return;
-                        }
-                    }
-
-                    auto provider = ImHexApi::Provider::createProvider("hex.builtin.provider.file", true);
-                    auto newProvider = static_cast<FileProvider*>(provider.get());
-
-                    if (newProvider == nullptr)
-                        return;
-
-                    newProvider->setPath(path);
-                    ImHexApi::Provider::openProvider(provider);
-                    AchievementManager::unlockAchievement("hex.builtin.achievement.starting_out", "hex.builtin.achievement.starting_out.open_file.name");
+                    openFile(path);
                 }, {}, true);
             } else if (name == "Open Project") {
-                fs::openFileBrowser(fs::DialogMode::Open, { {"Project File", "hexproj"} },
-                    [](const auto &path) {
-                        if (!ProjectFile::load(path)) {
-                            ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(path)));
-                        }
-                    });
+                openProject();
             } else if (name == "Open Folder") {
-                fs::openFileBrowser(fs::DialogMode::Folder, {  },
-                    [](const auto &path) {
-                        if (!ProjectFile::load(path)) {
-                            ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(path)));
-                        }
-                    });
+                openFolder();
             }
         });
 
@@ -226,11 +238,23 @@ namespace hex::plugin::builtin {
                 return;
 
             if (auto *filePickerProvider = dynamic_cast<prv::IProviderFilePicker*>(provider.get()); filePickerProvider != nullptr) {
-                if (!filePickerProvider->handleFilePicker()) {
-                    TaskManager::doLater([provider] { ImHexApi::Provider::remove(provider.get()); });
+                std::fs::path filePath;
+                auto filePicked = fs::openFileBrowser(
+                    fs::DialogMode::Open,
+                    filePickerProvider->getValidExtensions(),
+                    [&filePath](const std::fs::path &path) {
+                        filePath = path;
+                    }
+                );
+
+                if (!filePicked || !filePickerProvider->canOpenFile(filePath)) {
+                    TaskManager::doLater([provider] {
+                        ImHexApi::Provider::remove(provider.get());
+                    });
                     return;
                 }
 
+                filePickerProvider->setPickedPath(filePath);
                 ImHexApi::Provider::openProvider(provider);
             }
             else if (dynamic_cast<prv::IProviderLoadInterface*>(provider.get()) == nullptr) {
@@ -245,7 +269,8 @@ namespace hex::plugin::builtin {
         EventFileDropped::subscribe([](const std::fs::path &path) {
              // Check if a custom file handler can handle the file
              bool handled = false;
-             for (const auto &[extensions, handler] : ContentRegistry::FileTypeHandler::impl::getEntries()) {
+             for (const auto &[extensions, handler, icon] : ContentRegistry::FileTypeHandler::impl::getEntries()) {
+                 std::ignore = icon;
                  for (const auto &extension : extensions) {
                      if (path.extension() == extension) {
                          // Pass the file to the handler and check if it was successful
@@ -266,7 +291,7 @@ namespace hex::plugin::builtin {
 
         EventImHexStartupFinished::subscribe([] {
             const auto& currVersion = ImHexApi::System::getImHexVersion();
-            const auto prevLaunchVersion = ContentRegistry::Settings::read<std::string>("hex.builtin.setting.general", "hex.builtin.setting.general.prev_launch_version", "");
+            const auto prevLaunchVersion = ContentRegistry::Settings::read<std::string>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.prev_launch_version"_untranslated, "");
 
             const auto forceOobe = getEnvironmentVariable("IMHEX_FORCE_OOBE");
             if (prevLaunchVersion.empty() || (forceOobe.has_value() && *forceOobe != "0")) {
@@ -279,14 +304,14 @@ namespace hex::plugin::builtin {
             if (currVersion != prevLaunchVersionParsed) {
                 EventImHexUpdated::post(prevLaunchVersionParsed, currVersion);
 
-                ContentRegistry::Settings::write<std::string>("hex.builtin.setting.general", "hex.builtin.setting.general.prev_launch_version", currVersion.get(false));
+                ContentRegistry::Settings::write<std::string>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.prev_launch_version"_untranslated, currVersion.get(false));
             }
         });
 
         EventWindowDeinitializing::subscribe([](GLFWwindow *window) {
             WorkspaceManager::exportToFile();
             if (auto workspace = WorkspaceManager::getCurrentWorkspace(); workspace != WorkspaceManager::getWorkspaces().end())
-                ContentRegistry::Settings::write<std::string>("hex.builtin.setting.general", "hex.builtin.setting.general.curr_workspace", workspace->first);
+                ContentRegistry::Settings::write<std::string>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.curr_workspace"_untranslated, workspace->first);
 
             {
                 int x = 0, y = 0, width = 0, height = 0, maximized = 0;
@@ -294,11 +319,11 @@ namespace hex::plugin::builtin {
                 glfwGetWindowSize(window, &width, &height);
                 maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED);
 
-                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface", "hex.builtin.setting.interface.window.x", x);
-                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface", "hex.builtin.setting.interface.window.y", y);
-                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface", "hex.builtin.setting.interface.window.width", width);
-                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface", "hex.builtin.setting.interface.window.height", height);
-                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface", "hex.builtin.setting.interface.window.maximized", maximized);
+                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface"_unlocalized, "hex.builtin.setting.interface.window.x"_untranslated, x);
+                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface"_unlocalized, "hex.builtin.setting.interface.window.y"_untranslated, y);
+                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface"_unlocalized, "hex.builtin.setting.interface.window.width"_untranslated, width);
+                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface"_unlocalized, "hex.builtin.setting.interface.window.height"_untranslated, height);
+                ContentRegistry::Settings::write<int>("hex.builtin.setting.interface"_unlocalized, "hex.builtin.setting.interface.window.maximized"_untranslated, maximized);
             }
         });
 
@@ -341,10 +366,12 @@ namespace hex::plugin::builtin {
             if (ctx == nullptr)
                 return;
 
-            if (ImGui::IsAnyItemHovered())
-                return;
-
             static ImGuiWindow *lastFocusedWindow = nullptr;
+
+            if (ImGui::IsAnyItemHovered()) {
+                lastFocusedWindow = nullptr;
+                return;
+            }
 
             if (focused) {
                 if (lastFocusedWindow == nullptr)
@@ -400,8 +427,16 @@ namespace hex::plugin::builtin {
             });
         });
 
-        RequestOpenProvider::subscribe([](std::shared_ptr<prv::Provider> provider) {
-            TaskManager::createBlockingTask("hex.builtin.provider.opening", TaskManager::NoProgress, [provider]() {
+        RequestOpenProvider::subscribe([](std::shared_ptr<prv::Provider> provider, TaskHolder *task) {
+            auto *filePicker = dynamic_cast<prv::IProviderFilePicker *>(provider.get());
+            auto *existingProvider = filePicker == nullptr ? nullptr : project::openProviderForPath(filePicker->getPickedPath(), provider.get());
+            if (existingProvider != nullptr) {
+                ImHexApi::Provider::remove(provider.get(), true);
+                ImHexApi::Provider::setCurrentProvider(existingProvider);
+                return;
+            }
+
+            *task = TaskManager::createBlockingTask("hex.builtin.provider.opening"_unlocalized, ProgressValue::None(), [provider]() {
                 auto result = provider->open();
                 if (result.isFailure()) {
                     ui::ToastError::open(fmt::format("hex.builtin.provider.error.open"_lang, result.getErrorMessage()));
@@ -428,12 +463,15 @@ namespace hex::plugin::builtin {
         });
 
         static ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.interface", "hex.builtin.setting.interface.show_task_finish_notification"> taskFinishedNotificationEnabled = false;
-        TaskManager::addTaskCompletionCallback([]([[maybe_unused]] Task &task) {
+        TaskManager::addTaskCompletionCallback([](Task &task) {
             if (!taskFinishedNotificationEnabled)
                 return;
 
+            if (task.isBackgroundTask())
+                return;
+
             #if !defined(OS_WEB)
-                if (!ImHexApi::System::isMainWindowFocused() && !task.isBackgroundTask())
+                if (!ImHexApi::System::isMainWindowFocused())
                     hex::showToastMessage("ImHex", fmt::format("hex.builtin.os_toast_message.task_finished"_lang, Lang(task.getUnlocalizedName())));
             #endif
         });

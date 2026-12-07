@@ -2,21 +2,16 @@
 #include "content/views/view_hex_editor.hpp"
 
 #include <hex/api/content_registry/views.hpp>
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/user_interface.hpp>
-#include <hex/api/content_registry/pattern_language.hpp>
-#include <hex/api/achievement_manager.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
 #include <hex/helpers/utils.hpp>
 #include <hex/helpers/crypto.hpp>
+#include <hex/helpers/search.hpp>
 
 #include <hex/providers/buffered_reader.hpp>
 
 #include <fonts/vscode_icons.hpp>
 
-#include <popups/popup_file_chooser.hpp>
 
 namespace hex::plugin::builtin {
 
@@ -55,7 +50,7 @@ namespace hex::plugin::builtin {
 
         if (ImGuiExt::IconHyperlink(ICON_VS_SEARCH, "hex.builtin.view.hex_editor.search.advanced"_lang)) {
             TaskManager::doLater([editor] {
-                const auto& view = ContentRegistry::Views::getViewByName("hex.builtin.view.find.name");
+                const auto& view = ContentRegistry::Views::getViewByName("hex.builtin.view.find.name"_unlocalized);
 
                 view->getWindowOpenState() = true;
                 ImGui::SetWindowFocus(view->getName().c_str());
@@ -68,8 +63,8 @@ namespace hex::plugin::builtin {
             s_inputString->clear();
         }
 
-        const auto doSearch = [this, editor](auto &) {
-            auto region = this->findByteSequence(m_searchByteSequence);
+        const auto doSearch = [this, editor](Task &task) {
+            auto region = this->findByteSequence(m_searchByteSequence, task);
 
             if (region.has_value()) {
                 m_foundRegion = region.value();
@@ -94,8 +89,8 @@ namespace hex::plugin::builtin {
             this->processInputString();
 
             if (!m_searchTask.isRunning() && !m_searchByteSequence.empty()) {
-                m_searchTask = TaskManager::createTask("hex.ui.common.processing",
-                                                       ImHexApi::Provider::get()->getActualSize(),
+                m_searchTask = TaskManager::createTask("hex.ui.common.processing"_unlocalized,
+                                                       ProgressValue::Size(ImHexApi::Provider::get()->getActualSize()),
                                                        doSearch);
             }
             m_requestSearch = false;
@@ -217,7 +212,7 @@ namespace hex::plugin::builtin {
         }
     }
 
-    std::optional<Region> PopupFind::findByteSequence(const std::vector<u8> &sequence) const {
+    std::optional<Region> PopupFind::findByteSequence(const std::vector<u8> &sequence, Task &task) const {
         if (sequence.empty())
             return std::nullopt;
 
@@ -234,11 +229,6 @@ namespace hex::plugin::builtin {
         auto startAbsolutePosition = provider->getBaseAddress();
         auto endAbsolutePosition = provider->getBaseAddress() + providerSize - 1;
 
-        constexpr static auto searchFunction = [](const auto &haystackBegin, const auto &haystackEnd,
-                                                  const auto &needleBegin, const auto &needleEnd) {
-            return std::search(haystackBegin, haystackEnd, needleBegin, needleEnd);
-        };
-
         if (!m_searchBackwards) {
             if (m_reachedEnd || !m_foundRegion.has_value()) {
                 reader.seek(startAbsolutePosition);
@@ -247,7 +237,7 @@ namespace hex::plugin::builtin {
             }
             reader.setEndAddress(endAbsolutePosition);
 
-            auto occurrence = searchFunction(reader.begin(), reader.end(), sequence.begin(), sequence.end());
+            auto occurrence = searchInterruptable(reader.begin(), reader.end(), sequence.begin(), sequence.end(), task);
             if (occurrence != reader.end()) {
                 return Region{.address=occurrence.getAddress(), .size=sequence.size()};
             }
@@ -259,7 +249,7 @@ namespace hex::plugin::builtin {
             }
             reader.seek(startAbsolutePosition);
 
-            auto occurrence = searchFunction(reader.rbegin(), reader.rend(), sequence.rbegin(), sequence.rend());
+            auto occurrence = searchInterruptable(reader.rbegin(), reader.rend(), sequence.rbegin(), sequence.rend(), task);
             if (occurrence != reader.rend()) {
                 return Region{.address=occurrence.getAddress() - (sequence.size() - 1), .size=sequence.size()};
             }
@@ -331,6 +321,6 @@ namespace hex::plugin::builtin {
     }
 
     [[nodiscard]] UnlocalizedString PopupFind::getTitle() const {
-        return "hex.builtin.view.hex_editor.menu.file.search";
+        return "hex.builtin.view.hex_editor.menu.file.search"_unlocalized;
     }
 }
