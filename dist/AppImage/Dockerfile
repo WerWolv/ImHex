@@ -84,8 +84,6 @@ RUN --mount=type=cache,target=/cache <<EOF
 set -xe
 
 mkdir -p ${VCPKG_DEFAULT_BINARY_CACHE}
-# Temporary sed to test Nettle support
-sed -i 's/"mbedtls"/"nettle"/' /vcpkg-manifest/vcpkg.json
 vcpkg install \
     --x-manifest-root=/vcpkg-manifest \
     --x-install-root=/vcpkg_installed \
@@ -117,7 +115,6 @@ set -xe
 # libdecor rejects its GTK plugin when static libpng symbols are globally visible.
 cmake -G "Ninja"                                                     \
     -DCMAKE_BUILD_TYPE=${BUILD_TYPE}                                 \
-    -DCRYPTO_BACKEND=nettle                                          \
     -DCMAKE_INSTALL_PREFIX="/usr"                                    \
     -DCMAKE_C_COMPILER=${CC}                                         \
     -DCMAKE_CXX_COMPILER=${CXX}                                      \

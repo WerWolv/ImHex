@@ -5,7 +5,7 @@
     "dependencies": [
         "libmagic",
         "freetype",
-        "mbedtls",
+        "nettle",
         "zlib",
         "bzip2",
         "liblzma",

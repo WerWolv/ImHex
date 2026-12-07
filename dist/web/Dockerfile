@@ -40,7 +40,7 @@ mkdir -p $VCPKG_DEFAULT_BINARY_CACHE
 
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release libmagic
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release freetype
-/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release mbedtls
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release nettle
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release zlib
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release bzip2
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release liblzma
