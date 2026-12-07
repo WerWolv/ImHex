@@ -30,6 +30,7 @@ set(AVAILABLE_TESTS
         ToggleLineCommentsLeavesBlankLinesAlone
         ToggleLineCommentsNeedsAToken
         AutoIndent
+        TabsAndSpaces
 
     # Utils
         ExtractBits
@@ -89,6 +90,7 @@ add_executable(${PROJECT_NAME}
         source/net.cpp
         source/utils.cpp
         source/auto_indent.cpp
+        source/tabs_and_spaces.cpp
 
         # A test for plugin code needs the plugin's own implementation compiled in too.
         ${CMAKE_SOURCE_DIR}/plugins/builtin/source/content/helpers/decoded_string.cpp

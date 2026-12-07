@@ -9,7 +9,7 @@ namespace hex::ui {
     using Line      = TextEditor::Line;
     using StringPair = TextEditor::StringPair;
     using LanguageDefinition     = TextEditor::LanguageDefinition;
-    using CommentDirectiveValues = Line::CommentDirectiveValues;
+    using CommentDirectiveValues = Line::TabCommentDirectiveValues;
 
     extern Palette s_paletteBase;
 
@@ -27,15 +27,15 @@ namespace hex::ui {
 
     TextEditor::PaletteIndex Lines::getColorIndexFromFlags(Flags flags) {
 
-        switch (flags.m_commentDirectiveFlags.m_value) {
-            case (CommentDirectiveValues::GlobalDocComment)     : return PaletteIndex::GlobalDocComment;
-            case (CommentDirectiveValues::BlockDocComment)      : return PaletteIndex::DocBlockComment;
-            case (CommentDirectiveValues::LineDocComment)       : return PaletteIndex::DocComment;
-            case (CommentDirectiveValues::BlockComment)         : return PaletteIndex::BlockComment;
-            case (CommentDirectiveValues::LineComment)          : return PaletteIndex::Comment;
-            case (CommentDirectiveValues::DirectiveDirective)   : return PaletteIndex::Directive;
-            case (CommentDirectiveValues::DirectiveArgument)    : return PaletteIndex::PreprocIdentifier;
-            case (CommentDirectiveValues::DirectiveDeactivated) : return PaletteIndex::PreprocessorDeactivated;
+        switch (flags.m_tabCommentDirectiveFlags.m_value) {
+            case (TabCommentDirectiveValues::GlobalDocComment)     : return PaletteIndex::GlobalDocComment;
+            case (TabCommentDirectiveValues::BlockDocComment)      : return PaletteIndex::DocBlockComment;
+            case (TabCommentDirectiveValues::LineDocComment)       : return PaletteIndex::DocComment;
+            case (TabCommentDirectiveValues::BlockComment)         : return PaletteIndex::BlockComment;
+            case (TabCommentDirectiveValues::LineComment)          : return PaletteIndex::Comment;
+            case (TabCommentDirectiveValues::DirectiveDirective)   : return PaletteIndex::Directive;
+            case (TabCommentDirectiveValues::DirectiveArgument)    : return PaletteIndex::PreprocIdentifier;
+            case (TabCommentDirectiveValues::DirectiveDeactivated) : return PaletteIndex::PreprocessorDeactivated;
             default                                             : return PaletteIndex::Default;
         }
     }
@@ -78,14 +78,14 @@ namespace hex::ui {
             return deactivatedBlocks;
         for (i32 i = 0; i < size(); ++i) {
             Flags flagStart(m_unfoldedLines[i].m_flags[0]);
-            if (!m_unfoldedLines[i].empty() && flagStart.m_commentDirectiveFlags.isDeactivatedDirective()) {
+            if (!m_unfoldedLines[i].empty() && flagStart.m_tabCommentDirectiveFlags.isDeactivatedDirective()) {
                 i32 j = i + 1;
                 while ( i > 0 && isBlank(i - 1))
                     i--;
                 bool found = false;
                 for (; j < size(); j++) {
                     Flags flagEnd(m_unfoldedLines[j].m_flags[0]);
-                    if (!m_unfoldedLines[j].empty() && !flagEnd.m_commentDirectiveFlags.isDeactivatedDirective()) {
+                    if (!m_unfoldedLines[j].empty() && !flagEnd.m_tabCommentDirectiveFlags.isDeactivatedDirective()) {
                         deactivatedBlocks.push_back({{i, 0}, {j - 1, 0}});
                         i = j;
                         found = true;
@@ -143,7 +143,7 @@ namespace hex::ui {
                     current = first + token_offset;
                     Flags flags(line.m_flags[token_offset]);
                     u64 token_length = token_end - token_begin;
-                    if (flags.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag) {
+                    if (flags.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag) {
                         if (token_color == PaletteIndex::Identifier) {
                             id.assign(token_begin, token_end);
 
@@ -250,24 +250,27 @@ namespace hex::ui {
             auto setGlyphFlags = [&]() {
 
 
-                Line::CommentDirectiveValue commentDirectiveFlag;
+                Line::TabCommentDirectiveValue tabCommentDirectiveValue;
                 Line::DelimiterValue delimiterFlag;
+                auto tabFlag = tempFlags.m_tabCommentDirectiveFlags.m_value;
+                bool withinTab = tabFlag == Line::TabCommentDirectiveValues::TabFiller || tabFlag == Line::TabCommentDirectiveValues::TabStart;
                 bool withinDefault = true;
-                auto checkColor = [&](bool withinType, CommentDirectiveValues flagValueToAssign) -> bool {
+                auto checkColor = [&](bool withinType, TabCommentDirectiveValues flagValueToAssign) -> bool {
                     if (withinType) {
-                        commentDirectiveFlag.m_value = flagValueToAssign;
+                        tabCommentDirectiveValue.m_value = flagValueToAssign;
                         return true;
                     }
                     return false;
                 };
-                if (checkColor(withinSingleLineComment, CommentDirectiveValues::LineComment) ||
-                    checkColor(withinSingleLineDocComment, CommentDirectiveValues::LineDocComment) ||
-                    checkColor(withinBlockComment, CommentDirectiveValues::BlockComment) ||
-                    checkColor(withinGlobalDocComment, CommentDirectiveValues::GlobalDocComment) ||
-                    checkColor(withinBlockDocComment, CommentDirectiveValues::BlockDocComment) ||
-                    checkColor(withinNotDef, CommentDirectiveValues::DirectiveDeactivated) ||
-                    checkColor(withinPreproc, CommentDirectiveValues::DirectiveDirective) ||
-                    checkColor(withinDefault, CommentDirectiveValues::NotACommentDirectiveFlag)) {
+                if (checkColor(withinSingleLineComment, TabCommentDirectiveValues::LineComment) ||
+                    checkColor(withinSingleLineDocComment, TabCommentDirectiveValues::LineDocComment) ||
+                    checkColor(withinBlockComment, TabCommentDirectiveValues::BlockComment) ||
+                    checkColor(withinGlobalDocComment, TabCommentDirectiveValues::GlobalDocComment) ||
+                    checkColor(withinBlockDocComment, TabCommentDirectiveValues::BlockDocComment) ||
+                    checkColor(withinNotDef, TabCommentDirectiveValues::DirectiveDeactivated) ||
+                    checkColor(withinPreproc, TabCommentDirectiveValues::DirectiveDirective) ||
+                    checkColor(withinTab, tabFlag) ||
+                    checkColor(withinDefault, TabCommentDirectiveValues::NotATabCommentDirectiveFlag)) {
                     // already handled in checkColor
                 }
 
@@ -276,7 +279,7 @@ namespace hex::ui {
                 else
                     delimiterFlag.m_value = DelimiterValues::NotADelimiterFlag;
 
-                Flags flags(delimiterFlag, commentDirectiveFlag);
+                Flags flags(delimiterFlag, tabCommentDirectiveValue);
                 auto currentFlag = line.m_flags[currentIndex];
                 if (currentFlag != flags.operator u8()) {
                     line.m_colorized = false;
@@ -331,7 +334,7 @@ namespace hex::ui {
                         withinNotDef = !ifDefs.empty() ? !ifDefs.back() : false;
                     }
 
-                    directiveFlags.m_commentDirectiveFlags.m_value = withinNotDef ? CommentDirectiveValues::DirectiveDeactivated : CommentDirectiveValues::DirectiveDirective;
+                    directiveFlags.m_tabCommentDirectiveFlags.m_value = withinNotDef ? TabCommentDirectiveValues::DirectiveDeactivated : TabCommentDirectiveValues::DirectiveDirective;
                     line.m_flags[currentIndex] = directiveFlags.operator u8();
 
                     if (!withinNotDef)
@@ -351,7 +354,7 @@ namespace hex::ui {
 
                     if (directive != "endif") {
                         std::string identifier;
-                        directiveFlags.m_commentDirectiveFlags.m_value = withinNotDef ? CommentDirectiveValues::DirectiveDeactivated : CommentDirectiveValues::DirectiveArgument;
+                        directiveFlags.m_tabCommentDirectiveFlags.m_value = withinNotDef ? TabCommentDirectiveValues::DirectiveDeactivated : TabCommentDirectiveValues::DirectiveArgument;
                         while (preprocIndex < lineLength && !isspace(line[preprocIndex])) {
                             line.m_flags[preprocIndex] = directiveFlags.operator u8();
                             identifier += line[preprocIndex];
@@ -366,7 +369,7 @@ namespace hex::ui {
                             if (!identifier.empty() && !withinNotDef)
                                 m_defines.erase(std::remove(definesBegin, definesEnd, identifier), definesEnd);
                         } else if (directive == "ifdef") {
-                            directiveFlags.m_commentDirectiveFlags.m_value = withinNotDef ? CommentDirectiveValues::DirectiveDeactivated : CommentDirectiveValues::DirectiveArgument;
+                            directiveFlags.m_tabCommentDirectiveFlags.m_value = withinNotDef ? TabCommentDirectiveValues::DirectiveDeactivated : TabCommentDirectiveValues::DirectiveArgument;
                             directiveFlags.m_delimiterFlags.m_value = DelimiterValues::StartOpenNotActionable;
                             line.m_flags[currentIndex] = directiveFlags.operator u8();
                             if (!withinNotDef) {
@@ -375,7 +378,7 @@ namespace hex::ui {
                             } else
                                 ifDefs.push_back(false);
                         } else if (directive == "ifndef") {
-                            directiveFlags.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDirective;
+                            directiveFlags.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDirective;
                             directiveFlags.m_delimiterFlags.m_value = DelimiterValues::StartOpenNotActionable;
                             line.m_flags[currentIndex] = directiveFlags.operator u8();
                             if (!withinNotDef) {
@@ -472,7 +475,8 @@ namespace hex::ui {
                         }
                         isComment = (commentStartLine < currentLine || (commentStartLine == currentLine && commentStartIndex <= (i64) currentIndex));
                     }
-                    setGlyphFlags();
+                    if (!isspace(c))
+                        setGlyphFlags();
 
                     if (compareBack(m_languageDefinition.m_commentEnd, line.m_chars) && ((commentStartLine != currentLine) || (commentStartIndex + commentLength < (i64) currentIndex))) {
                         withinBlockComment = false;
@@ -488,8 +492,8 @@ namespace hex::ui {
                 }
 
 
-                if ((tempFlags.operator u8() == std::to_underlying(CommentDirectiveValues::BlockComment) || tempFlags.operator u8() == std::to_underlying(CommentDirectiveValues::BlockDocComment) ||
-                     tempFlags.operator u8() == std::to_underlying(CommentDirectiveValues::GlobalDocComment)) && !commentStartProcessed && !closingComment) {
+                if ((tempFlags.operator u8() == std::to_underlying(TabCommentDirectiveValues::BlockComment) || tempFlags.operator u8() == std::to_underlying(TabCommentDirectiveValues::BlockDocComment) ||
+                     tempFlags.operator u8() == std::to_underlying(TabCommentDirectiveValues::GlobalDocComment)) && !commentStartProcessed && !closingComment) {
                     auto commentStart = findCommentEdge(lineIndexCoords(currentLine, currentIndex), -1).m_line;
                     if (commentStart >= 0 && commentStart < endLine) {
                         m_unfoldedLines[commentStart].m_colorized = false;
@@ -563,7 +567,7 @@ namespace hex::ui {
                         Flags currentFlags(line.m_flags[currentIndex]);
 
                         if (delimiterFlag != currentFlags.m_delimiterFlags) {
-                            Flags flags(delimiterFlag, currentFlags.m_commentDirectiveFlags);
+                            Flags flags(delimiterFlag, currentFlags.m_tabCommentDirectiveFlags);
                             line.m_flags[currentIndex] = flags.operator u8();
                         }
                     }
@@ -580,7 +584,7 @@ namespace hex::ui {
             }
             withinNotDef = !ifDefs.empty() ? !ifDefs.back() : false;
 
-            if (tempFlags.m_commentDirectiveFlags.m_value == CommentDirectiveValues::DirectiveDeactivated && !withinNotDef)
+            if (tempFlags.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::DirectiveDeactivated && !withinNotDef)
                 m_unfoldedLines[currentLine].m_flags[currentIndex] = Flags(0).operator u8();
 
             if ((withinBlockComment || withinBlockDocComment || withinGlobalDocComment || withinNotDef) && currentLine < endLine - 1) {
@@ -702,13 +706,13 @@ namespace hex::ui {
         return p;
     }
 
-    StringPair Lines::commentTokens(Line::CommentDirectiveValues flag) {
+    StringPair Lines::commentTokens(Line::TabCommentDirectiveValues flag) {
         switch (flag) {
-            case Line::CommentDirectiveValues::LineComment:      return {m_languageDefinition.m_singleLineComment, ""                          };
-            case Line::CommentDirectiveValues::LineDocComment:   return {m_languageDefinition.m_docComment, ""                           };
-            case Line::CommentDirectiveValues::BlockComment:     return {m_languageDefinition.m_commentStart, m_languageDefinition.m_commentEnd};
-            case Line::CommentDirectiveValues::BlockDocComment:  return {m_languageDefinition.m_blockDocComment, m_languageDefinition.m_commentEnd};
-            case Line::CommentDirectiveValues::GlobalDocComment: return {m_languageDefinition.m_globalDocComment, m_languageDefinition.m_commentEnd};
+            case Line::TabCommentDirectiveValues::LineComment:      return {m_languageDefinition.m_singleLineComment, ""                          };
+            case Line::TabCommentDirectiveValues::LineDocComment:   return {m_languageDefinition.m_docComment, ""                           };
+            case Line::TabCommentDirectiveValues::BlockComment:     return {m_languageDefinition.m_commentStart, m_languageDefinition.m_commentEnd};
+            case Line::TabCommentDirectiveValues::BlockDocComment:  return {m_languageDefinition.m_blockDocComment, m_languageDefinition.m_commentEnd};
+            case Line::TabCommentDirectiveValues::GlobalDocComment: return {m_languageDefinition.m_globalDocComment, m_languageDefinition.m_commentEnd};
             default:                                 return {"", ""};
         }
     }

@@ -142,7 +142,8 @@ namespace hex::ui {
         resetCursorBlinkTime();
         if (m_matchedDelimiter.cursorNearDelimiter(this)) {
             auto oldPos = m_matchedDelimiter.m_nearCursor;
-            Flags flags((*this)[oldPos.m_line].m_flags[oldPos.m_column]);
+            auto colIndex = lineCoordsIndex(oldPos);
+            Flags flags((*this)[oldPos.m_line].m_flags[colIndex]);
             if (flags.m_delimiterFlags.isDelimiter()) {
                 m_matchedDelimiter.findMatchingDelimiter(this);
                 auto newPos = m_matchedDelimiter.m_matched;
@@ -215,6 +216,8 @@ namespace hex::ui {
             m_state.m_cursorPosition.m_line = rowToLineIndex(row);
         }
 
+        m_state.m_cursorPosition = avoidTabFiller(m_state.m_cursorPosition);
+
         if (oldPos != m_state.m_cursorPosition)
             selectUsingEnd(select, oldPos);
     }
@@ -284,6 +287,9 @@ namespace hex::ui {
             m_state.m_cursorPosition.m_line = rowToLineIndex(row);
         }
 
+        m_state.m_cursorPosition = avoidTabFiller(m_state.m_cursorPosition);
+
+
         if (m_state.m_cursorPosition != oldPos)
             selectUsingStart(select, oldPos);
     }
@@ -322,8 +328,15 @@ namespace hex::ui {
 
             } else if (wordMode)
                 m_state.m_cursorPosition = findPreviousWord(m_state.m_cursorPosition);
-            else
-                m_state.m_cursorPosition = foldedToUnfoldedCoords(Coordinates( lindex, column - 1));
+            else {
+                auto coords = foldedToUnfoldedCoords(Coordinates(lindex, column - 1));
+                auto colIndex = lineCoordsIndex(coords);
+                if (!m_useSpacesForTabs && Flags(m_unfoldedLines[coords.m_line].m_flags[colIndex]).m_tabCommentDirectiveFlags.isTabCont()) {
+                    i32 col = m_unfoldedLines[coords.m_line].m_flags.rfind(std::to_underlying(Line::TabCommentDirectiveValues::TabStart), coords.m_column);
+                    m_state.m_cursorPosition = {coords.m_line, col};
+                } else
+                    m_state.m_cursorPosition = coords;
+            }
         }
 
         selectUsingEnd(select, oldPos);
@@ -364,8 +377,18 @@ namespace hex::ui {
 
             } else if (wordMode)
                 m_state.m_cursorPosition = findNextWord(m_state.m_cursorPosition);
-            else
-                m_state.m_cursorPosition = foldedToUnfoldedCoords(Coordinates(lindex, column + 1));
+            else {
+                auto coords = foldedToUnfoldedCoords(Coordinates(lindex, column));
+                auto colIndex = lineCoordsIndex(coords);
+                if (!m_useSpacesForTabs && Flags(m_unfoldedLines[coords.m_line].m_flags[colIndex]).m_tabCommentDirectiveFlags.isTabStart()) {
+                    i32 col = m_unfoldedLines[coords.m_line].m_flags.find_first_not_of(std::to_underlying(Line::TabCommentDirectiveValues::TabFiller), coords.m_column + 1);
+                    if (col != (i32) std::string::npos)
+                        m_state.m_cursorPosition = {coords.m_line, col};
+                    else
+                        m_state.m_cursorPosition = {coords.m_line, lineMaxColumn};
+                } else
+                    m_state.m_cursorPosition = foldedToUnfoldedCoords(Coordinates(lindex, column + 1));;
+            }
         }
 
         selectUsingStart(select, oldPos);
@@ -771,7 +794,7 @@ namespace hex::ui {
             return;
         }
 
-        if (flags.m_commentDirectiveFlags.m_value != Line::CommentDirectiveValues::NotACommentDirectiveFlag)
+        if (flags.m_tabCommentDirectiveFlags.m_value != Line::TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
             flags.m_delimiterFlags.setActive(false);
         else
             flags.m_delimiterFlags.setActive(state);

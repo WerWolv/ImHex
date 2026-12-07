@@ -192,51 +192,104 @@ namespace hex::ui {
 
         class UndoRecord;
 
-        using Matches       = std::vector<EditorState>;
         using UndoRecords   = std::vector<UndoRecord>;
+
+        struct Match {
+            bool excluded;
+            i64 byteIndex;
+            i64 length;
+            bool operator==(const Match &o) const {
+                return byteIndex == o.byteIndex && length == o.length;
+            }
+        };
+        using Matches    = std::vector<Match>;
+        struct ExcludedMatch {
+            ExcludedMatch(Match match, i32 index) : index(index), byteIndex(match.byteIndex), length(match.length) {}
+
+            bool operator==(const ExcludedMatch &o) const {
+                return byteIndex == o.byteIndex && length == o.length;
+            }
+
+            i32 index;
+            i64 byteIndex;
+            i64 length;
+        };
+        using ExcludedMatches = std::vector<ExcludedMatch>;
+
+        struct MatchesContainer {
+            Matches m_entries;
+            [[nodiscard]] i32 size() const { return m_entries.size(); }
+            void reserve(size_t newSize) { m_entries.reserve(newSize); }
+            void push_back(const Match &match) { m_entries.push_back(match); }
+            Match back() { return m_entries.back(); }
+            void clear() { m_entries.clear(); }
+            bool empty() { return m_entries.empty(); }
+            Match &operator[](i32 index) {
+                return m_entries[index];
+            }
+        };
+
+        struct ExcludedMatchesContainer {
+            ExcludedMatches m_entries;
+            bool m_enableDraw{};
+            void push_back(const ExcludedMatch &match) { m_entries.push_back(match); }
+            [[nodiscard]] i32 size() const { return (i32)m_entries.size(); }
+            void clear() { m_entries.clear(); }
+            void setEnableDraw(bool enable);
+            void draw(Lines *lines, ImVec2 contentSize);
+        };
 
         class FindReplaceHandler {
         public:
-            FindReplaceHandler();
-            Matches &getMatches() { return m_matches; }
-            bool findNext(Lines *lines, u64 &byteIndex);
-            bool findNext(TextEditor *editor, u64 &byteIndex) { return findNext(&editor->m_lines, byteIndex); };
-            u32 findMatch(Lines *lines, i32 index);
-            u32 findMatch(TextEditor *editor, i32 index) { return findMatch(&editor->m_lines, index); };
-            bool replace(Lines *lines, bool right);
-            bool replace(TextEditor *editor, bool right) { return replace(&editor->m_lines, right); };
-            bool replaceAll(Lines *lines);
-            bool replaceAll(TextEditor *editor) { return replaceAll(&editor->m_lines); };
+            enum class ErrorCode : i8 { NothingToSearch = -3, EmptyFindWord = -2,  InvalidRegEx = -1, NoMatches = 0, NoError = 1};
+            FindReplaceHandler() : m_undoRecords({}), m_matches({}) {}
+            Matches &getMatches() { return m_matches.m_entries; }
+            ExcludedMatches &getExcludedEntries() { return m_excludedMatches.m_entries; }
+            ExcludedMatchesContainer &getExcludedMatches() { return m_excludedMatches; }
+            i32 findMatch(bool toReplace = false);
+            i32 replaceNext();
+            i32 replace();
+            i32 replaceAll();
+            void exclude();
+            void include();
+            void setLines(Lines *lines) { m_lines = lines; }
             std::string &getFindWord() { return m_findWord; }
-            void setFindWord(Lines *lines, const std::string &findWord);
-            void setFindWord(TextEditor *editor, const std::string &findWord) { setFindWord(&editor->m_lines, findWord); };
+            bool setFindWord(const std::string &findWord);
             std::string &getReplaceWord() { return m_replaceWord; }
-            void setReplaceWord(const std::string &replaceWord) { m_replaceWord = replaceWord; }
-            void selectFound(Lines *lines, i32 found);
-            void selectFound(TextEditor *editor, i32 found) { selectFound(&editor->m_lines, found); };
-            void findAllMatches(Lines *lines, std::string findWord);
-            void findAllMatches(TextEditor *editor, std::string findWord) { findAllMatches(&editor->m_lines, findWord); };
-            u32 findPosition(Lines *lines, Coordinates pos, bool isNext);
-            u32 findPosition(TextEditor *editor, Coordinates pos, bool isNext) { return findPosition(&editor->m_lines, pos, isNext); };
+            bool setReplaceWord(const std::string &replaceWord);
+            void selectFound(i32 found, bool toRender = true);
+            ErrorCode findAllMatches();
+            //i32 findPosition(Coordinates pos);
             [[nodiscard]] bool getMatchCase() const { return m_matchCase; }
-            void setMatchCase(Lines *lines, bool matchCase);
-            void setMatchCase(TextEditor *editor, bool matchCase) { setMatchCase(&editor->m_lines, matchCase); };
+            bool setMatchCase(bool matchCase);
             [[nodiscard]] bool getWholeWord() const { return m_wholeWord; }
-            void setWholeWord(Lines *lines, bool wholeWord);
-            void setWholeWord(TextEditor *editor, bool wholeWord) { setWholeWord(&editor->m_lines, wholeWord); };
+            bool setWholeWord(bool wholeWord);
             [[nodiscard]] bool getFindRegEx() const { return m_findRegEx; }
-            void setFindRegEx(Lines *lines, bool findRegEx);
-            void setFindRegEx(TextEditor *editor, bool findRegEx) { setFindRegEx(&editor->m_lines, findRegEx); };
-            void resetMatches();
+            bool setFindRegEx(bool findRegEx);
+            void markDirty() { m_dirty = true; m_currentIndex = m_matches.size(); }
+            void setForward(bool forward) { m_forward = forward; }
+            bool getForward() { return m_forward; }
+            void restoreExcludedMatches();
+            void resetExcludedMatches();
+            void setEnableDraw(bool enable);
+            void drawCurrent(ImVec2 contentSize);
+
             UndoRecords m_undoRecords;
         private:
+            ErrorCode search(const std::string &needle, const std::string &haystack);
+            Lines *m_lines{nullptr};
             std::string m_findWord;
             std::string m_replaceWord;
-            bool m_matchCase;
-            bool m_wholeWord;
-            bool m_findRegEx;
-            bool m_optionsChanged;
-            Matches m_matches;
+            bool m_matchCase{false};
+            bool m_wholeWord{false};
+            bool m_findRegEx{false};
+            MatchesContainer m_matches;
+            ExcludedMatchesContainer m_excludedMatches;
+            i32 m_currentIndex{1};
+            bool m_forward{true};
+            bool m_dirty{true};
+            ErrorCode m_lastError{ErrorCode::NoError};
+            bool m_enableDraw{false};
         };
 
         enum class PaletteIndex : u8 {
@@ -374,19 +427,21 @@ namespace hex::ui {
         public:
             friend class TextEditor;
 
-            // Flags are used in comments, directives and code block delimiters.
+            // Flags are used in tabs, comments, directives and code block delimiters.
             // Starting from the left the first nibble stores delimiter flag values,
             // and the second nibble stores comment and directive flag values.
 
-            // The first 2 bits determines if the flag is for a comment (1),
+            // The first 2 bits determines if the flag is for a tab (0), comment (1),
             // a doc comment (2) or a directive (3). The last two bits determine
             // the type based on the first two bits.
             // 0  Line comment or directive argument
-            // 1  Block comment or directive
-            // 2  Global doc comment or directive deactivated
+            // 1  tab start, Block comment or directive
+            // 2  tab continuation, Global doc comment or directive deactivated
 
-            enum class CommentDirectiveValues : u8 {
-                NotACommentDirectiveFlag = 0,
+            enum class TabCommentDirectiveValues : u8 {
+                NotATabCommentDirectiveFlag = 0,
+                TabStart = 1,
+                TabFiller = 2,
                 LineComment = 4,
                 BlockComment = 5,
                 LineDocComment = 8,
@@ -423,32 +478,41 @@ namespace hex::ui {
 
             };
 
-            union CommentDirectiveValue {
-                CommentDirectiveValue() : m_value(CommentDirectiveValues::NotACommentDirectiveFlag) {}
-                explicit CommentDirectiveValue(CommentDirectiveValues value) : m_value(value){}
-                bool isDirective() {return m_directiveBits.m_type == CommentDirectiveValue::Type::Directive;}
-                bool isComment() { auto type = m_commentBits.m_type; return type == CommentDirectiveValue::Type::Comment || type == CommentDirectiveValue::Type::DocComment;}
+            union TabCommentDirectiveValue {
+                TabCommentDirectiveValue() : m_value(TabCommentDirectiveValues::NotATabCommentDirectiveFlag) {}
+                explicit TabCommentDirectiveValue(TabCommentDirectiveValues value) : m_value(value){}
+                bool isTabStart() {return m_tabBits.m_type == TabCommentDirectiveValue::Type::Tab && m_tabBits.m_tabValue == TabValues::Start;}
+                bool isTabCont() {return m_tabBits.m_type == TabCommentDirectiveValue::Type::Tab && m_tabBits.m_tabValue == TabValues::Filler;}
+                bool isTab() {return isTabStart() || isTabCont();}
+                bool isDirective() {return m_directiveBits.m_type == TabCommentDirectiveValue::Type::Directive;}
+                bool isComment() { auto type = m_commentBits.m_type; return type == TabCommentDirectiveValue::Type::Comment || type == TabCommentDirectiveValue::Type::DocComment;}
                 void setComment(bool isComment) {
-                    m_commentBits.m_type = static_cast<CommentDirectiveValue::Type>(isComment);
+                    m_commentBits.m_type = static_cast<TabCommentDirectiveValue::Type>(isComment);
                 }
 
                 bool isBlockComment() {
                     auto commentValue = m_commentBits.m_commentValue;
-                    return isComment() && (commentValue == CommentDirectiveValue::CommentValues::Block || commentValue == CommentDirectiveValue::CommentValues::Global);
+                    return isComment() && (commentValue == TabCommentDirectiveValue::CommentValues::Block || commentValue == TabCommentDirectiveValue::CommentValues::Global);
                 }
 
                 bool isSingleLineComment() {
                     auto commentValue = m_commentBits.m_commentValue;
-                    return isComment() && (commentValue == CommentDirectiveValue::CommentValues::Line);
+                    return isComment() && (commentValue == TabCommentDirectiveValue::CommentValues::Line);
                 }
 
-                bool isDeactivatedDirective() { return isDirective() && m_directiveBits.m_directiveValue == CommentDirectiveValue::DirectiveValues::Deactivated; }
+                bool isDeactivatedDirective() { return isDirective() && m_directiveBits.m_directiveValue == TabCommentDirectiveValue::DirectiveValues::Deactivated; }
 
 
                 enum class Type : u8 {
+                    Tab = 0,
                     Comment = 1,
                     DocComment = 2,
                     Directive = 3
+                };
+
+                enum class TabValues : u8 {
+                    Start = 1,
+                    Filler = 2
                 };
 
                 enum class CommentValues : u8 {
@@ -462,6 +526,10 @@ namespace hex::ui {
                     Deactivated = 2
                 };
                 struct {
+                    TabValues m_tabValue : 2;
+                    Type m_type : 2;
+                } m_tabBits;
+                struct {
                     DirectiveValues m_directiveValue : 2;
                     Type m_type : 2;
                 } m_directiveBits;
@@ -469,7 +537,7 @@ namespace hex::ui {
                     CommentValues m_commentValue : 2;
                     Type m_type : 2;
                 } m_commentBits;
-                CommentDirectiveValues m_value: 4;
+                TabCommentDirectiveValues m_value: 4;
 
             };
 
@@ -500,20 +568,20 @@ namespace hex::ui {
             struct Flags {
                 explicit Flags(u8 byte) :
                     m_delimiterFlags(static_cast<DelimiterValues>(byte >> delimiterShift)),
-                    m_commentDirectiveFlags(static_cast<CommentDirectiveValues>(byte & mask)){}
+                    m_tabCommentDirectiveFlags(static_cast<TabCommentDirectiveValues>(byte & mask)){}
 
-                Flags(DelimiterValue delimiterFlags, CommentDirectiveValue commentDirectiveFlags) : m_delimiterFlags(delimiterFlags), m_commentDirectiveFlags(commentDirectiveFlags) {}
-                Flags() : m_delimiterFlags(DelimiterValues::NotADelimiterFlag), m_commentDirectiveFlags(CommentDirectiveValues::NotACommentDirectiveFlag) {}
-                explicit operator u8() const { return (std::to_underlying(m_delimiterFlags.m_value) << delimiterShift) + std::to_underlying(m_commentDirectiveFlags.m_value); }
-                bool operator==(const Flags &other) const { return m_delimiterFlags.m_value == other.m_delimiterFlags.m_value && m_commentDirectiveFlags.m_value == other.m_commentDirectiveFlags.m_value; }
-                Flags &operator=(u8 value) {m_delimiterFlags.m_value = static_cast<DelimiterValues>(value >> delimiterShift); m_commentDirectiveFlags.m_value = static_cast<CommentDirectiveValues>(value & mask); return *this;}
+                Flags(DelimiterValue delimiterFlags, TabCommentDirectiveValue tabCommentDirectiveValue) : m_delimiterFlags(delimiterFlags), m_tabCommentDirectiveFlags(tabCommentDirectiveValue) {}
+                Flags() : m_delimiterFlags(DelimiterValues::NotADelimiterFlag), m_tabCommentDirectiveFlags(TabCommentDirectiveValues::NotATabCommentDirectiveFlag) {}
+                explicit operator u8() const { return (std::to_underlying(m_delimiterFlags.m_value) << delimiterShift) + std::to_underlying(m_tabCommentDirectiveFlags.m_value); }
+                bool operator==(const Flags &other) const { return m_delimiterFlags.m_value == other.m_delimiterFlags.m_value && m_tabCommentDirectiveFlags.m_value == other.m_tabCommentDirectiveFlags.m_value; }
+                Flags &operator=(u8 value) {m_delimiterFlags.m_value = static_cast<DelimiterValues>(value >> delimiterShift); m_tabCommentDirectiveFlags.m_value = static_cast<TabCommentDirectiveValues>(value & mask); return *this;}
 
                 DelimiterValue m_delimiterFlags;
-                CommentDirectiveValue m_commentDirectiveFlags;
+                TabCommentDirectiveValue m_tabCommentDirectiveFlags;
             };
 
 
-            enum class LinePart : u8 { Chars, Utf8, Colors, Flags, DelimiterFlags, CommentDirectiveFlags };
+            enum class LinePart : u8 { Chars, Utf8, Colors, Flags, DelimiterFlags, TabCommentDirectiveFlags, TabbedChars };
 
             Line() : m_lineMaxColumn(-1), m_lineIndex(-1) {}
             explicit Line(const char *line) : Line(std::string(line), -1) {}
@@ -545,7 +613,7 @@ namespace hex::ui {
             LineIterator end();
             Line &operator=(const Line &line);
             Line &operator=(Line &&line) noexcept;
-            [[nodiscard]] std::string::size_type size() const;
+            [[nodiscard]] std::string::size_type size(LinePart part = LinePart::Chars) const;
             [[nodiscard]] char front(LinePart part = LinePart::Chars) const;
             [[nodiscard]] std::string frontUtf8(LinePart part = LinePart::Chars) const;
             void push_back(char c);
@@ -587,6 +655,7 @@ namespace hex::ui {
             [[nodiscard]] std::string::size_type isFoldStart() const;
             [[nodiscard]] std::string::size_type isFoldEnd() const;
             [[nodiscard]] bool isFoldEndPoint() const;
+            [[nodiscard]] std::string replaceSpacesWithTabs() const;
         private:
            std::string m_chars;
            std::string m_colors;
@@ -745,7 +814,7 @@ namespace hex::ui {
 
         using Flags                  = Line::Flags;
         using DelimiterValues        = Line::DelimiterValues;
-        using CommentDirectiveValues = Line::CommentDirectiveValues;
+        using TabCommentDirectiveValues = Line::TabCommentDirectiveValues;
         using CodeFolds              = std::map<Range, CodeFold>;
         using FoldSegments           = std::vector<FoldSegment>;
         using RowToFoldSegments      = std::map<i32, FoldSegments>;
@@ -798,6 +867,7 @@ namespace hex::ui {
             void clear() { m_blocks.clear(); m_starts.clear(); m_ends.clear(); m_startsLineMap.clear(); m_endsLineMap.clear(); m_delimiters.clear(); m_delimiterRanges.clear(); m_state.clear(); m_terminated.clear(); m_actionable.clear(); m_contained.clear(); m_closedFoldsInNotActionable.clear(); }
             void setBlocksContained();
             void insertInBlocksContained(const Range &what, const Range &where);
+            void relocateEnd(const Range &block, const Coordinates &newEnd, bool isStart);
             // Block start and end coordinates ordered from smallest to largest. A block
             // is smaller if ot lies completely to the left or is contained inside the other block.
             // Blocks can only intersect if one contains the other.
@@ -852,7 +922,10 @@ namespace hex::ui {
             bool isEndOfFile(const Coordinates &coordinates);
             bool isEndOfLine();
             bool isStartOfLine() const;
-            FindReplaceHandler *getFindReplaceHandler() { return &m_findReplaceHandler; }
+            FindReplaceHandler *getFindReplaceHandler() {
+                m_findReplaceHandler.setLines(this);
+                return &m_findReplaceHandler;
+            }
             void clearGotoBoxes() { m_errorGotoBoxes.clear(); }
             void clearCursorBoxes() { m_cursorBoxes.clear(); }
             void clearCodeFolds();
@@ -896,7 +969,7 @@ namespace hex::ui {
             Ranges getDeactivatedBlocks();
             StringPair getDeactivatedDelimiters(const Range &block, Range &delimiterRange);
             Blocks deactivatedFolds();
-            std::string getSelectedText();
+            std::string getSelectedText(Line::LinePart part = Line::LinePart::Chars);
             [[nodiscard]] StringVector getTextLines() const;
             void deleteSelection();
             void selectUsingEnd(bool select, const Coordinates &oldPos);
@@ -951,7 +1024,7 @@ namespace hex::ui {
             void removeLines(Interval lines);
             void removeLine(i32 index);
             float textDistanceToLineStart(const Coordinates &from);
-            std::string getText();
+            std::string getText(Line::LinePart part = Line::LinePart::Utf8);
             void setCursorPosition();
             void setEditorState(const Coordinates &coordinates, bool setInteractiveStart = true);
             void ensureSelectionNotFolded();
@@ -1040,12 +1113,25 @@ namespace hex::ui {
             Range insertOrRemoveBlockLines(Interval lineInterval, bool insert);
             Interval getTokenInterval(Range range);
             void selectWordUnderCursor();
-            StringPair commentTokens(CommentDirectiveValues flag);
+            StringPair commentTokens(TabCommentDirectiveValues flag);
             [[nodiscard]] bool isBlank(i32 lineIndex) const;
             void setBreakpoints(const Breakpoints &breakpoints);
             std::string getColors(i32  lineIndex);
             std::string getColors(const Line &line);
             i32 getLeadingLineSpaces(i32 lineIndex) { if (lineIndex < 0 || lineIndex >= (i32)m_leadingLineSpaces.size()) return 0; return m_leadingLineSpaces[lineIndex]; };
+            void setUseSpacesForTabs(bool value) { m_useSpacesForTabs = value; }
+            bool usingSpacesForTabs() const { return m_useSpacesForTabs; }
+            void replaceTabsWithSpaces(i32 lineIndex);
+            std::string replaceSpacesWithTabs(i32 lineIndex);
+            std::string preprocessText(const std::string &code);
+            Coordinates sourceIndexCoords(i32 strIndex);
+            Range selectionIndexCoords(i32 startIndex, i32 size);
+            i32 sourceCoordsIndex(const Coordinates &coordinates);
+            void drawSelectedText(Range selection, i32 lineIndex, ImVec2 contentSize, std::function<void(ImVec2 startScreePos, Interval selectionXInterval)> drawFunction);
+            void useSpacesForIndentation();
+            void useTabsForIndentation();
+            void updateLeadingLineSpaces(i32 oldTabSize, i32 newTabSize);
+            Coordinates avoidTabFiller(const Coordinates &from);
 
             template<typename T> T *getValue(i32 index);
             void next(i32 count = 1);
@@ -1149,6 +1235,7 @@ namespace hex::ui {
             i32 m_tabSize = 4;
             bool m_overwrite = false;
             bool m_autocompleteDelimiters = true;
+            bool m_useSpacesForTabs = true;
             std::string m_source;
             bool m_setScroll = false;
             ImVec2 m_scroll;
@@ -1169,8 +1256,8 @@ namespace hex::ui {
         void renderText(const ImVec2 &textEditorSize);
     public:
         TextEditor::Coordinates nextCoordinate(TextEditor::Coordinates coordinate);
-        bool testFoldMaps(TextEditor::Range toTest);
-        void setTabSize(i32 value) { m_lines.setTabSize(value); };
+       // bool testFoldMaps(TextEditor::Range toTest);
+        void setTabSize(i32 value) { m_tabSize = value; m_lines.setTabSize(value); };
         float getPageSize() const;
         void render(const char *title, const ImVec2 &size = ImVec2(), bool border = false);
         float getTopLineNumber();
@@ -1179,6 +1266,8 @@ namespace hex::ui {
         void setShowLineNumbers(bool value) { m_showLineNumbers = value; }
         void setShowWhitespaces(bool value) { m_showWhitespaces = value; }
         bool isShowingWhitespaces() const { return m_showWhitespaces; }
+        void setUseSpacesForTabs(bool value) { m_lines.setUseSpacesForTabs(value); }
+        bool usingSpacesForTabs() const { return m_lines.usingSpacesForTabs(); }
         i32 getTabSize() const { return m_lines.getTabSize(); }
         ImVec2 &getCharAdvance() { return m_lines.getCharAdvance(); }
         void addClickableText(const std::string &text) {m_lines.addClickableText(text); }
@@ -1198,10 +1287,11 @@ namespace hex::ui {
         void clearActionables() { m_lines.clearActionables();}
         void setDisableCodeFolds(bool disable) { m_lines.m_codeFoldsDisabled = disable; }
         void pushClipRect(bool clipWidth, bool clipDrawList = false);
+        static void strikeLineAt(ImVec2 pos, float width, ImColor color);
 // Highlighting
     private:
         void preRender();
-        void drawSelection(float row, const ImVec2 &contentSize, ImDrawList *drawList);
+        void drawSelection(float row, ImVec2 textEditorSize, ImDrawList *drawList);
         void renderBottomHorizontal(ImVec2 lineStartScreenPos, ImDrawList *drawList, float boxSize, float verticalMargin, i32 color);
         void renderTopHorizontal(ImVec2 lineStartScreenPos, ImDrawList *drawList, float boxSize, float verticalMargin, i32 color);
         void renderPointingDown(ImVec2 lineStartScreenPos, ImDrawList *drawList, float boxSize, float verticalMargin, i32 color);
@@ -1263,7 +1353,7 @@ namespace hex::ui {
         void setLanguageDefinition(const LanguageDefinition &aLanguageDef) { m_lines.setLanguageDefinition(aLanguageDef); }
         std::string getLineText(i32 line);
         void setTextChanged(bool value) { m_lines.setTextChanged(value); }
-        std::string getText() { return m_lines.getText(); }
+        std::string getText(Line::LinePart part = Line::LinePart::Utf8) { return m_lines.getText(part); }
         void addUndo(UndoRecords value) { m_lines.addUndo(value); }
         bool isTextChanged() { return m_lines.isTextChanged(); }
         void setHandleMouseInputs(bool value) { m_handleMouseInputs = value; }
@@ -1279,6 +1369,8 @@ namespace hex::ui {
         void setAutocompleteDelimiters(bool value) { m_lines.setAutocompleteDelimiters(value); }
         bool getAutocompleteDelimiters() const { return m_lines.getAutocompleteDelimiters(); }
         void reset();
+        void useSpacesForIndentation();
+        void useTabsForIndentation();
 // Navigating
     private:
         Coordinates lineCoordinates(const Coordinates &value);
@@ -1350,7 +1442,7 @@ namespace hex::ui {
         Lines m_lines;
         float m_newTopMargin = 0.0F;
         bool m_topMarginChanged = false;
-        i32 m_tabSize = 4;
+        inline static i32 m_tabSize = 4;
         bool m_overwrite = false;
         u64 m_longestDrawnLineLength = 0;
         float m_topLineNumber = 0.0F;

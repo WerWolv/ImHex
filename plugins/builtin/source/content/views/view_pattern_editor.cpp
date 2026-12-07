@@ -54,6 +54,8 @@
 #include <content/text_highlighting/pattern_language.hpp>
 
 
+extern ImGuiKey ImGui_ImplGlfw_KeyToImGuiKey(int keycode, int scancode);
+
 // Specialization for std::chrono::duration<double>
 template <>
 struct fmt::formatter<std::chrono::duration<double>> {
@@ -73,6 +75,170 @@ namespace hex::plugin::builtin {
 
     constexpr static auto TextEditorView    = "/##pattern_editor_";
     constexpr static auto ConsoleView       = "/##console_";
+
+    hex::Key imGuiKeyToKey(ImGuiKey key)
+    {
+        switch (key)
+        {
+            case ImGuiKey_Tab:              return Keys::Tab;
+            case ImGuiKey_LeftArrow:        return Keys::Left;
+            case ImGuiKey_RightArrow:       return Keys::Right;
+            case ImGuiKey_UpArrow:          return Keys::Up;
+            case ImGuiKey_DownArrow:        return Keys::Down;
+            case ImGuiKey_PageUp:           return Keys::PageUp;
+            case ImGuiKey_PageDown:         return Keys::PageDown;
+            case ImGuiKey_Home:             return Keys::Home;
+            case ImGuiKey_End:              return Keys::End;
+            case ImGuiKey_Insert:           return Keys::Insert;
+            case ImGuiKey_Delete:           return Keys::Delete;
+            case ImGuiKey_Backspace:        return Keys::Backspace;
+            case ImGuiKey_Space:            return Keys::Space;
+            case ImGuiKey_Enter:            return Keys::Enter;
+            case ImGuiKey_Escape:           return Keys::Escape;
+            case ImGuiKey_Apostrophe:       return Keys::Apostrophe;
+            case ImGuiKey_Comma:            return Keys::Comma;
+            case ImGuiKey_Minus:            return Keys::Minus;
+            case ImGuiKey_Period:           return Keys::Period;
+            case ImGuiKey_Slash:            return Keys::Slash;
+            case ImGuiKey_Semicolon:        return Keys::Semicolon;
+            case ImGuiKey_Equal:            return Keys::Equals;
+            case ImGuiKey_LeftBracket:      return Keys::LeftBracket;
+            case ImGuiKey_Backslash:        return Keys::Backslash;
+            case ImGuiKey_Oem102:           return Keys::World1;
+            case ImGuiKey_RightBracket:     return Keys::RightBracket;
+            case ImGuiKey_GraveAccent:      return Keys::GraveAccent;
+            case ImGuiKey_CapsLock:         return Keys::CapsLock;
+            case ImGuiKey_ScrollLock:       return Keys::ScrollLock;
+            case ImGuiKey_NumLock:          return Keys::NumLock;
+            case ImGuiKey_PrintScreen:      return Keys::PrintScreen;
+            case ImGuiKey_Pause:            return Keys::Pause;
+            case ImGuiKey_Keypad0:          return Keys::KeyPad0;
+            case ImGuiKey_Keypad1:          return Keys::KeyPad1;
+            case ImGuiKey_Keypad2:          return Keys::KeyPad2;
+            case ImGuiKey_Keypad3:          return Keys::KeyPad3;
+            case ImGuiKey_Keypad4:          return Keys::KeyPad4;
+            case ImGuiKey_Keypad5:          return Keys::KeyPad5;
+            case ImGuiKey_Keypad6:          return Keys::KeyPad6;
+            case ImGuiKey_Keypad7:          return Keys::KeyPad7;
+            case ImGuiKey_Keypad8:          return Keys::KeyPad8;
+            case ImGuiKey_Keypad9:          return Keys::KeyPad9;
+            case ImGuiKey_KeypadDecimal:    return Keys::KeyPadDecimal;
+            case ImGuiKey_KeypadDivide:     return Keys::KeyPadDivide;
+            case ImGuiKey_KeypadMultiply:   return Keys::KeyPadMultiply;
+            case ImGuiKey_KeypadSubtract:   return Keys::KeyPadSubtract;
+            case ImGuiKey_KeypadAdd:        return Keys::KeyPadAdd;
+            case ImGuiKey_KeypadEnter:      return Keys::KeyPadEnter;
+            case ImGuiKey_KeypadEqual:      return Keys::KeyPadEqual;
+            case ImGuiKey_RightShift:
+            case ImGuiKey_LeftShift:        return static_cast<Keys>(hex::SHIFT.getKeyCode());
+            case ImGuiKey_RightCtrl:
+            case ImGuiKey_LeftCtrl:         return static_cast<Keys>(hex::CTRLCMD.getKeyCode());
+            case ImGuiKey_RightAlt:
+            case ImGuiKey_LeftAlt:          return static_cast<Keys>(hex::ALT.getKeyCode());
+            case ImGuiKey_RightSuper:
+            case ImGuiKey_LeftSuper:        return static_cast<Keys>(hex::SUPER.getKeyCode());
+            case ImGuiKey_Menu:             return Keys::Menu;
+            case ImGuiKey_0:                return Keys::Num0;
+            case ImGuiKey_1:                return Keys::Num1;
+            case ImGuiKey_2:                return Keys::Num2;
+            case ImGuiKey_3:                return Keys::Num3;
+            case ImGuiKey_4:                return Keys::Num4;
+            case ImGuiKey_5:                return Keys::Num5;
+            case ImGuiKey_6:                return Keys::Num6;
+            case ImGuiKey_7:                return Keys::Num7;
+            case ImGuiKey_8:                return Keys::Num8;
+            case ImGuiKey_9:                return Keys::Num9;
+            case ImGuiKey_A:                return Keys::A;
+            case ImGuiKey_B:                return Keys::B;
+            case ImGuiKey_C:                return Keys::C;
+            case ImGuiKey_D:                return Keys::D;
+            case ImGuiKey_E:                return Keys::E;
+            case ImGuiKey_F:                return Keys::F;
+            case ImGuiKey_G:                return Keys::G;
+            case ImGuiKey_H:                return Keys::H;
+            case ImGuiKey_I:                return Keys::I;
+            case ImGuiKey_J:                return Keys::J;
+            case ImGuiKey_K:                return Keys::K;
+            case ImGuiKey_L:                return Keys::L;
+            case ImGuiKey_M:                return Keys::M;
+            case ImGuiKey_N:                return Keys::N;
+            case ImGuiKey_O:                return Keys::O;
+            case ImGuiKey_P:                return Keys::P;
+            case ImGuiKey_Q:                return Keys::Q;
+            case ImGuiKey_R:                return Keys::R;
+            case ImGuiKey_S:                return Keys::S;
+            case ImGuiKey_T:                return Keys::T;
+            case ImGuiKey_U:                return Keys::U;
+            case ImGuiKey_V:                return Keys::V;
+            case ImGuiKey_W:                return Keys::W;
+            case ImGuiKey_X:                return Keys::X;
+            case ImGuiKey_Y:                return Keys::Y;
+            case ImGuiKey_Z:                return Keys::Z;
+            case ImGuiKey_F1:               return Keys::F1;
+            case ImGuiKey_F2:               return Keys::F2;
+            case ImGuiKey_F3:               return Keys::F3;
+            case ImGuiKey_F4:               return Keys::F4;
+            case ImGuiKey_F5:               return Keys::F5;
+            case ImGuiKey_F6:               return Keys::F6;
+            case ImGuiKey_F7:               return Keys::F7;
+            case ImGuiKey_F8:               return Keys::F8;
+            case ImGuiKey_F9:               return Keys::F9;
+            case ImGuiKey_F10:              return Keys::F10;
+            case ImGuiKey_F11:              return Keys::F11;
+            case ImGuiKey_F12:              return Keys::F12;
+            case ImGuiKey_F13:              return Keys::F13;
+            case ImGuiKey_F14:              return Keys::F14;
+            case ImGuiKey_F15:              return Keys::F15;
+            case ImGuiKey_F16:              return Keys::F16;
+            case ImGuiKey_F17:              return Keys::F17;
+            case ImGuiKey_F18:              return Keys::F18;
+            case ImGuiKey_F19:              return Keys::F19;
+            case ImGuiKey_F20:              return Keys::F20;
+            case ImGuiKey_F21:              return Keys::F21;
+            case ImGuiKey_F22:              return Keys::F22;
+            case ImGuiKey_F23:              return Keys::F23;
+            case ImGuiKey_F24:              return Keys::F24;
+            default:                        return Keys::Invalid;
+        }
+    }
+
+    u32 checkKeysInRange(ImGuiKey start_key, ImGuiKey stop_key) {
+        u32 downKeys = 0;
+        for (ImGuiKey imGuiKey = start_key; imGuiKey <= stop_key; imGuiKey = (ImGuiKey)(imGuiKey + 1)) {
+            if (!ImGui::IsKeyDown(imGuiKey))
+                continue;
+
+            downKeys |= imGuiKeyToKey(imGuiKey).getKeyCode();
+        }
+        return downKeys;
+    }
+
+    bool ViewPatternEditor::areShortcutKeysPressed(const Shortcut &shortcut) {
+        if (shortcut == Shortcut::None)
+            return false;
+
+        ImGuiKey keyToCheck = ImGuiKey_None;
+        u32 shortcutKeys = 0;
+        for (const auto &key : shortcut.getKeys()) {
+            if (key == AllowWhileTyping || key == CurrentView || key  == ShowOnWelcomeScreen)
+                continue;
+            if (key != SHIFT && key != CTRLCMD && key != ALT && key != SUPER)
+                keyToCheck = ImGui_ImplGlfw_KeyToImGuiKey(keyToScanCode(static_cast<Keys>(key.getKeyCode())), -1);
+            shortcutKeys |= key.getKeyCode();
+        }
+
+        if (keyToCheck == ImGuiKey_None || !ImGui::IsKeyPressed(keyToCheck))
+            return false;
+
+        u32 pressedKeys = imGuiKeyToKey(keyToCheck).getKeyCode();
+        pressedKeys |= checkKeysInRange(ImGuiKey_LeftCtrl, ImGuiKey_RightSuper);
+
+        if (pressedKeys == 0)
+            return false;
+
+        log::debug("Pressed keys, Shortcut keys : {:#X},{:#X} ", pressedKeys, shortcutKeys);
+        return pressedKeys == shortcutKeys;
+    }
 
     class ViewPatternEditor::PopupAcceptPattern : public Popup<PopupAcceptPattern> {
     public:
@@ -225,7 +391,7 @@ namespace hex::plugin::builtin {
               },
               .decode = [this](std::span<const u8> data) -> std::optional<std::string> {
                   // do this here so it's not called every .get() and .set()
-                  return preprocessPattern(std::string(data.begin(), data.end()), m_tabSize);
+                  return std::string(data.begin(), data.end());
               },
               .open = std::move(open),
               .import = [](const std::fs::path &path) {
@@ -688,18 +854,23 @@ namespace hex::plugin::builtin {
     }
 
     void ViewPatternEditor::drawTextEditorFindReplacePopup(ui::TextEditor *textEditor) {
+        static bool replace = false;
+        static bool selectionExcluded = false;
+        static bool excludeChanged = false;
+        auto provider = ImHexApi::Provider::get();
+        ui::TextEditor::FindReplaceHandler *findReplaceHandler = textEditor->getFindReplaceHandler();
         ImGuiWindowFlags popupFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
         if (ImGui::BeginPopup("##text_editor_view_find_replace_popup", popupFlags)) {
             ImGuiIO &io = ImGui::GetIO();
             static std::string findWord;
             static bool requestFocus = false;
-            static u64 position = 0;
-            static u64 count = 0;
+            static i64 position = 0;
+            static i64 count = 0;
             static bool updateCount = false;
             static bool canReplace = true;
-            ui::TextEditor::FindReplaceHandler *findReplaceHandler = textEditor->getFindReplaceHandler();
+            static bool clearCounter = true;
+            static bool clearReplaceResult = true;
             if (ImGui::IsWindowAppearing()) {
-                findReplaceHandler->resetMatches();
 
                 // Use selection as find word if there is one, otherwise use the word under the cursor
                 if (!textEditor->hasSelection())
@@ -708,19 +879,19 @@ namespace hex::plugin::builtin {
                 findWord = textEditor->getSelectedText();
 
                 // Find all matches to findWord
-                findReplaceHandler->findAllMatches(textEditor, findWord);
-                position = findReplaceHandler->findPosition(textEditor, textEditor->getCursorPosition(), true);
-                count = findReplaceHandler->getMatches().size();
-                findReplaceHandler->setFindWord(textEditor, findWord);
+                findReplaceHandler->findAllMatches();
+                findReplaceHandler->setFindWord(findWord);
                 requestFocus = true;
                 updateCount = true;
                 canReplace = m_focusedSubWindowName.contains(TextEditorView);
+                clearCounter = true;
+                clearReplaceResult = true;
             }
             bool enter     = ImGui::IsKeyPressed(ImGuiKey_Enter, false)         || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
             bool upArrow   = ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)       || (ImGui::IsKeyPressed(ImGuiKey_Keypad8, false) && io.InputQueueCharacters.empty());
             bool downArrow = ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)     || (ImGui::IsKeyPressed(ImGuiKey_Keypad2, false) && io.InputQueueCharacters.empty());
             bool shift     = ImGui::IsKeyDown(ImGuiKey_LeftShift)               || ImGui::IsKeyDown(ImGuiKey_RightShift);
-            bool alt       = ImGui::IsKeyDown(ImGuiKey_LeftAlt)                 || ImGui::IsKeyDown(ImGuiKey_RightAlt);
+
             std::string childName;
             if (m_focusedSubWindowName.contains(ConsoleView))
                 childName = "##console_find_replace";
@@ -732,6 +903,7 @@ namespace hex::plugin::builtin {
 
             if (ImGui::BeginTable("##text_editor_find_replace_table", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) {
                 ImGui::TableNextRow();
+                float firstRowStart = ImGui::GetCursorPosX();
                 ImGui::TableNextColumn();
                 static bool requestFocusFind = false;
                 static bool requestFocusReplace = false;
@@ -748,6 +920,8 @@ namespace hex::plugin::builtin {
                         requestFocusFind = true;
                 }
 
+                findReplaceHandler->setEnableDraw(true);
+                findReplaceHandler->getExcludedMatches().setEnableDraw(m_replaceMode);
                 ImGui::TableNextColumn();
 
                 static int findFlags = ImGuiInputTextFlags_None;
@@ -761,14 +935,18 @@ namespace hex::plugin::builtin {
 
                 static bool enterPressedReplace = false;
                 static bool enterPressedFind = false;
-                ImGui::PushItemWidth(ImGui::GetFontSize() * 12);
+
+                static float adjust = 0.0f;
+                if (adjust >= ImGui::GetFontSize() * 12)
+                    adjust = 0.0f;
+                ImGui::PushItemWidth((ImGui::GetFontSize() * 12) - adjust);
                 if (ImGui::InputTextWithHint("###findInputTextWidget", hint.c_str(), findWord, findFlags) || enter ) {
                     if (enter)
                         enterPressedFind = true;
 
-                    updateCount = true;
                     requestFocusFind = true;
-                    findReplaceHandler->setFindWord(textEditor, findWord);
+                    if (findReplaceHandler->setFindWord(findWord))
+                        clearCounter = true;
                 }
 
                 if ((!m_replaceMode && requestFocus) || requestFocusFind) {
@@ -786,12 +964,11 @@ namespace hex::plugin::builtin {
                         m_findHistoryIndex = (m_findHistoryIndex + 1) % m_findHistorySize;
 
                     findWord = m_findHistory[m_findHistoryIndex];
-                    findReplaceHandler->setFindWord(textEditor, findWord);
-                    position = findReplaceHandler->findPosition(textEditor, textEditor->getCursorPosition(), true);
+                    if (findReplaceHandler->setFindWord(findWord))
+                        clearCounter = true;
+
                     if (ImGuiInputTextState* input_state = ImGui::GetInputTextState(ImGui::GetID("###findInputTextWidget")))
                         input_state->ReloadUserBufAndMoveToEnd();
-                    count = findReplaceHandler->getMatches().size();
-                    updateCount = true;
                     requestFocusFind = true;
                 }
                 ImGui::PopItemWidth();
@@ -800,20 +977,24 @@ namespace hex::plugin::builtin {
 
                 bool matchCase = findReplaceHandler->getMatchCase();
 
-                // Allow Alt-C to toggle case sensitivity
-                bool altCPressed = ImGui::IsKeyPressed(ImGuiKey_C, false) && alt;
-                if (altCPressed || ImGuiExt::DimmedIconToggle(ICON_VS_CASE_SENSITIVE, &matchCase)) {
-                    if (altCPressed)
+                // Allow shortcut to toggle case sensitivity
+                Shortcut shortcut = ShortcutManager::getShortcutByName({"hex.builtin.view.pattern_editor.shortcut.match_case_toggle"_unlocalized}, this);
+                bool matchCasePressed = areShortcutKeysPressed(shortcut);
+
+                if (ImGuiExt::DimmedIconToggle(ICON_VS_CASE_SENSITIVE, &matchCase) || matchCasePressed) {
+                    if (matchCasePressed)
                         matchCase = !matchCase;
-                    findReplaceHandler->setMatchCase(textEditor, matchCase);
-                    position = findReplaceHandler->findPosition(textEditor, textEditor->getCursorPosition(), true);
-                    count = findReplaceHandler->getMatches().size();
-                    updateCount = true;
-                    requestFocusFind = true;
+                    if (findReplaceHandler->setMatchCase(matchCase))
+                        clearCounter = true;
                 }
                 if (ImGui::IsItemHovered()) {
+                    std::string tooltip = "hex.builtin.view.pattern_editor.match_case_tooltip"_lang.get();
+                    if (shortcut != Shortcut::None) {
+                        tooltip += " ";
+                        tooltip += shortcut.toString();
+                    }
                     if (ImGui::BeginTooltip()) {
-                        ImGui::TextUnformatted("hex.builtin.view.pattern_editor.match_case_tooltip"_lang);
+                        ImGui::TextUnformatted(tooltip.c_str());
                         ImGui::EndTooltip();
                     }
                 }
@@ -822,20 +1003,24 @@ namespace hex::plugin::builtin {
 
                 bool matchWholeWord = findReplaceHandler->getWholeWord();
 
-                // Allow Alt-W to toggle whole word
-                bool altWPressed = ImGui::IsKeyPressed(ImGuiKey_W, false) && alt;
-                if (altWPressed || ImGuiExt::DimmedIconToggle(ICON_VS_WHOLE_WORD, &matchWholeWord)) {
-                    if (altWPressed)
+                // Allow shortcut to toggle whole word
+                shortcut = ShortcutManager::getShortcutByName({"hex.builtin.view.pattern_editor.shortcut.whole_word_toggle"_unlocalized}, this);
+                bool wholeWordPressed = areShortcutKeysPressed(shortcut);
+
+                if (ImGuiExt::DimmedIconToggle(ICON_VS_WHOLE_WORD, &matchWholeWord) || wholeWordPressed) {
+                    if (wholeWordPressed)
                         matchWholeWord = !matchWholeWord;
-                    findReplaceHandler->setWholeWord(textEditor, matchWholeWord);
-                    position = findReplaceHandler->findPosition(textEditor, textEditor->getCursorPosition(), true);
-                    count = findReplaceHandler->getMatches().size();
-                    updateCount = true;
-                    requestFocusFind = true;
+                    if (findReplaceHandler->setWholeWord(matchWholeWord))
+                        clearCounter = true;
                 }
                 if (ImGui::IsItemHovered()) {
+                    std::string tooltip = "hex.builtin.view.pattern_editor.whole_word_tooltip"_lang.get();
+                    if (shortcut != Shortcut::None) {
+                        tooltip += " ";
+                        tooltip += shortcut.toString();
+                    }
                     if (ImGui::BeginTooltip()) {
-                        ImGui::TextUnformatted("hex.builtin.view.pattern_editor.whole_word_tooltip"_lang);
+                        ImGui::TextUnformatted(tooltip.c_str());
                         ImGui::EndTooltip();
                     }
                 }
@@ -843,52 +1028,83 @@ namespace hex::plugin::builtin {
 
                 bool useRegex = findReplaceHandler->getFindRegEx();
 
-                // Allow Alt-R to toggle regex
-                bool altRPressed = ImGui::IsKeyPressed(ImGuiKey_R, false) && alt;
-                if (altRPressed || ImGuiExt::DimmedIconToggle(ICON_VS_REGEX, &useRegex)) {
-                    if (altRPressed)
+                // Allow shortcut to toggle regex
+                shortcut = ShortcutManager::getShortcutByName({"hex.builtin.view.pattern_editor.shortcut.regex_toggle"_unlocalized}, this);
+                bool useRegExPressed = areShortcutKeysPressed(shortcut);
+
+                if (ImGuiExt::DimmedIconToggle(ICON_VS_REGEX, &useRegex) || useRegExPressed) {
+                    if (useRegExPressed)
                         useRegex = !useRegex;
-                    findReplaceHandler->setFindRegEx(textEditor, useRegex);
-                    position = findReplaceHandler->findPosition(textEditor, textEditor->getCursorPosition(), true);
-                    count = findReplaceHandler->getMatches().size();
-                    updateCount = true;
-                    requestFocusFind = true;
+                    if (findReplaceHandler->setFindRegEx(useRegex))
+                        clearCounter = true;
                 }
                 if (ImGui::IsItemHovered()) {
+                    std::string tooltip = "hex.builtin.view.pattern_editor.regex_tooltip"_lang.get();
+                    if (shortcut != Shortcut::None) {
+                        tooltip += " ";
+                        tooltip += shortcut.toString();
+                    }
                     if (ImGui::BeginTooltip()) {
-                        ImGui::TextUnformatted("hex.builtin.view.pattern_editor.regex_tooltip"_lang);
+                        ImGui::TextUnformatted(tooltip.c_str());
                         ImGui::EndTooltip();
                     }
                 }
 
 
                 static std::string counterString;
-
-                auto totalSize = ImGui::CalcTextSize("2000 of 2000");
+                float totalWidth;
+                if (m_maxFindCount > 0)
+                    totalWidth = ImGui::CalcTextSize(fmt::format("{} {} {}+",m_maxFindCount.get(), "hex.builtin.view.pattern_editor.of"_lang.get(), m_maxFindCount.get()).c_str()).x;
+                else
+                    totalWidth = ImGui::CalcTextSize("9999 of 9999").x;
                 ImVec2 buttonSize;
 
-                if (updateCount) {
+                if (updateCount && !clearCounter) {
                     updateCount = false;
 
-                    if (count == 0 || position == std::numeric_limits<u64>::max())
-                        counterString = "hex.builtin.view.pattern_editor.no_results"_lang.operator std::string();
-                    else {
-                        if (position > 1999)
-                            counterString = "? ";
-                        else
+                    if (position <= 0) {
+                        switch (position) {
+                            case (0) :
+                                counterString = "hex.builtin.view.pattern_editor.no_results"_lang.get();
+                                break;
+                            case (-1) :
+                                counterString = "hex.builtin.view.pattern_editor.invalid_regex"_lang.get();
+                                break;
+                            case (-2) :
+                                counterString = "hex.builtin.view.pattern_editor.nothing_to_search"_lang.get();
+                                break;
+                            case (-3) :
+                                counterString = "hex.builtin.view.pattern_editor.nothing_searched"_lang.get();
+                                break;
+                            default :
+                                counterString = "hex.builtin.view.pattern_editor.unknown_error"_lang.get();
+                        }
+                    } else {
+                        if (m_maxFindCount == 0 || position <= m_maxFindCount)
                             counterString = fmt::format("{} ", position);
+                        else if (position > m_maxFindCount)
+                            counterString = "? ";
                         counterString += "hex.builtin.view.pattern_editor.of"_lang.operator const char *();
-                        if (count > 1999)
-                            counterString += " 1999+";
-                        else
+                        if (m_maxFindCount == 0 || count <= m_maxFindCount)
                             counterString += fmt::format(" {}", count);
+                        else if (count > m_maxFindCount)
+                            counterString += fmt::format(" {}+",m_maxFindCount.get());
                     }
+                } else if (clearCounter) {
+                    clearCounter = false;
+                    counterString = "";
                 }
                 auto resultSize = ImGui::CalcTextSize(counterString.c_str());
-                if (totalSize.x > resultSize.x)
-                    buttonSize = ImVec2(totalSize.x + 2 - resultSize.x, resultSize.y);
-                else
+                if (totalWidth > resultSize.x) {
+                    buttonSize = ImVec2(totalWidth + 2 - resultSize.x, resultSize.y);
+                    adjust = 0.0f;
+                } else if (resultSize.x > totalWidth) {
                     buttonSize = ImVec2(2, resultSize.y);
+                    adjust =  resultSize.x - totalWidth;
+                } else {
+                    adjust = 0.0f;
+                     buttonSize = ImVec2(2, resultSize.y);
+                }
 
                 ImGui::SameLine();
                 ImGui::TextUnformatted(counterString.c_str());
@@ -897,18 +1113,49 @@ namespace hex::plugin::builtin {
                 ImGui::InvisibleButton("##find_result_padding", buttonSize);
 
                 ImGui::SameLine();
+                shortcut = ShortcutManager::getShortcutByName({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.find_next"_unlocalized }, this);
+                bool findNextPressed = areShortcutKeysPressed(shortcut);
                 static bool downArrowFind = false;
-                if (ImGuiExt::IconButton(ICON_VS_ARROW_DOWN, ImVec4(1, 1, 1, 1)))
+                if (ImGuiExt::IconButton(ICON_VS_ARROW_DOWN, ImVec4(1, 1, 1, 1)) || findNextPressed)
                     downArrowFind = true;
 
+                if (ImGui::IsItemHovered()) {
+                    std::string tooltip = "hex.builtin.view.pattern_editor.find_next_tooltip"_lang.get();
+                    if (shortcut != Shortcut::None) {
+                        tooltip += " ";
+                        tooltip += shortcut.toString();
+                    }
+                    if (ImGui::BeginTooltip()) {
+                        ImGui::TextUnformatted(tooltip.c_str());
+                        ImGui::EndTooltip();
+                    }
+                }
                 ImGui::SameLine();
+                float iconSize = ImGui::CalcTextSize(ICON_VS_ARROW_UP).x + ImGui::GetStyle().FramePadding.x * 2.0F;
+                float firstRowWidth = ImGui::GetCursorPosX() - firstRowStart + iconSize;
+
+                shortcut = ShortcutManager::getShortcutByName({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.find_previous"_unlocalized}, this);
+                bool findPreviousPressed = areShortcutKeysPressed(shortcut);
                 static bool upArrowFind = false;
-                if (ImGuiExt::IconButton(ICON_VS_ARROW_UP, ImVec4(1, 1, 1, 1)))
+                if (ImGuiExt::IconButton(ICON_VS_ARROW_UP, ImVec4(1, 1, 1, 1)) || findPreviousPressed)
                     upArrowFind = true;
 
-                static bool downArrowReplace = false;
-                static bool upArrowReplace = false;
+                if (ImGui::IsItemHovered()) {
+                    std::string tooltip = "hex.builtin.view.pattern_editor.find_previous_tooltip"_lang.get();
+                    if (shortcut != Shortcut::None) {
+                        tooltip += " ";
+                        tooltip += shortcut.toString();
+                    }
+                    if (ImGui::BeginTooltip()) {
+                        ImGui::TextUnformatted(tooltip.c_str());
+                        ImGui::EndTooltip();
+                    }
+                }
+
+
+                bool excludeSelection = false;
                 static std::string replaceWord;
+                static std::string replaceResult;
                 if (m_replaceMode) {
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
@@ -923,14 +1170,16 @@ namespace hex::plugin::builtin {
                         hint += "hex.builtin.view.pattern_editor.replace_hint_history"_lang.operator std::string();
                     }
 
-                    ImGui::PushItemWidth(ImGui::GetFontSize() * 12);
+                    static float adjustReplace = 0.0f;
+                    if (adjustReplace >= ImGui::GetFontSize() * 12)
+                        adjustReplace = 0.0f;
+                    ImGui::PushItemWidth((ImGui::GetFontSize() * 12) - adjustReplace);
                     if (ImGui::InputTextWithHint("###replaceInputTextWidget", hint.c_str(), replaceWord, replaceFlags) || enter) {
                         if (enter)
                             enterPressedReplace = true;
-
-                        updateCount = true;
                         requestFocusReplace = true;
-                        findReplaceHandler->setReplaceWord(replaceWord);
+                        if (findReplaceHandler->setReplaceWord(replaceWord))
+                             clearReplaceResult = true;
                     }
 
                     if (requestFocus || requestFocusReplace) {
@@ -946,7 +1195,8 @@ namespace hex::plugin::builtin {
                             m_replaceHistoryIndex = (m_replaceHistoryIndex + 1) % m_replaceHistorySize;
 
                         replaceWord = m_replaceHistory[m_replaceHistoryIndex];
-                        findReplaceHandler->setReplaceWord(replaceWord);
+                        if (findReplaceHandler->setReplaceWord(replaceWord))
+                            clearReplaceResult = true;
                         if (ImGuiInputTextState* input_state = ImGui::GetInputTextState(ImGui::GetID("###replaceInputTextWidget")))
                             input_state->ReloadUserBufAndMoveToEnd();
                         requestFocusReplace = true;
@@ -955,54 +1205,159 @@ namespace hex::plugin::builtin {
                     ImGui::PopItemWidth();
 
                     ImGui::SameLine();
-                    if (ImGuiExt::IconButton(ICON_VS_FOLD_DOWN, ImVec4(1, 1, 1, 1)))
-                        downArrowReplace = true;
+                    if (position > 0)
+                        selectionExcluded = findReplaceHandler->getMatches()[position - 1].excluded;
+                    else
+                        selectionExcluded = false;
+                    shortcut = ShortcutManager::getShortcutByName({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_selected"_unlocalized }, this);
+                    bool replacePressed = areShortcutKeysPressed(shortcut);
+                    ImGui::BeginDisabled(selectionExcluded);
+
+                    if (ImGuiExt::IconButton(ICON_VS_REPLACE, ImVec4(1, 1, 1, 1)) || replacePressed)
+                        replace = true;
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered()) {
+                        std::string tooltip = "hex.builtin.view.pattern_editor.replace_tooltip"_lang.get();
+                        if (shortcut != Shortcut::None) {
+                            tooltip += " ";
+                            tooltip += shortcut.toString();
+                        }
+                        if (ImGui::BeginTooltip()) {
+                            ImGui::TextUnformatted(tooltip.c_str());
+                            ImGui::EndTooltip();
+                        }
+                    }
 
                     ImGui::SameLine();
-                    if (ImGuiExt::IconButton(ICON_VS_FOLD_UP, ImVec4(1, 1, 1, 1)))
-                        upArrowReplace = true;
+                    shortcut = ShortcutManager::getShortcutByName({"hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_all"_unlocalized}, this);
+                    bool replaceAllPressed = areShortcutKeysPressed(shortcut);
 
-                    ImGui::SameLine();
-                    if (ImGuiExt::IconButton(ICON_VS_REPLACE_ALL, ImVec4(1, 1, 1, 1))) {
+                    if (ImGuiExt::IconButton(ICON_VS_REPLACE_ALL, ImVec4(1, 1, 1, 1)) || replaceAllPressed) {
                         findReplaceHandler->setReplaceWord(replaceWord);
                         historyInsert(m_replaceHistory,m_replaceHistorySize, m_replaceHistoryIndex, replaceWord);
-                        findReplaceHandler->replaceAll(textEditor);
-                        count = 0;
-                        position = 0;
+                        count = findReplaceHandler->replaceAll();
+                        if (count == 1)
+                            replaceResult = "hex.builtin.view.pattern_editor.replace_result_single"_lang.get();
+                        else if (count > 1)
+                            replaceResult = fmt::format("hex.builtin.view.pattern_editor.replace_result_plural"_lang, count);
+                        else
+                            replaceResult = "hex.builtin.view.pattern_editor.replace_result_none"_lang.get();
+                        count = findReplaceHandler->getMatches().size();
                         requestFocusFind = true;
-                        updateCount = true;
                     }
+                    if (ImGui::IsItemHovered()) {
+                        std::string tooltip = "hex.builtin.view.pattern_editor.replace_all_tooltip"_lang.get();
+                        if (shortcut != Shortcut::None) {
+                            tooltip += " ";
+                            tooltip += shortcut.toString();
+                        }
+                        if (ImGui::BeginTooltip()) {
+                            ImGui::TextUnformatted(tooltip.c_str());
+                            ImGui::EndTooltip();
+                        }
+                    }
+
+                    ImGui::SameLine();
+
+                    shortcut = ShortcutManager::getShortcutByName({"hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.exclude"_unlocalized}, this);
+                    bool excludePressed = areShortcutKeysPressed(shortcut);
+
+                    if (selectionExcluded) {
+                        if (ImGuiExt::IconButton(ICON_VS_SIGN_IN,  ImVec4(1, 1, 1, 1)) || excludePressed) {
+                            excludeSelection = false;
+                            excludeChanged = true;
+                            replaceResult = "hex.builtin.view.pattern_editor.replace_include"_lang.get();
+                        }
+                    } else if (ImGuiExt::IconButton(ICON_VS_SIGN_OUT, ImVec4(1, 1, 1, 1)) || excludePressed) {
+                        excludeSelection = true;
+                        excludeChanged = true;
+                        replaceResult = "hex.builtin.view.pattern_editor.replace_exclude"_lang.get();
+                    }
+
+                    if (ImGui::IsItemHovered()) {
+                        std::string tooltip;
+                        if (selectionExcluded)
+                            tooltip = "hex.builtin.view.pattern_editor.include_tooltip"_lang.get();
+                        else
+                             tooltip = "hex.builtin.view.pattern_editor.exclude_tooltip"_lang.get();
+                        if (shortcut != Shortcut::None) {
+                            tooltip += " ";
+                            tooltip += shortcut.toString();
+                        }
+                        if (ImGui::BeginTooltip()) {
+                            ImGui::TextUnformatted(tooltip.c_str());
+                            ImGui::EndTooltip();
+                        }
+                    }
+
+                    ImGui::SameLine();
+
+                    if (clearReplaceResult) {
+                        replaceResult.clear();
+                        clearReplaceResult = false;
+                    }
+
+                    float replaceWidthLeft = firstRowWidth - (ImGui::GetCursorPosX() - firstRowStart);
+                    auto replaceResultSize = ImGui::CalcTextSize(replaceResult.c_str());
+
+                    if (replaceWidthLeft > replaceResultSize.x) {
+                        buttonSize = ImVec2(replaceWidthLeft + 2 - replaceResultSize.x, replaceResultSize.y);
+                        adjustReplace = 0.0f;
+                    } else if (replaceResultSize.x > replaceWidthLeft) {
+                        buttonSize = ImVec2(2, replaceResultSize.y);
+                        adjustReplace =  replaceResultSize.x - replaceWidthLeft;
+                    } else {
+                        adjustReplace = 0.0f;
+                        buttonSize = ImVec2(2, replaceResultSize.y);
+                    }
+
+                    if (!replaceResult.empty())
+                        ImGui::TextUnformatted(replaceResult.c_str());
+
+
+                    ImGui::SameLine();
+                    ImGui::InvisibleButton("##replace_result_padding", buttonSize);
                 }
                 ImGui::EndTable();
 
-                if ((ImGui::IsKeyPressed(ImGuiKey_F3, false)) || downArrowFind || upArrowFind || enterPressedFind) {
+                if (excludeChanged) {
+                    if (excludeSelection)
+                        findReplaceHandler->exclude();
+                    else
+                        findReplaceHandler->include();
+                    position = findReplaceHandler->findMatch();
+                    count = findReplaceHandler->getMatches().size();
+                    updateCount = true;
+                    excludeChanged = false;
+                }
+
+                if (downArrowFind || upArrowFind || enterPressedFind) {
                     historyInsert(m_findHistory, m_findHistorySize, m_findHistoryIndex, findWord);
-                    i32 index = !shift && !upArrowFind ? 1 : -1;
-                    position = findReplaceHandler->findMatch(textEditor, index);
+                    findReplaceHandler->setForward(!shift && !upArrowFind);
+                    position = findReplaceHandler->findMatch();
                     count = findReplaceHandler->getMatches().size();
                     updateCount = true;
                     downArrowFind = false;
                     upArrowFind = false;
                     requestFocusFind = true;
                     enterPressedFind = false;
+                    clearReplaceResult = true;
                 }
 
-                if (downArrowReplace || upArrowReplace || enterPressedReplace) {
+                if (replace || enterPressedReplace) {
                     historyInsert(m_replaceHistory, m_replaceHistorySize, m_replaceHistoryIndex, replaceWord);
-                    findReplaceHandler->m_undoRecords.clear();
-                    bool textReplaced = findReplaceHandler->replace(textEditor, !shift && !upArrowReplace);
-                    textEditor->addUndo(findReplaceHandler->m_undoRecords);
-                    if (textReplaced) {
-                        if (count > 0) {
-                            if (position == count)
-                                position -= 1;
-                            count -= 1;
-                        }
-                        updateCount = true;
-                    }
+                    auto countBeforeReplace = findReplaceHandler->getMatches().size();
+                    position = findReplaceHandler->replace();
+                    count = findReplaceHandler->getMatches().size();
+                    if (countBeforeReplace != 0 && countBeforeReplace - count > 1)
+                         replaceResult = "hex.builtin.view.pattern_editor.replace_result_plural"_lang.get();
+                    else if ((countBeforeReplace == 0 && count != 0) || countBeforeReplace - count == 1)
+                        replaceResult = "hex.builtin.view.pattern_editor.replace_result_single"_lang.get();
+                    else
+                        replaceResult = "hex.builtin.view.pattern_editor.replace_result_none"_lang.get();
+                    updateCount = true;
 
-                    downArrowReplace = false;
-                    upArrowReplace = false;
+                    replace = false;
 
                     if (enterPressedFind) {
                         enterPressedFind = false;
@@ -1015,13 +1370,19 @@ namespace hex::plugin::builtin {
             // Escape key to close the popup
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
                 m_popupWindowHeight = 0;
-                textEditor->setTopMarginChanged(0);
+                findReplaceHandler->getExcludedMatches().setEnableDraw(false);
+                findReplaceHandler->setEnableDraw(false);
+                findReplaceHandler->resetExcludedMatches();
+                selectionExcluded = false;
+                excludeChanged = false;
+                replace = false;
+                m_textEditor.get(provider).setTopMarginChanged(0);
                 ImGui::CloseCurrentPopup();
             }
 
             ImGui::EndChild();
             if (auto window = ImGui::GetCurrentWindow(); window != nullptr) {
-                auto height = window->Size.y;
+                auto height = window->Size.y + m_textEditor.get(provider).getLines().getCharAdvance().y;
                 auto heightChange = height - m_popupWindowHeight;
                 auto heightChangeChange = heightChange - m_popupWindowHeightChange;
                 if (std::fabs(heightChange) < 0.5 && std::fabs(heightChangeChange) > 1.0)
@@ -1035,6 +1396,12 @@ namespace hex::plugin::builtin {
         } else if (!m_findReplacePopupIsClosed) {
             m_findReplacePopupIsClosed = true;
             m_popupWindowHeight = 0;
+            findReplaceHandler->getExcludedMatches().setEnableDraw(false);
+            findReplaceHandler->setEnableDraw(false);
+            findReplaceHandler->resetExcludedMatches();
+            selectionExcluded = false;
+            excludeChanged = false;
+            replace = false;
             textEditor->setTopMarginChanged(0);
         }
     }
@@ -1580,7 +1947,7 @@ namespace hex::plugin::builtin {
 
             if (textEditor.isTextChanged()) {
                 textEditor.setTextChanged(false);
-                m_sourceCode.set(provider, textEditor.getText());
+                m_sourceCode.set(provider, textEditor.getText(hex::ui::TextEditor::Line::LinePart::TabbedChars));
                 m_hasUnparsedChanges.get(provider) = true;
                 if (m_sourceCode.getBinding(provider).has_value()) {
                     textEditor.getLines().setAllCodeFolds(m_sourceCode.getBinding(provider)->generic_string());
@@ -1831,7 +2198,7 @@ namespace hex::plugin::builtin {
             if (!file.isValid())
                 return false;
 
-            code = preprocessPattern(file.readString(), m_textEditor.get(provider).getTabSize());
+            code = file.readString();
             m_sourceCode.unbind(provider);
             m_sourceCode.set(provider, code);
         }
@@ -2107,7 +2474,7 @@ namespace hex::plugin::builtin {
                 return;
             auto &editor = m_textEditor.get(provider);
 
-            editor.setText(preprocessPattern(code, m_textEditor.get(provider).getTabSize()));
+            editor.setText(code);
             m_sourceCode.set(provider, editor.getText());
             if (m_sourceCode.getBinding(provider).has_value()) {
                 auto path = m_sourceCode.getBinding(provider)->generic_string();
@@ -2150,6 +2517,11 @@ namespace hex::plugin::builtin {
                 m_textEditor.get(ImHexApi::Provider::get()).setShowWhitespaces(value.get<bool>(false));
         });
 
+        ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.use_spaces_for_tabs"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
+            if (ImHexApi::Provider::isValid())
+                m_textEditor.get(ImHexApi::Provider::get()).setUseSpacesForTabs(value.get<bool>(true));
+        });
+
         ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.auto_complete_delimiters"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
             if (ImHexApi::Provider::isValid())
                 m_textEditor.get(ImHexApi::Provider::get()).setAutocompleteDelimiters(value.get<bool>(true));
@@ -2165,6 +2537,7 @@ namespace hex::plugin::builtin {
             editor.setEnableHighlighting(m_colorizeSyntax);
             editor.setEnableSemanticHighlighting(m_colorizeIdentifiers);
             editor.setShowWhitespaces(m_showWhiteSpaces);
+            editor.setUseSpacesForTabs(m_useSpacesForTabs);
             editor.setDisableCodeFolds(m_codeFoldsDisabled);
             editor.setAutoIndent(m_autoIndent);
             editor.setAutocompleteDelimiters(m_autocompleteDelimiters);
@@ -2192,7 +2565,7 @@ namespace hex::plugin::builtin {
                 m_sourceCode.setTabSize(m_tabSize);
                 auto &textEditor = m_textEditor.get(newProvider);
                 textEditor.setTabSize(m_tabSize);
-                textEditor.setText(preprocessPattern(m_sourceCode.get(newProvider), m_tabSize));
+                textEditor.setText(m_sourceCode.get(newProvider));
                 textEditor.getLines().setScroll(m_scroll.get(newProvider));
                 textEditor.setTextChanged(false);
                 textEditor.setEnableHighlighting(m_colorizeSyntax);
@@ -2298,15 +2671,19 @@ namespace hex::plugin::builtin {
 
         /* Find Next */
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.find_next"_unlocalized }, 1520, AllowWhileTyping + Keys::F3, [this] {
-            if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
-                ui::TextEditor::FindReplaceHandler *findReplaceHandler = editor->getFindReplaceHandler();
-                findReplaceHandler->findMatch(editor, 1);
-            } else {
-                m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->findMatch(&m_textEditor.get(ImHexApi::Provider::get()), 1);
+            ui::TextEditor::FindReplaceHandler *findReplaceHandler;
+            auto editor = getEditorFromFocusedWindow();
+            if ( editor == nullptr) {
+                editor = &m_textEditor.get(ImHexApi::Provider::get());
+                if (editor == nullptr)
+                    return;
             }
+            findReplaceHandler = editor->getLines().getFindReplaceHandler();
+            findReplaceHandler->setForward(true);
+            findReplaceHandler->findMatch();
         }, [this] {
             if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
-                return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->getFindWord().empty();
+                return ImHexApi::Provider::isValid() && !editor->getLines().getFindReplaceHandler()->getFindWord().empty();
             } else {
                 return false;
             }
@@ -2316,15 +2693,19 @@ namespace hex::plugin::builtin {
 
         /* Find Previous */
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.find_previous"_unlocalized }, 1530, AllowWhileTyping + SHIFT + Keys::F3, [this] {
-            if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
-                ui::TextEditor::FindReplaceHandler *findReplaceHandler = editor->getFindReplaceHandler();
-                findReplaceHandler->findMatch(editor, -1);
-            } else {
-                m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->findMatch(&m_textEditor.get(ImHexApi::Provider::get()), -1);
+            ui::TextEditor::FindReplaceHandler *findReplaceHandler;
+            auto editor = getEditorFromFocusedWindow();
+            if (editor == nullptr) {
+                editor = &m_textEditor.get(ImHexApi::Provider::get());
+                if (editor == nullptr)
+                    return;
             }
+            findReplaceHandler = editor->getLines().getFindReplaceHandler();
+            findReplaceHandler->setForward(false);
+            findReplaceHandler->findMatch();
         }, [this] {
             if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
-                return ImHexApi::Provider::isValid() && !editor->getFindReplaceHandler()->getFindWord().empty();
+                return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler()->getFindWord().empty();
             } else {
                 return false;
             }
@@ -2339,24 +2720,18 @@ namespace hex::plugin::builtin {
         }, [this] { return m_focusedSubWindowName.contains(TextEditorView); },
         this);
 
-        /* Replace Next */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_next"_unlocalized }, 1550, Shortcut::None, [this] {
-            m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->replace(&m_textEditor.get(ImHexApi::Provider::get()), true);
-        }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },
+        /* Replace selected */
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_selected"_unlocalized }, 1550, Shortcut::None, [this] {
+            auto findReplaceHandler = m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler();
+            findReplaceHandler->replace();
+        }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },
         []{ return false; },
         this);
 
-        /* Replace Previous */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_previous"_unlocalized }, 1560, Shortcut::None, [this] {
-            m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->replace(&m_textEditor.get(ImHexApi::Provider::get()), false);
-        }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },
-        []{ return false; },
-        this);
-
-        /* Replace All */
+        /* Replace all except excluded*/
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_all"_unlocalized }, ICON_VS_REPLACE_ALL, 1570, Shortcut::None, [this] {
-            m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->replaceAll(&m_textEditor.get(ImHexApi::Provider::get()));
-        }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },
+            m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler()->replaceAll();
+        }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },
         this);
 
 
@@ -2429,6 +2804,20 @@ namespace hex::plugin::builtin {
         this);
 
         ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.edit"_unlocalized }, 1700, this);
+
+        /* Convert indentation to spaces */
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.pattern_editor.menu.edit.convert_indentation_to_spaces"_unlocalized }, ICON_VS_WHITESPACE, 1725, Shortcut::None, [this] {
+            m_textEditor.get(ImHexApi::Provider::get()).useSpacesForIndentation();
+        }, [] { return ImHexApi::Provider::isValid(); },
+        this);
+
+        /* Convert indentation to tabs */
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.pattern_editor.menu.edit.convert_indentation_to_tabs"_unlocalized }, ICON_VS_INDENT, 1726, Shortcut::None, [this] {
+            m_textEditor.get(ImHexApi::Provider::get()).useTabsForIndentation();
+        }, [] { return ImHexApi::Provider::isValid(); },
+        this);
+
+        ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.edit"_unlocalized }, 1740, this);
 
         /* Toggle Breakpoint */
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.pattern_editor.menu.edit.add_breakpoint"_unlocalized}, ICON_VS_DEBUG_BREAKPOINT_DATA, 1750, Keys::F8 + AllowWhileTyping, [this] {
@@ -2632,21 +3021,21 @@ namespace hex::plugin::builtin {
         ShortcutManager::addShortcut(this, CTRL + SHIFT + Keys::C + AllowWhileTyping, "hex.builtin.view.pattern_editor.shortcut.match_case_toggle"_unlocalized, [this] {
             if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
                 ui::TextEditor::FindReplaceHandler *findReplaceHandler = editor->getFindReplaceHandler();
-                findReplaceHandler->setMatchCase(editor, !findReplaceHandler->getMatchCase());
+                findReplaceHandler->setMatchCase(!findReplaceHandler->getMatchCase());
             }
         });
 
         ShortcutManager::addShortcut(this, CTRL + SHIFT + Keys::R + AllowWhileTyping, "hex.builtin.view.pattern_editor.shortcut.regex_toggle"_unlocalized, [this] {
             if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
                 ui::TextEditor::FindReplaceHandler *findReplaceHandler = editor->getFindReplaceHandler();
-                findReplaceHandler->setFindRegEx(editor, !findReplaceHandler->getFindRegEx());
+                findReplaceHandler->setFindRegEx(!findReplaceHandler->getFindRegEx());
             }
         });
 
         ShortcutManager::addShortcut(this, CTRL + SHIFT + Keys::W + AllowWhileTyping, "hex.builtin.view.pattern_editor.shortcut.whole_word_toggle"_unlocalized, [this] {
             if (auto editor = getEditorFromFocusedWindow(); editor != nullptr) {
                 ui::TextEditor::FindReplaceHandler *findReplaceHandler = editor->getFindReplaceHandler();
-                findReplaceHandler->setWholeWord(editor, !findReplaceHandler->getWholeWord());
+                findReplaceHandler->setWholeWord(!findReplaceHandler->getWholeWord());
             }
         });
 

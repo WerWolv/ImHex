@@ -135,7 +135,6 @@ namespace hex::ui {
             std::advance(codeFoldKeyIter, closedFoldIncrement);
             m_codeBlocks.m_state[*codeFoldKeyIter] = false;
         }
-        flagsFromState();
     }
 
     void Lines::flagsFromState() {
@@ -150,9 +149,11 @@ namespace hex::ui {
             bool isActionable = m_codeBlocks.m_actionable.contains(block) && m_codeBlocks.m_actionable[block];
             auto &lineStart = m_unfoldedLines[dc.m_start.m_line];
             auto &lineEnd = m_unfoldedLines[dc.m_end.m_line];
+            auto startColIndex = lineCoordsIndex(dc.m_start);
+            auto endColIndex = lineCoordsIndex(dc.m_end);
 
-            Flags flagsStart(lineStart.m_flags[dc.m_start.m_column]);
-            Flags flagsEnd(lineEnd.m_flags[dc.m_end.m_column]);
+            Flags flagsStart(lineStart.m_flags[startColIndex]);
+            Flags flagsEnd(lineEnd.m_flags[endColIndex]);
             flagsStart.m_delimiterFlags.setStart(true);
             flagsStart.m_delimiterFlags.setActionable(isActionable);
             flagsEnd.m_delimiterFlags.setStart(false);
@@ -164,8 +165,8 @@ namespace hex::ui {
                 flagsStart.m_delimiterFlags.setOpen(true);
                 flagsEnd.m_delimiterFlags.setOpen(true);
             }
-            lineStart.m_flags[dc.m_start.m_column] = flagsStart.operator u8();
-            lineEnd.m_flags[dc.m_end.m_column  ] = flagsEnd.operator u8();
+            lineStart.m_flags[startColIndex] = flagsStart.operator u8();
+            lineEnd.m_flags[endColIndex] = flagsEnd.operator u8();
         }
     }
 
@@ -253,10 +254,11 @@ namespace hex::ui {
                 continue;
 
             auto &line = m_unfoldedLines[dc.m_start.m_line];
+            auto columnIndex = lineCoordsIndex(dc.m_start);
 
-            if (dc.m_start.m_column < 0 || dc.m_start.m_column >= line.maxColumn())
+            if (columnIndex < 0 || columnIndex >= line.maxColumn())
                 continue;
-            Flags flags(line.m_flags[dc.m_start.m_column]);
+            Flags flags(line.m_flags[columnIndex]);
 
             m_codeBlocks.m_state[block] = flags.m_delimiterFlags.isOpen();
         }
@@ -398,7 +400,6 @@ namespace hex::ui {
             m_setTopRow = true;
             m_saveCodeFoldStateRequested = true;
             m_globalRowMaxChanged = true;
-            flagsFromState();
         }
         m_foldedLines[currentFoldedLine.m_row].loadSegments();
     }
@@ -435,7 +436,6 @@ namespace hex::ui {
         m_lineIndexToScreen = std::move(indicesToScreen);
         if (m_codeBlocks.m_state.contains(key) && !m_codeBlocks.m_state[key]) {
             m_codeBlocks.m_state[key] = true;
-            flagsFromState();
         }
         i32 erasedRow = -1;
         for (auto &[row, foldedLine] : m_foldedLines) {
@@ -1412,7 +1412,6 @@ namespace hex::ui {
         findDelimiters(block, true);
         setIndentBlocks();
         validateCodeBlocks();
-        flagsFromState();
     }
 
     void Lines::findDelimiters(Range block, bool searchLocally) {
@@ -1468,7 +1467,7 @@ namespace hex::ui {
                     startFlag.m_delimiterFlags.m_value = DelimiterValues::StartOpenNotActionable;
                 else
                     startFlag.m_delimiterFlags.m_value = DelimiterValues::StartClosedNotActionable;
-                startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDeactivated;
+                startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDeactivated;
                 lineStart.m_flags[lineCoordsIndex(fold.m_start)] = startFlag.operator u8();
             }
 
@@ -1483,7 +1482,7 @@ namespace hex::ui {
                         endFlag.m_delimiterFlags.m_value = DelimiterValues::EndOpenNotActionable;
                     else
                         endFlag.m_delimiterFlags.m_value = DelimiterValues::EndClosedNotActionable;
-                    endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDeactivated;
+                    endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDeactivated;
                     lineEnd.m_flags[lineCoordsIndex(fold.m_end)] = endFlag.operator u8();
                 }
             }
@@ -1785,6 +1784,25 @@ namespace hex::ui {
             return;
     }
 
+    void TextEditor::CodeBlocks::relocateEnd(const Range &block, const Coordinates &newEnd, bool isStart) {
+        if (!m_blocks.contains(block) || block.m_start == newEnd || block.m_end == newEnd)
+            return;
+        auto delimiters = m_delimiters[block];
+        auto delimiterRange = m_delimiterRanges[block];
+        auto state = m_state[block];
+        auto isClosed = m_terminated[block];
+        auto isActionable = m_actionable[block];
+        Range newBlock;
+        if (isStart)
+            newBlock = Range(newEnd, block.m_end);
+        else
+            newBlock = Range(block.m_start, newEnd);
+        remove(block);
+        insert(newBlock, isActionable, delimiters, delimiterRange, nullptr);
+        m_terminated[newBlock] = isClosed;
+        m_state[newBlock] = state;
+    }
+
     void Lines::setCdeFoldMaps() {
         m_codeBlocks.m_startsLineMap.clear();
         m_codeBlocks.m_endsLineMap.clear();
@@ -1831,7 +1849,6 @@ namespace hex::ui {
 
         }
         m_lines.m_globalRowMaxChanged = true;
-        m_lines.flagsFromState();
     }
 
     void TextEditor::codeFoldExpand(i32 level, bool recursive, bool all) {
@@ -1857,7 +1874,6 @@ namespace hex::ui {
             }
         }
         m_lines.m_globalRowMaxChanged = true;
-        m_lines.flagsFromState();
     }
 
     std::string::size_type Line::isFoldStart() const {

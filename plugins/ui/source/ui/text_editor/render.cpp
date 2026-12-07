@@ -12,13 +12,15 @@
 
 
 namespace hex::ui {
-    TextEditor::Palette s_paletteBase = TextEditor::getDarkPalette();
-    using Ranges              = TextEditor::Ranges;
-    using Line              = TextEditor::Line;
-    using Lines             = TextEditor::Lines;
-    using FoldedLine        = TextEditor::FoldedLine;
-    using CodeFold          = TextEditor::CodeFold;
-    using MatchedDelimiter  = TextEditor::MatchedDelimiter;
+    TextEditor::Palette s_paletteBase   = TextEditor::getDarkPalette();
+    using Ranges                        = TextEditor::Ranges;
+    using Line                          = TextEditor::Line;
+    using Lines                         = TextEditor::Lines;
+    using FoldedLine                    = TextEditor::FoldedLine;
+    using CodeFold                      = TextEditor::CodeFold;
+    using MatchedDelimiter              = TextEditor::MatchedDelimiter;
+    using FindReplaceHandler            = TextEditor::FindReplaceHandler;
+    using ExcludedMatchesContainer      = TextEditor::ExcludedMatchesContainer;
 
     inline void TextUnformattedColored(const ImU32 &color, const char *text) {
         ImGui::PushStyleColor(ImGuiCol_Text, color);
@@ -32,8 +34,8 @@ namespace hex::ui {
     }
 
     inline float PrintWhiteSpacesAt(const ImVec2 &pos, i32 nChars) {
-        float spaceSize = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, -1.0f, " ", nullptr, nullptr).x;
         const auto s = ImGui::GetFontSize();
+        float spaceSize = ImGui::GetFont()->CalcTextSizeA(s, FLT_MAX, -1.0f, " ", nullptr, nullptr).x;
         float x = pos.x + spaceSize * 0.5f;
         const auto y = pos.y + s * 0.5f;
         auto drawList = ImGui::GetCurrentWindow()->DrawList;
@@ -42,6 +44,18 @@ namespace hex::ui {
             x = x + spaceSize;
         }
         return x;
+    }
+
+    inline float PrintTabAt(const ImVec2 &pos, i32 nChars) {
+        const auto s = ImGui::GetFontSize();
+        float spaceSize = ImGui::GetFont()->CalcTextSizeA(s, FLT_MAX, -1.0f, " ", nullptr, nullptr).x;
+        ImVec2 p1 = {pos.x - 2_scaled, pos.y + s * 0.5f};
+        ImVec2 p2 = p1 + ImVec2(nChars * spaceSize - 2_scaled, 0);
+        auto drawList = ImGui::GetCurrentWindow()->DrawList;
+
+        drawList->AddLine(p1, p2, 0x80808080, 1.0f);
+
+        return p2.x;
     }
 
     void Line::print(i32 lineIndex, i32 maxLineIndex, std::optional<ImVec2> position) {
@@ -149,8 +163,120 @@ namespace hex::ui {
         return result;
     }
 
+    void TextEditor::strikeLineAt(ImVec2 pos, float width, ImColor color) {
+        ImGui::GetStyle().AntiAliasedLines = false;
+        ImGui::GetWindowDrawList()->AddLine(pos, ImVec2(pos.x + width, pos.y), ImU32(color), 0.8f);
+    }
+
+    void FindReplaceHandler::setEnableDraw(bool enable) {
+        m_enableDraw = enable;
+    }
+
+    void FindReplaceHandler::drawCurrent(ImVec2 contentSize) {
+        if (m_matches.empty() || !m_enableDraw)
+            return;
+
+        auto M = m_matches.size();
+        if (m_currentIndex < -M || m_currentIndex >= M)
+            m_currentIndex = m_currentIndex % M;
+        if (m_currentIndex < 0)
+            m_currentIndex += M;
+        auto byteIndex = m_matches[m_currentIndex].byteIndex;
+        auto length = m_matches[m_currentIndex].length;
+        auto selection = m_lines->selectionIndexCoords(byteIndex, length);
+        auto lineStart = selection.m_start.m_line;
+        auto lineEnd = selection.m_end.m_line;
+        for (i32 lineIndex = lineStart; lineIndex <= lineEnd; lineIndex++) {
+            m_lines->drawSelectedText(selection, lineIndex, contentSize, [this](ImVec2 lineStartScreenPos, Interval selectionXInterval) {
+                // Draw a white rectangle around the selection
+                ImVec2 pos = ImVec2(lineStartScreenPos.x + selectionXInterval.m_start, lineStartScreenPos.y);
+                ImVec2 size = ImVec2(selectionXInterval.m_end - selectionXInterval.m_start, m_lines->m_charAdvance.y);
+                ImGui::GetWindowDrawList()->AddRect(pos, pos + size, ImGui::GetColorU32(ImGuiCol_Text));
+            });
+        }
+    }
+
+    void ExcludedMatchesContainer::setEnableDraw(bool enable) {
+        m_enableDraw = enable;
+        if (!enable)
+            m_entries.clear();
+    }
+
+    void ExcludedMatchesContainer::draw(Lines *lines, ImVec2 contentSize) {
+        if (m_entries.empty())
+            return;
+        if (m_enableDraw) {
+            for (auto &entry: m_entries) {
+                auto selection = lines->selectionIndexCoords(entry.byteIndex, entry.length);
+                auto lineStart = selection.m_start.m_line;
+                auto lineEnd = selection.m_end.m_line;
+                for (i32 lineIndex = lineStart; lineIndex <= lineEnd; lineIndex++) {
+                    lines->drawSelectedText(selection, lineIndex, contentSize, [lines](ImVec2 lineStartScreenPos, Interval selectionXInterval) {
+                        ImVec2 pos = ImVec2(lineStartScreenPos.x + selectionXInterval.m_start, lineStartScreenPos.y + lines->m_charAdvance.y / 2);
+                        TextEditor::strikeLineAt(pos, selectionXInterval.m_end - selectionXInterval.m_start, ImGui::GetColorU32(ImGuiCol_Text));
+                    });
+                }
+            }
+        }
+    }
+
+    void Lines::drawSelectedText(Range selection, i32 lineIndex, ImVec2 contentSize, std::function<void(ImVec2 startScreePos, Interval selectionScreenPos)> drawFunction) {
+        if (lineIndexToRow(lineIndex) >= m_topRow && lineIndexToRow(lineIndex) <= getMaxDisplayedRow()) {
+            auto row = lineIndexToRow(lineIndex);
+            auto lineStartScreenPos = getLineStartScreenPos(0,row);
+            Range lineCoords;
+            if (isMultiLineRow(row)) {
+                lineCoords.m_start = lineCoordinates(m_foldedLines.at(row).m_full.m_start.m_line, 0);
+                lineCoords.m_end = lineCoordinates(m_foldedLines.at(row).m_full.m_end.m_line, -1);
+            } else {
+                lineCoords = Range(lineCoordinates(lineIndex, 0), lineCoordinates(lineIndex, -1));
+            }
+
+            if (selection.m_start <= lineCoords.m_end && selection.m_end > lineCoords.m_start) {
+                Interval selectionXInterval;
+                selectionXInterval.m_start = textDistanceToLineStart(unfoldedToFoldedCoords(std::max(selection.m_start, lineCoords.m_start)));
+                if (lineCoords.m_end < selection.m_end)
+                    selectionXInterval.m_end = m_lineNumberFieldWidth + contentSize.x - (m_hasVertScroll ? ImGuiStyle().ScrollbarSize : 0) - 3;
+                else
+                    selectionXInterval.m_end = textDistanceToLineStart(unfoldedToFoldedCoords(std::min(selection.m_end, lineCoords.m_end)));
+
+                if (selectionXInterval.m_start < selectionXInterval.m_end) {
+                    drawFunction(lineStartScreenPos, selectionXInterval);
+                }
+            }
+        }
+    }
+
     void Lines::setTabSize(i32 value) {
+        updateLeadingLineSpaces(m_tabSize, value);
         m_tabSize = std::max(0, std::min(32, value));
+        if (m_useSpacesForTabs)
+            useSpacesForIndentation();
+        else
+            useTabsForIndentation();
+    }
+
+    void Lines::updateLeadingLineSpaces(i32 oldTabSize, i32 newTabSize) {
+        if (oldTabSize == newTabSize)
+            return;
+        updateLineInfo();
+        for (u32 i = 0; i < m_leadingLineSpaces.size(); i++) {
+            auto &leadingSpaces = m_leadingLineSpaces[i];
+            if (leadingSpaces >= oldTabSize) {
+                auto remainder = leadingSpaces % oldTabSize;
+                auto tabCount = (leadingSpaces - remainder) / oldTabSize;
+                auto newLeadingSpaces = tabCount * newTabSize + remainder;
+                auto &line = m_unfoldedLines[i];
+                if (newLeadingSpaces > leadingSpaces) {
+                    line.insert(line.begin(), std::string(newLeadingSpaces - leadingSpaces, ' '));
+                    line.m_colorized = false;
+                } else if (newLeadingSpaces < leadingSpaces) {
+                    line.erase(line.begin(), leadingSpaces - newLeadingSpaces);
+                    line.m_colorized = false;
+                }
+                leadingSpaces = newLeadingSpaces;
+            }
+        }
     }
 
     float TextEditor::getPageSize() const {
@@ -188,8 +314,8 @@ namespace hex::ui {
             columnIndex--;
         Flags flag(m_flags[columnIndex]);
         if (onSameLine)
-            return (flag.m_commentDirectiveFlags.isComment());
-        if (flag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::BlockComment) {
+            return (flag.m_tabCommentDirectiveFlags.isComment());
+        if (flag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::BlockComment) {
             return m_chars.substr(columnIndex, 2) != "*/";
         }
         return false;
@@ -1075,9 +1201,11 @@ namespace hex::ui {
             return;
         delimiterCoordinates.m_start = m_lines->lineCoordinates(delimiterCoordinates.m_start);
         delimiterCoordinates.m_end = m_lines->lineCoordinates(delimiterCoordinates.m_end);
+        auto startColIndex = m_lines->lineCoordsIndex(delimiterCoordinates.m_start);
+        auto endColIndex = m_lines->lineCoordsIndex(delimiterCoordinates.m_end);
 
-        Flags startFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[delimiterCoordinates.m_start.m_column]);
-        Flags endFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[delimiterCoordinates.m_end.m_column]);
+        Flags startFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[startColIndex]);
+        Flags endFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[endColIndex]);
 
         bool notActionable =  (m_lines->m_codeBlocks.m_actionable.contains(block) && !m_lines->m_codeBlocks.m_actionable[block]);
 
@@ -1100,52 +1228,52 @@ namespace hex::ui {
             } else if (delimiters.first == "#include") {
                 appendClosingLine = false;
                 m_foldedLine = lineStart.subLine(0, 9);
-                if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                    startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDirective;
-                if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                    endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDirective;
+                if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                    startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDirective;
+                if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                    endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDirective;
             } else if (isSingleLineComment) {
                 appendClosingLine = false;
                 m_foldedLine = lineStart.subLine(m_lines->m_leadingLineSpaces[block.m_start.m_line], 1);
                 if (delimiters.first == "//") {
-                    if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                        startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::LineComment;
-                    if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                        endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::LineComment;
+                    if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                        startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::LineComment;
+                    if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                        endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::LineComment;
                 } else {
-                    if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                        startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::LineDocComment;
-                    if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                        endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::LineDocComment;
+                    if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                        startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::LineDocComment;
+                    if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                        endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::LineDocComment;
                 }
                 startFlag.m_delimiterFlags.m_value = DelimiterValues::StartClosedNotActionable;
                 endFlag.m_delimiterFlags.m_value = DelimiterValues::EndClosedNotActionable;
             } else if (isIfDef) {
                 appendClosingLine = false;
-                flagsForEllipsis = std::to_underlying(CommentDirectiveValues::DirectiveDeactivated);
-                if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                    startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDirective;
-                if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                    endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::DirectiveDirective;
+                flagsForEllipsis = std::to_underlying(TabCommentDirectiveValues::DirectiveDeactivated);
+                if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                    startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDirective;
+                if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                    endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::DirectiveDirective;
             } else if (notActionable) {
                 if (delimiters.second == "*/") {
                     appendClosingLine = true;
                     m_foldedLine = lineStart.subLine(m_lines->m_leadingLineSpaces[block.m_start.m_line], 1);
                     if (delimiters.first == "/*") {
-                        if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                            startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::BlockComment;
-                        if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                            endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::BlockComment;
+                        if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                            startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::BlockComment;
+                        if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                            endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::BlockComment;
                     } else if (delimiters.first == "/**") {
-                        if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                            startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::BlockDocComment;
-                        if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                            endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::BlockDocComment;
+                        if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                            startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::BlockDocComment;
+                        if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                            endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::BlockDocComment;
                     } else if (delimiters.first == "/*!") {
-                        if (startFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                            startFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::GlobalDocComment;
-                        if (endFlag.m_commentDirectiveFlags.m_value == CommentDirectiveValues::NotACommentDirectiveFlag)
-                            endFlag.m_commentDirectiveFlags.m_value = CommentDirectiveValues::GlobalDocComment;
+                        if (startFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                            startFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::GlobalDocComment;
+                        if (endFlag.m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
+                            endFlag.m_tabCommentDirectiveFlags.m_value = TabCommentDirectiveValues::GlobalDocComment;
                     }
                 } else {
                     appendClosingLine = false;
@@ -1162,15 +1290,15 @@ namespace hex::ui {
                     m_foldedLine.append(delimiter);
                 }
             }
-            m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[delimiterCoordinates.m_start.m_column] = startFlag.operator u8();
-            m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[delimiterCoordinates.m_end.m_column]     = endFlag.operator u8();
+            m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[startColIndex] = startFlag.operator u8();
+            m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[endColIndex]     = endFlag.operator u8();
 
             i32 newIndex = m_foldedLine.size();
             auto const newPos = std::lower_bound(m_ellipsisIndices.begin(), m_ellipsisIndices.end(), newIndex);
             m_ellipsisIndices.insert(newPos, newIndex);
 
             if (!m_foldedLine.empty())
-                flagsForEllipsis = std::to_underlying(Flags(m_foldedLine.m_flags.back()).m_commentDirectiveFlags.m_value);
+                flagsForEllipsis = std::to_underlying(Flags(m_foldedLine.m_flags.back()).m_tabCommentDirectiveFlags.m_value);
             std::string ellipsisFlags(3, flagsForEllipsis);
             LineIterator ellipsisBegin(Ellipsis.m_chars.begin(), Ellipsis.m_colors.begin(), ellipsisFlags.begin());
             LineIterator ellipsisEnd(Ellipsis.m_chars.end(), Ellipsis.m_colors.end(), ellipsisFlags.end());
@@ -1211,7 +1339,7 @@ namespace hex::ui {
             auto const newPos = std::lower_bound(m_ellipsisIndices.begin(), m_ellipsisIndices.end(), newIndex);
             m_ellipsisIndices.insert(newPos, newIndex);
 
-            std::string ellipsisFlags(3, std::to_underlying(Flags(m_foldedLine.m_flags.back()).m_commentDirectiveFlags.m_value));
+            std::string ellipsisFlags(3, std::to_underlying(Flags(m_foldedLine.m_flags.back()).m_tabCommentDirectiveFlags.m_value));
             LineIterator ellipsisBegin(Ellipsis.m_chars.begin(), Ellipsis.m_colors.begin(), ellipsisFlags.begin());
             LineIterator ellipsisEnd(Ellipsis.m_chars.end(), Ellipsis.m_colors.end(), ellipsisFlags.end());
             line.append(ellipsisBegin, ellipsisEnd);
@@ -1243,7 +1371,7 @@ namespace hex::ui {
             auto const newPos = std::lower_bound(m_ellipsisIndices.begin(), m_ellipsisIndices.end(), newIndex);
             m_ellipsisIndices.insert(newPos, newIndex);
 
-            std::string ellipsisFlags(3, std::to_underlying(Flags(m_foldedLine.m_flags.back()).m_commentDirectiveFlags.m_value));
+            std::string ellipsisFlags(3, std::to_underlying(Flags(m_foldedLine.m_flags.back()).m_tabCommentDirectiveFlags.m_value));
             LineIterator ellipsisBegin(Ellipsis.m_chars.begin(), Ellipsis.m_colors.begin(), ellipsisFlags.begin());
             LineIterator ellipsisEnd(Ellipsis.m_chars.end(), Ellipsis.m_colors.end(), ellipsisFlags.end());
             m_foldedLine.append(ellipsisBegin, ellipsisEnd);
@@ -1359,13 +1487,15 @@ namespace hex::ui {
         Range delimiterCoordinates = m_lines->m_codeBlocks.m_delimiterRanges[block];
         if (delimiterCoordinates.m_start == Invalid || delimiterCoordinates.m_end == Invalid)
             return;
+        auto startColIndex = m_lines->lineCoordsIndex(delimiterCoordinates.m_start);
+        auto endColIndex = m_lines->lineCoordsIndex(delimiterCoordinates.m_end);
 
-        Flags startFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[delimiterCoordinates.m_start.m_column]);
-        Flags endFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[delimiterCoordinates.m_end.m_column]);
+        Flags startFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[startColIndex]);
+        Flags endFlag(m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[endColIndex]);
         startFlag.m_delimiterFlags.setOpen(true);
         endFlag.m_delimiterFlags.setOpen(true);
-        m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[delimiterCoordinates.m_start.m_column] = startFlag.operator u8();
-        m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[delimiterCoordinates.m_end.m_column] = endFlag.operator u8();
+        m_lines->m_unfoldedLines[delimiterCoordinates.m_start.m_line].m_flags[startColIndex] = startFlag.operator u8();
+        m_lines->m_unfoldedLines[delimiterCoordinates.m_end.m_line].m_flags[endColIndex] = endFlag.operator u8();
 
         if (m_lines->rowToLineIndex(m_row) == block.m_start.m_line) {
             m_foldedLine = m_foldedLine.subLine(m_ellipsisIndices[0], m_foldedLine.size() - m_ellipsisIndices[0]);
@@ -1504,6 +1634,8 @@ namespace hex::ui {
 
                 row = row + 1.0F;
             }
+
+            m_lines.m_findReplaceHandler.getExcludedMatches().draw(&m_lines, textEditorSize);
         } else {
             m_lines.m_rowToLineIndex[0] = 1;
             m_topLineNumber = 1;
@@ -1536,7 +1668,7 @@ namespace hex::ui {
             Flags flags(*it.m_flagsIter);
             if (!m_colorizerEnabled && (color <= std::to_underlying(PaletteIndex::PreprocessorDeactivated) || color == std::to_underlying(PaletteIndex::PreprocIdentifier)))
                 color = std::to_underlying(PaletteIndex::Default);
-            else if (flags.m_commentDirectiveFlags.m_value != CommentDirectiveValues::NotACommentDirectiveFlag)
+            else if (flags.m_tabCommentDirectiveFlags.m_value != TabCommentDirectiveValues::NotATabCommentDirectiveFlag)
                 color = std::to_underlying(getColorIndexFromFlags(flags));
             if (!m_semanticHighlighting && color >= std::to_underlying(PaletteIndex::Attribute) && color <= std::to_underlying(PaletteIndex::UnkIdentifier))
                 color = std::to_underlying(PaletteIndex::Identifier);
@@ -1637,33 +1769,15 @@ namespace hex::ui {
         m_lines.m_maxY = ImGui::GetCurrentWindow()->Pos.y + ImGui::GetCurrentWindow()->Size.y - (m_lines.m_hasHorizScroll ? ImGui::GetStyle().ScrollbarSize : 0);
     }
 
-    void TextEditor::drawSelection(float lineIndex, const ImVec2 &contentSize, ImDrawList *drawList) {
+    void TextEditor::drawSelection(float lineIndex, ImVec2 contentSize, ImDrawList *drawList) {
         pushClipRect(true, true);
-        auto row = m_lines.lineIndexToRow(lineIndex);
-        auto lineStartScreenPos = m_lines.getLineStartScreenPos(0,row);
-        Range lineCoords;
-        if (m_lines.isMultiLineRow(row)) {
-            lineCoords.m_start = m_lines.lineCoordinates(m_lines.m_foldedLines.at(row).m_full.m_start.m_line, 0);
-            lineCoords.m_end = m_lines.lineCoordinates(m_lines.m_foldedLines.at(row).m_full.m_end.m_line, -1);
-        } else {
-            lineCoords = Range(m_lines.lineCoordinates(lineIndex, 0), m_lines.lineCoordinates(lineIndex, -1));
-        }
+        m_lines.drawSelectedText(m_lines.getSelection(), lineIndex, contentSize, [this, drawList](ImVec2 lineStartScreenPos, Interval selectionXInterval) {
+            ImVec2 rectStart = ImVec2(lineStartScreenPos.x + selectionXInterval.m_start, lineStartScreenPos.y);
+            ImVec2 rectEnd = ImVec2(lineStartScreenPos.x + selectionXInterval.m_end, lineStartScreenPos.y + m_lines.m_charAdvance.y);
+            drawList->AddRectFilled(rectStart, rectEnd, s_palette[(i32) PaletteIndex::Selection]);
+        });
+        m_lines.getFindReplaceHandler()->drawCurrent(contentSize);
 
-        if (m_lines.m_state.m_selection.m_start <= lineCoords.m_end && m_lines.m_state.m_selection.m_end > lineCoords.m_start) {
-            auto start = m_lines.unfoldedToFoldedCoords(std::max(m_lines.m_state.m_selection.m_start, lineCoords.m_start));
-            float selectionStart = m_lines.textDistanceToLineStart(start);
-            float selectionEnd;
-            if (lineCoords.m_end < m_lines.m_state.m_selection.m_end)
-                selectionEnd = m_lines.m_lineNumberFieldWidth + contentSize.x - (m_scrollY ? ImGuiStyle().ScrollbarSize : 0) - 3;
-            else
-                selectionEnd = m_lines.textDistanceToLineStart(m_lines.unfoldedToFoldedCoords(m_lines.m_state.m_selection.m_end));
-
-            if (selectionStart < selectionEnd) {
-                ImVec2 rectStart = ImVec2(lineStartScreenPos.x + selectionStart, lineStartScreenPos.y);
-                ImVec2 rectEnd = ImVec2(lineStartScreenPos.x + selectionEnd, lineStartScreenPos.y + m_lines.m_charAdvance.y);
-                drawList->AddRectFilled(rectStart, rectEnd, s_palette[(i32) PaletteIndex::Selection]);
-            }
-        }
         ImGui::GetWindowDrawList()->PopClipRect();
     }
 
@@ -1938,16 +2052,42 @@ namespace hex::ui {
         if (index == 0)
             TextUnformattedColoredAt(begin, s_palette[renderColor], text.c_str());
         else {
-            auto spacesSize = tokenLength;
+            auto totalSpacesSize = tokenLength;
             if (index != std::string::npos)
-                spacesSize = index;
+                totalSpacesSize = index;
             if (m_showWhitespaces) {
-                begin.x = PrintWhiteSpacesAt(begin, spacesSize);
+                if (usingSpacesForTabs())
+                    begin.x = PrintWhiteSpacesAt(begin, totalSpacesSize);
+                else {
+                    std::string flags = line.substr(i, totalSpacesSize, Line::LinePart::TabCommentDirectiveFlags);
+                    auto tabStart = flags.find(std::to_underlying(Line::TabCommentDirectiveValues::TabStart));
+                    i32 tabSize = 0;
+                    i32 tabEnd = 0;
+                    while (tabStart != std::string::npos) {
+                        auto spaceSize = tabStart - tabEnd;
+                        begin.x = PrintWhiteSpacesAt(begin, spaceSize);
+                        totalSpacesSize -= spaceSize;
+                        auto nextFlaggedTabStart = flags.find_first_not_of(std::to_underlying(Line::TabCommentDirectiveValues::TabFiller), tabStart + 1);
+                        if (nextFlaggedTabStart == std::string::npos)
+                            nextFlaggedTabStart = flags.size();
+                        i32 flaggedTabSize = nextFlaggedTabStart - tabStart;
+                        tabSize = m_tabSize - (tabStart % m_tabSize);
+                        if (tabSize != flaggedTabSize)
+                            line.erase(tabStart + tabSize, flaggedTabSize - tabSize);
+
+                        begin.x = PrintTabAt(begin, tabSize);
+                        tabEnd = tabStart + tabSize;
+                        totalSpacesSize -= tabSize;
+                        tabStart = flags.find(std::to_underlying(Line::TabCommentDirectiveValues::TabStart), tabStart + 1);
+                    }
+                    if (totalSpacesSize > 0)
+                        begin.x = PrintWhiteSpacesAt(begin, totalSpacesSize);
+                }
             } else {
-                begin.x += line.textSize(spacesSize);
+                begin.x += line.textSize(totalSpacesSize);
             }
-            if (tokenLength > spacesSize) {
-                text = text.substr(spacesSize);
+            if (tokenLength > totalSpacesSize) {
+                text = text.substr(totalSpacesSize);
                 TextUnformattedColoredAt(begin, s_palette[renderColor], text.c_str());
             }
         }
