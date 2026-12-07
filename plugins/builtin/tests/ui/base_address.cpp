@@ -119,6 +119,47 @@ namespace hex::plugin::builtin {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
     };
 
+    IMGUI_TEST_SEQUENCE("Hex Editor", "Insert undo and redo with a base address", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const std::vector<u8> original = { 0x11, 0x22, 0x33 };
+        const auto path = files.create("base-insert.bin", original);
+        auto *provider = openFileByInjectedDrop(ctx, path);
+        IM_CHECK(provider != nullptr && provider->isResizable());
+
+        ctx->SetRef("###hex.builtin.view.hex_editor.name");
+        ctx->ItemClick("**/hex-byte-1", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoCheckHoveredId);
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.set_base"_lang);
+        ctx->SetRef("##hex.builtin.view.hex_editor.menu.edit.set_base");
+        ctx->ItemClick("##base_address_input");
+        ctx->KeyCharsReplace("7");
+        ctx->ItemClick("hex.ui.common.set"_lang.get());
+        IM_CHECK(provider->getBaseAddress() == 7);
+
+        // Insert at the rebased middle byte, then repeatedly exercise the undo stack.
+        ctx->SetRef("###hex.builtin.view.hex_editor.name");
+        ctx->ItemClick("**/hex-byte-8", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoCheckHoveredId);
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.insert"_lang);
+        ctx->SetRef("##hex.builtin.view.hex_editor.menu.edit.insert");
+        ctx->ItemClick("hex.ui.common.size"_lang.get());
+        ctx->KeyCharsReplace("1");
+        ctx->ItemClick("hex.ui.common.set"_lang.get());
+        const std::vector<u8> inserted = { 0x11, 0x00, 0x22, 0x33 };
+        IM_CHECK(hasBytes(*provider, inserted));
+        for (int i = 0; i < 2; ++i) {
+            clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.undo"_lang);
+            IM_CHECK(hasBytes(*provider, original));
+            clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.redo"_lang);
+            IM_CHECK(hasBytes(*provider, inserted));
+        }
+
+        clickMenu(ctx, "hex.builtin.menu.file"_lang, "hex.builtin.view.hex_editor.menu.file.save"_lang);
+        closeFile(ctx);
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        wolv::io::File saved(path, wolv::io::File::Mode::Read);
+        IM_CHECK(saved.isValid() && saved.readVector() == inserted);
+    };
+
     IMGUI_TEST_SEQUENCE("Hex Editor", "Remove with a base address", ctx) {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;
