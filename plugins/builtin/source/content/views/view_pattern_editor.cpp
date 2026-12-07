@@ -389,7 +389,7 @@ namespace hex::plugin::builtin {
                   const auto formattedSource = formatPattern(source, m_tabSize);
                   return FileBackedProviderData<std::string>::SerializedData(formattedSource.begin(), formattedSource.end());
               },
-              .decode = [this](std::span<const u8> data) -> std::optional<std::string> {
+              .decode = [](std::span<const u8> data) -> std::optional<std::string> {
                   // do this here so it's not called every .get() and .set()
                   return std::string(data.begin(), data.end());
               },
