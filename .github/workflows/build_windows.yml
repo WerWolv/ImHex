@@ -181,7 +181,7 @@ jobs:
         set -x
         echo "NoGPU version Powered by Mesa 3D : https://fdossena.com/?p=mesa%2Findex.frag" > build/install/MESA.md
         if curl --connect-timeout 30 --retry 5 --retry-delay 2 --retry-max-time 120 \
-          https://downloads.fdossena.com/geth.php?r=mesa64-latest -L -o mesa.7z; then
+          https://download.werwolv.net/mesa/MesaForWindows-x64-latest.7z -L -o mesa.7z; then
           7z e mesa.7z
           mv opengl32.dll build/install
         else
