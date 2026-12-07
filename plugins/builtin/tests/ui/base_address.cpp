@@ -202,6 +202,41 @@ namespace hex::plugin::builtin {
         IM_CHECK(saved.isValid() && saved.readVector() == std::vector<u8>({ 0x11, 0xA5, 0x33 }));
     };
 
+    IMGUI_TEST_SEQUENCE("Hex Editor", "Undo and redo an edit after rebasing", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const TestFiles files;
+        const std::vector<u8> original = { 0x11, 0x22, 0x33 };
+        const std::vector<u8> edited = { 0x11, 0xA5, 0x33 };
+        const auto path = files.create("rebase-after-edit.bin", original);
+        auto *provider = openFileByInjectedDrop(ctx, path);
+        IM_CHECK(provider != nullptr && provider->isWritable());
+        IM_CHECK(provider->getBaseAddress() == 0);
+
+        ctx->SetRef("###hex.builtin.view.hex_editor.name");
+        ctx->ItemDoubleClick("**/hex-byte-1", ImGuiTestOpFlags_NoCheckHoveredId);
+        ctx->KeyChars("A5");
+        IM_CHECK(hasBytes(*provider, edited));
+
+        // End the auto-advanced edit before changing the displayed addresses.
+        ctx->ItemClick("**/hex-byte-0", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoCheckHoveredId);
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.set_base"_lang);
+        ctx->SetRef("##hex.builtin.view.hex_editor.menu.edit.set_base");
+        ctx->ItemClick("##base_address_input");
+        ctx->KeyCharsReplace("1000");
+        ctx->ItemClick("hex.ui.common.set"_lang.get());
+        IM_CHECK(provider->getBaseAddress() == 0x1000);
+        IM_CHECK(hasBytes(*provider, edited));
+
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.undo"_lang);
+        IM_CHECK(hasBytes(*provider, original));
+        clickMenu(ctx, "hex.builtin.menu.edit"_lang, "hex.builtin.view.hex_editor.menu.edit.redo"_lang);
+        IM_CHECK(hasBytes(*provider, edited));
+
+        clickMenu(ctx, "hex.builtin.menu.file"_lang, "hex.builtin.view.hex_editor.menu.file.save"_lang);
+        closeFile(ctx);
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+    };
+
     IMGUI_TEST_SEQUENCE("Hex Editor", "Remove with a base address", ctx) {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const TestFiles files;
