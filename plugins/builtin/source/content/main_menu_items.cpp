@@ -467,19 +467,19 @@ namespace hex::plugin::builtin {
 
             /* IPS */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.ips"_unlocalized }, ICON_VS_GIT_PULL_REQUEST_NEW_CHANGES, 5150,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     importIPSPatch,
                                                     noRunningTaskAndWritableProvider);
 
             /* IPS32 */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.ips32"_unlocalized }, ICON_VS_GIT_PULL_REQUEST_NEW_CHANGES, 5200,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     importIPS32Patch,
                                                     noRunningTaskAndWritableProvider);
 
             /* Modified File */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.modified_file"_unlocalized }, ICON_VS_FILES, 5300,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     importModifiedFile,
                                                     noRunningTaskAndWritableProvider);
         }
@@ -491,13 +491,13 @@ namespace hex::plugin::builtin {
 
             /* Selection to File */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.selection_to_file"_unlocalized }, ICON_VS_FILE_BINARY, 6010,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     exportSelectionToFile,
                                                     ImHexApi::HexEditor::isSelectionValid);
 
             /* Base 64 */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.base64"_unlocalized }, ICON_VS_NOTE, 6020,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     exportBase64,
                                                     isProviderDumpable);
 
@@ -508,7 +508,7 @@ namespace hex::plugin::builtin {
 
             /* Report */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.report"_unlocalized }, ICON_VS_MARKDOWN, 6040,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     exportReport,
                                                     ImHexApi::Provider::isValid);
 
@@ -516,13 +516,13 @@ namespace hex::plugin::builtin {
 
             /* IPS */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.ips"_unlocalized }, ICON_VS_GIT_PULL_REQUEST_NEW_CHANGES, 6100,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     exportIPSPatch,
                                                     isProviderDumpable);
 
             /* IPS32 */
             ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.ips32"_unlocalized }, ICON_VS_GIT_PULL_REQUEST_NEW_CHANGES, 6150,
-                                                    Shortcut::None,
+                                                    ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
                                                     exportIPS32Patch,
                                                     isProviderDumpable);
         }
@@ -615,7 +615,7 @@ namespace hex::plugin::builtin {
 
         ContentRegistry::UserInterface::addMenuItemSubMenu({ "hex.builtin.menu.workspace"_unlocalized, "hex.builtin.menu.workspace.layout"_unlocalized }, ICON_VS_LAYOUT, 1050, []{}, ImHexApi::Provider::isValid);
 
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.workspace"_unlocalized, "hex.builtin.menu.workspace.layout"_unlocalized, "hex.builtin.menu.workspace.layout.save"_unlocalized }, 1100, Shortcut::None, [] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.workspace"_unlocalized, "hex.builtin.menu.workspace.layout"_unlocalized, "hex.builtin.menu.workspace.layout.save"_unlocalized }, 1100, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [] {
             ui::PopupTextInput::open("hex.builtin.popup.save_layout.title"_unlocalized, "hex.builtin.popup.save_layout.desc"_unlocalized, [](const std::string &name) {
                 LayoutManager::save(name);
             });
@@ -640,7 +640,7 @@ namespace hex::plugin::builtin {
 
             bool shiftPressed = ImGui::GetIO().KeyShift;
             for (auto &[name, path] : LayoutManager::getLayouts()) {
-                if (menu::menuItem(fmt::format("{}{}", name, shiftPressed ? " " ICON_VS_CHROME_CLOSE : "").c_str(), Shortcut::None, false, ImHexApi::Provider::isValid())) {
+                if (menu::menuItem(fmt::format("{}{}", name, shiftPressed ? " " ICON_VS_CHROME_CLOSE : "").c_str(), ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, false, ImHexApi::Provider::isValid())) {
                     if (shiftPressed) {
                         LayoutManager::removeLayout(name);
                         break;
@@ -659,7 +659,7 @@ namespace hex::plugin::builtin {
 
         ContentRegistry::UserInterface::addMenuItemSeparator({ "hex.builtin.menu.workspace"_unlocalized }, 3000);
 
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.workspace"_unlocalized, "hex.builtin.menu.workspace.create"_unlocalized }, ICON_VS_ADD, 3100, Shortcut::None, [] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.workspace"_unlocalized, "hex.builtin.menu.workspace.create"_unlocalized }, ICON_VS_ADD, 3100, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [] {
             ui::PopupTextInput::open("hex.builtin.popup.create_workspace.title"_unlocalized, "hex.builtin.popup.create_workspace.desc"_unlocalized, [](const std::string &name) {
                 WorkspaceManager::createWorkspace(name);
             });
