@@ -381,9 +381,9 @@ namespace hex::ui {
                 auto coords = foldedToUnfoldedCoords(Coordinates(lindex, column));
                 auto colIndex = lineCoordsIndex(coords);
                 if (!m_useSpacesForTabs && Flags(m_unfoldedLines[coords.m_line].m_flags[colIndex]).m_tabCommentDirectiveFlags.isTabStart()) {
-                    i32 col = m_unfoldedLines[coords.m_line].m_flags.find_first_not_of(std::to_underlying(Line::TabCommentDirectiveValues::TabFiller), coords.m_column + 1);
-                    if (col != (i32) std::string::npos)
-                        m_state.m_cursorPosition = {coords.m_line, col};
+                    std::string::size_type col = m_unfoldedLines[coords.m_line].m_flags.find_first_not_of(std::to_underlying(Line::TabCommentDirectiveValues::TabFiller), coords.m_column + 1);
+                    if (col != std::string::npos)
+                        m_state.m_cursorPosition = {coords.m_line, static_cast<i32>(col)};
                     else
                         m_state.m_cursorPosition = {coords.m_line, lineMaxColumn};
                 } else

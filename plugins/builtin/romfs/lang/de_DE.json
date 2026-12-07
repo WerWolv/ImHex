@@ -814,8 +814,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "Vorheriges finden",
     "hex.builtin.view.pattern_editor.menu.replace": "Ersetzen...",
     "hex.builtin.view.pattern_editor.menu.replace_all": "Alle ersetzen",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "Nächstes ersetzen",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "Vorheriges ersetzen",
     "hex.builtin.view.pattern_editor.name": "Pattern Editor",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "Definiere globale Variablen mit dem 'in' oder 'out' Spezifikationssymbol damit diese hier auftauchen.",
     "hex.builtin.view.pattern_editor.no_results": "keine Resultate",

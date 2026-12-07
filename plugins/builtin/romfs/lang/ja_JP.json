@@ -808,8 +808,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "",
     "hex.builtin.view.pattern_editor.menu.replace": "",
     "hex.builtin.view.pattern_editor.menu.replace_all": "",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "",
     "hex.builtin.view.pattern_editor.name": "パターンエディタ",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "グローバル変数に 'in' または 'out' を指定して、ここに表示されるように定義してください。",
     "hex.builtin.view.pattern_editor.no_results": "",

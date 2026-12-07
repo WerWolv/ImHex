@@ -886,8 +886,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "Znajdź poprzedni",
     "hex.builtin.view.pattern_editor.menu.goto_line": "Idź do linii...",
     "hex.builtin.view.pattern_editor.menu.replace": "Zamień...",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "Zamień następny",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "Zamień poprzedni",
     "hex.builtin.view.pattern_editor.menu.replace_all": "Zamień wszystkie",
     "hex.builtin.view.pattern_editor.name": "Pattern edytor",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "Zdefiniuj niektóre zmienne globalne ze specyfikatorem 'in' lub 'out' aby pojawiły się tutaj.",
