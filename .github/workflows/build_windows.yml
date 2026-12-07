@@ -249,7 +249,10 @@ jobs:
 
       - name: ⬇️ Install dependencies
         run: |
-          cp dist/vcpkg.json vcpkg.json
+          # GMP 6.3.0#5 fixes the MSYS2 Autoconf download used for Nettle.
+          $manifest = Get-Content dist/vcpkg.json -Raw | ConvertFrom-Json -AsHashtable
+          $manifest.overrides = @(@{ name = 'gmp'; version = '6.3.0#5' })
+          $manifest | ConvertTo-Json -Depth 10 | Set-Content vcpkg.json
 
       - name: ⬇️ Install CMake and Ninja
         uses: lukka/get-cmake@v4.5.1
@@ -257,7 +260,7 @@ jobs:
       - name: 📦 Install vcpkg
         uses: friendlyanon/setup-vcpkg@v1
         with:
-          committish: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          committish: 37bb045f3c7a747d3e5d1c13b6fe6a0aec4b5d00
           cache-key: vcpkg-${{matrix.runner_os}}-${{github.sha}}
           cache-restore-keys: |
             vcpkg-${{matrix.runner_os}}-
@@ -287,6 +290,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache                                        `
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache                                      `
             -DCMAKE_INSTALL_PREFIX="$(Join-Path $PWD 'install')"                      `
+            -DVCPKG_MANIFEST_DIR="$PWD"                                                `
             -DVCPKG_TARGET_TRIPLET="${{ matrix.vcpkg_triplet }}"                      `
             -DVCPKG_OVERLAY_TRIPLETS="$(Join-Path $PWD 'dist/msvc/vcpkg-triplets')"  `
             -DIMHEX_GENERATE_PACKAGE=ON                                               `
