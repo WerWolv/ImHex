@@ -808,8 +808,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "",
     "hex.builtin.view.pattern_editor.menu.replace": "",
     "hex.builtin.view.pattern_editor.menu.replace_all": "",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "",
     "hex.builtin.view.pattern_editor.name": "模式編輯器",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "Define some global variables with the 'in' or 'out' specifier for them to appear here.",
     "hex.builtin.view.pattern_editor.no_results": "",

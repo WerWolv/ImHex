@@ -5,7 +5,7 @@
 #include <fonts/fonts.hpp>
 #endif
 #include <algorithm>
-#include <hex/helpers/logger.hpp>
+#include <numeric>
 
 namespace hex::ui {
 
@@ -41,7 +41,7 @@ namespace hex::ui {
     }
 
     i32 Line::leadingSpacesCount(i32 index) {
-        if (!size() || (Flags(m_flags[0]).m_commentDirectiveFlags.m_value == CommentDirectiveValues::DirectiveDeactivated))
+        if (!size() || (Flags(m_flags[0]).m_tabCommentDirectiveFlags.m_value == TabCommentDirectiveValues::DirectiveDeactivated))
             return 0;
         return TextEditor::stringLeadingSpacesCount(m_chars, index);
     }
@@ -52,9 +52,17 @@ namespace hex::ui {
         i32 limit = str.size();
         if (!limit || !lineColumn) return 0;
 
+        i32 lastNewLine = 0;
         i32 index;
         i32 count;
-        for (index = 0, count = 0; index < limit && count < lineColumn; index += TextEditor::utf8CharLength(str[index]), count++);
+        for (index = 0, count = 0; index < limit && count < lineColumn; count++) {
+            auto ch = str[index];
+            index += TextEditor::utf8CharLength(ch);
+            if (ch == '\n')
+                lastNewLine = index;
+            if (ch == '\t')
+                count += (m_tabSize - ((index - lastNewLine) % m_tabSize));
+        }
 
         return index;
     }
@@ -69,9 +77,17 @@ namespace hex::ui {
         limit = std::max(0, limit);
         if (!limit) return 0;
 
+        i32 lastNewLine = 0;
         i32 index;
         i32 count;
-        for (index = 0, count = 0; index < limit; index += TextEditor::utf8CharLength(str[index]), count++);
+        for (index = 0, count = 0; index < limit; count++) {
+            auto ch = str[index];
+            index += TextEditor::utf8CharLength(ch);
+            if (ch == '\n')
+                lastNewLine = index;
+            if (ch == '\t')
+                count += (m_tabSize - ((index - lastNewLine) % m_tabSize));
+        }
 
         return count;
     }
@@ -224,7 +240,7 @@ namespace hex::ui {
             return result;
 
         if (lineIndex < 0 ||  lineIndex >= m_lines.size())
-                return Invalid;
+            return Invalid;
 
 
         result.m_line = lineIndex;
@@ -255,6 +271,22 @@ namespace hex::ui {
         if (local.x > maxX)
             return Invalid;
 
+        return m_lines.avoidTabFiller(result);
+    }
+
+    Coordinates Lines::avoidTabFiller(const Coordinates &from) {
+        auto colIndex = lineCoordsIndex(from);
+        auto &lineFlags = m_unfoldedLines[from.m_line].m_flags;
+        Coordinates result = from;
+        if (!m_useSpacesForTabs && Flags(lineFlags[colIndex]).m_tabCommentDirectiveFlags.isTabCont()) {
+            if (colIndex == lineMaxColumn(from.m_line) || !Flags(lineFlags[colIndex + 1]).m_tabCommentDirectiveFlags.isTabCont())
+                result.m_column += 1;
+            else {
+                auto idx = lineFlags.rfind(std::to_underlying(TabCommentDirectiveValues::TabStart), colIndex);
+                if (idx != std::string::npos)
+                    result.m_column = idx;
+            }
+        }
         return result;
     }
 
@@ -290,7 +322,7 @@ namespace hex::ui {
         return result;
     }
 
-    bool TextEditor::testFoldMaps(Range toTest) {
+ /*   bool TextEditor::testFoldMaps(Range toTest) {
         bool result = true;
 
         for (auto data = toTest.getStart(); data <= toTest.getEnd(); data = nextCoordinate(data)) {
@@ -303,7 +335,7 @@ namespace hex::ui {
             }
         }
         return result;
-    }
+    }*/
 
     Coordinates Lines::stringIndexCoords(i32 strIndex, const std::string &input) {
         if (strIndex < 0 || strIndex > (i32) input.size())
@@ -326,6 +358,51 @@ namespace hex::ui {
             result += lines[lineIndex].size() + 1;
 
         result += stringByteCount(lines[coords.m_line], coords.m_column);
+        return result;
+    }
+
+    Coordinates Lines::sourceIndexCoords(i32 strIndex) {
+        std::string input = getText();
+        return stringIndexCoords(strIndex, input);
+    }
+
+    TextEditor::Range Lines::selectionIndexCoords(i32 startIndex, i32 size) {
+        std::string input = getText(Line::LinePart::TabbedChars);
+        if (startIndex < 0 || (startIndex + size) > (i32) input.size())
+            return {lineCoordinates( 0, 0), lineCoordinates( 0, 0)};
+        std::string str = input.substr(0, startIndex);
+        std::string str2 = input.substr(startIndex, size);
+        auto line = std::count(str.begin(), str.end(), '\n');
+        auto index = str.find_last_of('\n');
+        str = str.substr(index + 1);
+        auto col = stringCharacterCount(str);
+        auto start = lineCoordinates(line, col);
+        auto addedLines = std::count(str2.begin(), str2.end(), '\n');
+        if (addedLines > 0) {
+            index = str2.find_last_of('\n');
+            str2 = str2.substr(index + 1);
+            col = stringCharacterCount(str2);
+            return {start, lineCoordinates(line + addedLines, col)};
+        } else {
+            col += stringCharacterCount(str2);
+            return {start, lineCoordinates(line, col)};
+        }
+    }
+
+    i32 Lines::sourceCoordsIndex(const Coordinates &coordinates) {
+        //std::string input = getText();
+        i32 result = 0;
+        if (coordinates.m_line < 0 || coordinates.m_line >= size())
+            return 0;
+        if (coordinates.m_line > 0) {
+            result = std::accumulate(
+                    m_unfoldedLines.begin(), m_unfoldedLines.begin() + coordinates.m_line, 0,
+                    [](int sum, const Line &line) {
+                        return sum + line.size(Line::LinePart::TabbedChars) + 1;
+                    }
+            );
+        }
+        result += lineCoordsIndex(coordinates);
         return result;
     }
 

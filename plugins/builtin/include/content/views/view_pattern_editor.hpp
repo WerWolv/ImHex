@@ -136,6 +136,8 @@ namespace hex::plugin::builtin {
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.auto_indent"> m_autoIndent = true;
         ContentRegistry::Settings::SettingsVariable<int, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.tab_size"> m_tabSize = 4;
         ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.auto_complete_delimiters"> m_autocompleteDelimiters = true;
+        ContentRegistry::Settings::SettingsVariable<bool, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.use_spaces_for_tabs"> m_useSpacesForTabs = true;
+        ContentRegistry::Settings::SettingsVariable<int, "hex.builtin.setting.pattern_editor", "hex.builtin.setting.pattern_editor.find_count_limit"> m_maxFindCount = 9999;
 
         PerProvider<ui::VisualizerDrawer> m_visualizerDrawer;
         bool m_tooltipJustOpened = false;
@@ -223,6 +225,7 @@ namespace hex::plugin::builtin {
         void appendEditorText(const std::string &text);
         void appendVariable(const std::string &type);
         void appendArray(const std::string &type, size_t size);
+        bool areShortcutKeysPressed(const Shortcut &shortcut);
     };
 
 }

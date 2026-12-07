@@ -851,8 +851,6 @@
     "hex.builtin.view.pattern_editor.menu.find_next": "Найти далее",
     "hex.builtin.view.pattern_editor.menu.find_previous": "Найти ранее",
     "hex.builtin.view.pattern_editor.menu.replace": "Заменить",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "Заменить далее",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "Заменить ранее",
     "hex.builtin.view.pattern_editor.menu.replace_all": "Заменить все",
     "hex.builtin.view.pattern_editor.name": "Редактор шаблонов",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "Определите глобальные переменные с 'in' или 'out' параметром для отображения здесь.",

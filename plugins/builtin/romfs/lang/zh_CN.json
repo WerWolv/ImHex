@@ -889,8 +889,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "查找上一个",
     "hex.builtin.view.pattern_editor.menu.goto_line": "跳转到行...",
     "hex.builtin.view.pattern_editor.menu.replace": "替换",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "替换下一个",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "替换上一个",
     "hex.builtin.view.pattern_editor.menu.replace_all": "全部替换",
     "hex.builtin.view.pattern_editor.name": "模式编辑器",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "使用 'in' 或 'out' 修饰符定义一些全局变量，以使它们出现在这里。",

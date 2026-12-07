@@ -808,8 +808,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "이전 찾기",
     "hex.builtin.view.pattern_editor.menu.replace": "바꾸기...",
     "hex.builtin.view.pattern_editor.menu.replace_all": "전부 바꾸기",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "다음 바꾸기",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "이전 바꾸기",
     "hex.builtin.view.pattern_editor.name": "패턴 편집기",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "'in' 또는 'out' 지정자를 사용하여 이곳에 나타날 일부 전역 변수를 정의합니다.",
     "hex.builtin.view.pattern_editor.no_results": "결과 없음",

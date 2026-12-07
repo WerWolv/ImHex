@@ -808,8 +808,6 @@
     "hex.builtin.view.pattern_editor.menu.find_previous": "",
     "hex.builtin.view.pattern_editor.menu.replace": "",
     "hex.builtin.view.pattern_editor.menu.replace_all": "",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "",
     "hex.builtin.view.pattern_editor.name": "Editor de padrões",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "Defina algumas variáveis globais com o especificador 'in' ou 'out' para que elas apareçam aqui.",
     "hex.builtin.view.pattern_editor.no_results": "",

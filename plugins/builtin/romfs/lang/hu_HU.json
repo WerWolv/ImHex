@@ -818,8 +818,6 @@
     "hex.builtin.view.pattern_editor.menu.find_next": "Következő keresése",
     "hex.builtin.view.pattern_editor.menu.find_previous": "Előző keresése",
     "hex.builtin.view.pattern_editor.menu.replace": "Csere...",
-    "hex.builtin.view.pattern_editor.menu.replace_next": "Következő cserélése",
-    "hex.builtin.view.pattern_editor.menu.replace_previous": "Előző cserélése",
     "hex.builtin.view.pattern_editor.menu.replace_all": "Összes cserélése",
     "hex.builtin.view.pattern_editor.name": "Sablon szerkesztő",
     "hex.builtin.view.pattern_editor.no_in_out_vars": "Definiálj néhány globális változót az 'in' vagy 'out' utótaggal, hogy megjelenjenek itt.",

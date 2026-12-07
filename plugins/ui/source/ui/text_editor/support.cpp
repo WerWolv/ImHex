@@ -2,6 +2,7 @@
 #include <hex/helpers/logger.hpp>
 
 #include <algorithm>
+#include <boost/regex.hpp>
 
 namespace hex::ui {
     using Interval           = TextEditor::Interval;
@@ -315,7 +316,19 @@ namespace hex::ui {
         return *this;
     }
 
-    std::string::size_type Line::size() const {
+    std::string::size_type Line::size(LinePart part) const {
+        if (part == LinePart::Utf8)
+            return TextEditor::stringCharacterCount(m_chars);
+        else if (part == LinePart::TabbedChars)
+            return TextEditor::stringCharacterCount(replaceSpacesWithTabs());
+        else if (part == LinePart::Colors)
+            return m_colors.size();
+        else if (part == LinePart::Flags)
+            return m_flags.size();
+        else if (part == LinePart::DelimiterFlags)
+            return m_flags.size();
+        else if (part == LinePart::TabCommentDirectiveFlags)
+            return m_flags.size();
         return m_chars.size();
     }
 
@@ -468,12 +481,15 @@ namespace hex::ui {
             }
             return result;
         }
-        if (part == LinePart::CommentDirectiveFlags) {
+        if (part == LinePart::TabCommentDirectiveFlags) {
             std::string result;
             for (char f : m_flags) {
                result.push_back(f & mask);
             }
             return result;
+        }
+        if (part == LinePart::TabbedChars) {
+            return replaceSpacesWithTabs();
         }
 
         return "";
@@ -851,167 +867,217 @@ namespace hex::ui {
         i32 matchedLineSize = m_unfoldedLines[matchedCoords.m_line].size();
         if (nearCoords.m_column >= nearLineSize || matchedCoords.m_column >= matchedLineSize)
             return false;
-        Flags nearFlag(m_unfoldedLines[nearCoords.m_line].m_flags[nearCoords.m_column]);
-        Flags matchedFlag(m_unfoldedLines[matchedCoords.m_line].m_flags[matchedCoords.m_column]);
+        auto nearColIndex = lineCoordsIndex(nearCoords);
+        auto matchedColIndex = lineCoordsIndex(matchedCoords);
+        Flags nearFlag(m_unfoldedLines[nearCoords.m_line].m_flags[nearColIndex]);
+        Flags matchedFlag(m_unfoldedLines[matchedCoords.m_line].m_flags[matchedColIndex]);
         return nearFlag.operator u8() == static_cast<u8>(Line::DelimiterValues::EndClosedNotActionable) && matchedFlag.operator u8() == static_cast<u8>(Line::DelimiterValues::EndClosedNotActionable);
     }
 
-    // the index here is array index so zero based
-    void FindReplaceHandler::selectFound(Lines *lines, i32 found) {
-        if (found < 0 || found >= (i64) m_matches.size())
+    void FindReplaceHandler::selectFound(i32 found, bool toRender) {
+        auto byteIndex = m_matches[found].byteIndex;
+        auto length = m_matches[found].length;
+        m_lines->setSelection(m_lines->selectionIndexCoords(byteIndex, length));
+        m_lines->setCursorPosition();
+
+        if (toRender) {
+            m_lines->setUnfoldIfNeeded(true);
+            m_lines->ensureSelectionNotFolded();
+            m_lines->ensureCursorVisible();
+        }
+    }
+
+    void FindReplaceHandler::exclude() {
+        if (m_dirty) {
+            auto errorCode = static_cast<i32>(findAllMatches());
+            if (errorCode <= 0)
+                return;
+        }
+        i32 count = m_matches.size();
+
+        if (count == 0) {
             return;
-        lines->setSelection(m_matches[found].m_selection);
-        lines->setUnfoldIfNeeded(true);
-        lines->setCursorPosition();
-        lines->ensureSelectionNotFolded();
-        lines->ensureCursorVisible();
+        }
+        if (m_currentIndex < -count || m_currentIndex >= count)
+            m_currentIndex = m_currentIndex % count;
+        auto byteIndex = m_matches[m_currentIndex].byteIndex;
+        auto length = m_matches[m_currentIndex].length;
+        auto selIdxCoords = m_lines->selectionIndexCoords(byteIndex, length);
+        if (m_lines->getSelection() == selIdxCoords) {
+            m_matches[m_currentIndex].excluded = true;
+            m_excludedMatches.push_back({m_matches[m_currentIndex], m_currentIndex});
+        }
+    }
+
+    void FindReplaceHandler::include() {
+        if (m_dirty) {
+            auto errorCode = static_cast<i32>(findAllMatches());
+            if (errorCode <= 0)
+                return;
+        }
+        i32 count = m_matches.size();
+
+        if (count == 0) {
+            return;
+        }
+        if (m_excludedMatches.m_entries.empty())
+            return;
+        if (m_currentIndex < -count || m_currentIndex >= count)
+            m_currentIndex = m_currentIndex % count;
+        auto byteIndex = m_matches[m_currentIndex].byteIndex;
+        auto length = m_matches[m_currentIndex].length;
+        if (!m_matches[m_currentIndex].excluded)
+            return;
+        auto selIdxCoords = m_lines->selectionIndexCoords(byteIndex, length);
+        if (m_lines->getSelection() == selIdxCoords) {
+            ExcludedMatch excludedMatch{m_matches[m_currentIndex], m_currentIndex};
+            auto it = std::find(m_excludedMatches.m_entries.begin(), m_excludedMatches.m_entries.end(), excludedMatch);
+            if (it != m_excludedMatches.m_entries.end()) {
+                m_matches[m_currentIndex].excluded = false;
+                m_excludedMatches.m_entries.erase(it);
+            }
+        }
     }
 
 // The returned index is shown in the form
 //  'index of count' so 1 based
-    u32 FindReplaceHandler::findMatch(Lines *lines, i32 index) {
-
-        if (lines->m_textChanged || m_optionsChanged) {
-            std::string findWord = getFindWord();
-            if (findWord.empty())
-                return 0;
-            resetMatches();
-            findAllMatches(lines, findWord);
+    i32 FindReplaceHandler::findMatch(bool toReplace) {
+        if (m_dirty) {
+            auto errorCode = static_cast<i32>(findAllMatches());
+            if (errorCode <= 0)
+                return errorCode;
         }
-        Coordinates targetPos = lines->m_state.m_cursorPosition;
         i32 count = m_matches.size();
 
-        if (count == 0) {
-            lines->setCursorPosition(targetPos, true);
-            return 0;
-        }
-
-        if (lines->hasSelection()) {
-            i32 matchIndex = 0;
-            for (i32 i = 0; i < count; i++) {
-                if (m_matches[i].m_selection == lines->m_state.m_selection) {
-                    matchIndex = i;
-                    break;
-                }
-            }
-            if (matchIndex >= 0 && matchIndex < count) {
-                while (matchIndex + index < 0)
-                    index += count;
-                auto rem = (matchIndex + index) % count;
-                selectFound(lines, rem);
-                return rem + 1;
-            }
-        }
-        targetPos = index > 0 ? lines->m_state.m_selection.m_end : (index < 0 ? lines->m_state.m_selection.m_start : lines->m_state.m_selection.m_start + lines->lineCoordinates( 0, 1));
-
-
-        if (index >= 0) {
-            for (i32 i = 0; i < count; i++) {
-                if (targetPos <= m_matches[i].m_selection.m_start) {
-                    selectFound(lines, i);
-                    return i + 1;
-                }
-            }
-            selectFound(lines, 0);
-            return 1;
-        } else {
-            for (i32 i = count - 1; i >= 0; i--) {
-                if (targetPos >= m_matches[i].m_selection.m_end) {
-                    selectFound(lines, i);
-                    return i + 1;
-                }
-            }
-            selectFound(lines, count - 1);
-            return count;
-        }
-    }
-
-// returns 1 based index
-    u32 FindReplaceHandler::findPosition(Lines *lines, Coordinates pos, bool isNext) {
-        if (lines->m_textChanged || m_optionsChanged) {
-            std::string findWord = getFindWord();
-            if (findWord.empty())
-                return 0;
-            resetMatches();
-            findAllMatches(lines, findWord);
-        }
-
-        i32 count = m_matches.size();
         if (count == 0)
-            return 0;
-        if (isNext) {
-            for (i32 i = 0; i < count; i++) {
-                auto interval = Range(m_matches[i == 0 ? count - 1 : i - 1].m_selection.m_end,m_matches[i].m_selection.m_end);
-                if (interval.contains(pos))
-                    return i + 1;
-            }
+            return static_cast<i32>(m_lastError);
+
+        if (m_currentIndex < -count || m_currentIndex >= count)
+            m_currentIndex = m_currentIndex % count;
+
+        auto byteIndex = m_matches[m_currentIndex].byteIndex;
+        auto length = m_matches[m_currentIndex].length;
+        if (m_lines->getSelection() == m_lines->selectionIndexCoords(byteIndex, length)) {
+            if (!toReplace)
+                m_currentIndex = (m_currentIndex + (m_forward ? 1 : -1) + count) % count;
+            selectFound(m_currentIndex);
+            return m_currentIndex + 1;
+
         } else {
-            for (i32 i = 0; i < count; i++) {
-                auto interval = Range(m_matches[i == 0 ? count - 1 : i - 1].m_selection.m_start,m_matches[i].m_selection.m_start);
-                if (interval.contains(pos, Include::Start))
-                    return i == 0 ? count : i;
+            Coordinates targetPos;
+            if (m_lines->hasSelection())
+                targetPos = m_forward ? m_lines->m_state.m_selection.m_end :  m_lines->m_state.m_selection.m_start;
+            else
+                targetPos = m_lines->m_state.m_cursorPosition;
+
+            i64 targetByteIndex = m_lines->sourceCoordsIndex(targetPos);
+            if (m_forward) {
+                if (targetByteIndex > m_matches[count - 1].byteIndex) {
+                    selectFound(0);
+                    m_currentIndex = 0;
+                    return 1;
+                }
+                for (i32 i = 0; i < count; i++) {
+                    if (targetByteIndex <= m_matches[i].byteIndex) {
+                        selectFound(i);
+                        m_currentIndex = i;
+                        return i + 1;
+                    }
+                }
+            } else {
+                if (targetByteIndex <= m_matches[0].byteIndex) {
+                    selectFound(count - 1);
+                    m_currentIndex = count - 1;
+                    return count;
+                }
+                for (i32 i = count - 1; i >= 0; i--) {
+                    if (targetByteIndex > m_matches[i].byteIndex) {
+                        selectFound(i);
+                        m_currentIndex = i;
+                        return i + 1;
+                    }
+                }
             }
+            return 0;
         }
-        return 0;
     }
 
-// Create a string that escapes special characters
-// and separate word from non word
-    std::string make_wholeWord(const std::string &s) {
+    std::string escapeMetaChars(const std::string &s) {
         static const char metacharacters[] = R"(\.^$-+()[]{}|?*)";
         std::string out;
         out.reserve(s.size());
         if (s.empty())
             return {};
-        out.push_back('#');
-        out.push_back('\\');
-        out.push_back('b');
         for (auto ch: s) {
             if (strchr(metacharacters, ch))
                 out.push_back('\\');
             out.push_back(ch);
         }
-        out.push_back('\\');
-        out.push_back('b');
         return out;
     }
 
-    void FindReplaceHandler::setFindWord(Lines *lines, const std::string &findWord) {
-        if (findWord != m_findWord) {
-            findAllMatches(lines, findWord);
-            m_findWord = findWord;
-        }
+// Create a string that escapes special characters
+// and separate word from non word
+    std::string make_wholeWord(const std::string &s) {
+        if (s.empty())
+            return {};
+        std::string out = "\\b" + s + "\\b";
+        return out;
     }
 
-    void FindReplaceHandler::setMatchCase(Lines *lines, bool matchCase) {
+    std::string setCaseInsensitive(const std::string &s) {
+        if (s.empty())
+            return {};
+        std::string out = "(?i)" + s;
+        return out;
+    }
+
+    bool FindReplaceHandler::setFindWord(const std::string &findWord) {
+        if (findWord != m_findWord) {
+            markDirty();
+            m_findWord = findWord;
+            return true;
+        }
+        return false;
+    }
+
+    bool FindReplaceHandler::setReplaceWord(const std::string &replaceWord) {
+        if (replaceWord != m_replaceWord) {
+            markDirty();
+            m_replaceWord = replaceWord;
+            return true;
+        }
+        return false;
+    }
+
+    bool FindReplaceHandler::setMatchCase(bool matchCase) {
         if (matchCase != m_matchCase) {
             m_matchCase = matchCase;
-            m_optionsChanged = true;
-            findAllMatches(lines, m_findWord);
+            markDirty();
+            return true;
         }
+        return false;
     }
 
-    void FindReplaceHandler::setWholeWord(Lines *lines, bool wholeWord) {
+    bool FindReplaceHandler::setWholeWord(bool wholeWord) {
         if (wholeWord != m_wholeWord) {
             m_wholeWord = wholeWord;
-            m_optionsChanged = true;
-            findAllMatches(lines, m_findWord);
+            markDirty();
+            return true;
         }
+        return false;
     }
 
 
-    void FindReplaceHandler::setFindRegEx(Lines *lines, bool findRegEx) {
+    bool FindReplaceHandler::setFindRegEx(bool findRegEx) {
         if (findRegEx != m_findRegEx) {
             m_findRegEx = findRegEx;
-            m_optionsChanged = true;
-            findAllMatches(lines, m_findWord);
+            markDirty();
+            return true;
         }
+        return false;
     }
 
-    void FindReplaceHandler::resetMatches() {
-        m_matches.clear();
-        m_findWord = "";
-    }
 /*
     void TextEditor::computeLPSArray(const std::string &pattern, std::vector<i32> & lps) {
         i32 length = 0; // length of the previous longest prefix suffix
@@ -1065,179 +1131,210 @@ namespace hex::ui {
     }*/
 
 // Performs actual search to fill mMatches
-    bool FindReplaceHandler::findNext(Lines *lines, u64 &byteIndex) {
+    TextEditor::FindReplaceHandler::ErrorCode FindReplaceHandler::search(const std::string &needle,const std::string &haystack) {
+        if (needle.empty())
+            return ErrorCode::EmptyFindWord;
 
-        u64 matchBytes = m_findWord.size();
+        if (haystack.empty())
+            return ErrorCode::NothingToSearch;
 
-        std::string wordLower = m_findWord;
-        if (!getMatchCase())
-            std::transform(wordLower.begin(), wordLower.end(), wordLower.begin(), ::tolower);
+        i64 targetByteIndex;
+        if (m_lines->hasSelection())
+            targetByteIndex = m_lines->sourceCoordsIndex(m_forward ? m_lines->m_state.m_selection.m_start :  m_lines->m_state.m_selection.m_end);
+        else
+            targetByteIndex = m_lines->sourceCoordsIndex(m_lines->m_state.m_cursorPosition);
 
-        std::string textSrc = lines->getText();
-        if (!getMatchCase())
-            std::transform(textSrc.begin(), textSrc.end(), textSrc.begin(), ::tolower);
-
-        u64 textLoc;
-        // TODO: use regexp find iterator in all cases
-        //  to find all matches for FindAllMatches.
-        //  That should make things faster (no need
-        //  to call FindNext many times) and remove
-        //  clunky match case code
-        if (getWholeWord() || getFindRegEx()) {
-            std::regex regularExpression;
-            if (getFindRegEx()) {
-                try {
-                    regularExpression.assign(wordLower);
-                } catch (const std::regex_error &e) {
-                    hex::log::error("Error in regular expression: {}", e.what());
-                    return false;
-                }
-            } else {
-                try {
-                    regularExpression.assign(make_wholeWord(wordLower));
-                } catch (const std::regex_error &e) {
-                    hex::log::error("Error in regular expression: {}", e.what());
-                    return false;
-                }
+        boost::regex regularExpression;
+        if (getFindRegEx()) {
+            try {
+                regularExpression.assign(needle);
+            } catch (const boost::regex_error &e) {
+                hex::log::error("Error in regular expression: {}", e.what());
+                return ErrorCode::InvalidRegEx;
             }
-
-            u64 pos = 0;
-            std::sregex_iterator iter = std::sregex_iterator(textSrc.begin(), textSrc.end(), regularExpression);
-            std::sregex_iterator end;
-            if (!iter->ready())
-                return false;
-            u64 firstLoc = iter->position();
-
-            if (firstLoc > byteIndex) {
-                pos = firstLoc;
-            } else {
-
-                while (iter != end) {
-                    iter++;
-                    if (pos = iter->position(); pos > byteIndex)
-                        break;
-                }
+        } else if (getWholeWord()) {
+            try {
+                if (!getMatchCase())
+                    regularExpression.assign(setCaseInsensitive(make_wholeWord(escapeMetaChars(needle))));
+                else
+                    regularExpression.assign(make_wholeWord(escapeMetaChars(needle)));
+            } catch (const boost::regex_error &e) {
+                hex::log::error("Error in regular expression: {}", e.what());
+                return ErrorCode::InvalidRegEx;
             }
-
-            if (iter == end)
-                return false;
-
-            textLoc = pos;
         } else {
-            // non regex search
-            textLoc = textSrc.find(wordLower, byteIndex);
+            try {
+                if (!getMatchCase())
+                    regularExpression.assign(setCaseInsensitive(escapeMetaChars(needle)));
+                else
+                    regularExpression.assign(escapeMetaChars(needle));
+            } catch (const boost::regex_error &e) {
+                hex::log::error("Error in regular expression: {}", e.what());
+                return ErrorCode::InvalidRegEx;
+            }
         }
-        if (textLoc == std::string::npos)
-            return false;
-        EditorState state;
-        state.m_selection = Range(lines->stringIndexCoords(textLoc, textSrc), lines->stringIndexCoords(textLoc + matchBytes, textSrc));
-        state.m_cursorPosition = state.m_selection.m_end;
-        if (!m_matches.empty() && state == m_matches.back())
-            return false;
-        m_matches.push_back(state);
-        byteIndex = textLoc + 1;
-        return true;
+
+        boost::sregex_iterator regularExpressionIterator = boost::sregex_iterator(haystack.begin(), haystack.end(), regularExpression);
+        boost::sregex_iterator end;
+
+        if (regularExpressionIterator == end)
+            return ErrorCode::NoMatches;
+        auto size = regularExpressionIterator->size();
+        m_matches.reserve(size);
+        bool foundTarget = false;
+        m_matches.push_back({false, regularExpressionIterator->position(), regularExpressionIterator->length()});
+        if (targetByteIndex <= m_matches[0].byteIndex) {
+            m_currentIndex = 0;
+            foundTarget = true;
+        }
+
+        while (true) {
+            ++regularExpressionIterator;
+            if (regularExpressionIterator == end)
+                break;
+            m_matches.push_back({false, regularExpressionIterator->position(), regularExpressionIterator->length()});
+            if (targetByteIndex <= m_matches.back().byteIndex && !foundTarget) {
+                m_currentIndex = (i32) (m_matches.size() - 1);
+                foundTarget = true;
+            }
+
+        }
+        if (targetByteIndex > m_matches.back().byteIndex && !foundTarget)
+            m_currentIndex = 0;
+        return  ErrorCode::NoError;
     }
 
-    void FindReplaceHandler::findAllMatches(Lines *lines, std::string findWord) {
+    TextEditor::FindReplaceHandler::ErrorCode FindReplaceHandler::findAllMatches() {
 
-        if (findWord.empty()) {
-            lines->ensureCursorVisible();
-            m_findWord = "";
-            m_matches.clear();
-            return;
-        }
+        if (!m_dirty)
+            return m_lastError;
 
-        if (findWord == m_findWord && !lines->m_textChanged && !m_optionsChanged)
-            return;
-
-        if (m_optionsChanged)
-            m_optionsChanged = false;
-
-        u64 byteIndex = 0;
         m_matches.clear();
-        m_findWord = findWord;
-        auto startingPos = lines->m_state.m_cursorPosition;
-        auto saveState = lines->m_state;
-        Coordinates begin = lines->lineCoordinates(0, 0);
-        lines->m_state.m_cursorPosition = begin;
+        m_lastError = search(m_findWord, m_lines->getText(Line::LinePart::TabbedChars));
 
-        if (!findNext(lines, byteIndex)) {
-            lines->m_state = saveState;
-            lines->ensureCursorVisible();
-            return;
-        }
-        EditorState state = m_matches.back();
-
-        while (state.m_cursorPosition < startingPos) {
-            if (!findNext(lines, byteIndex)) {
-                lines->m_state = saveState;
-                lines->ensureCursorVisible();
-                return;
-            }
-            state = m_matches.back();
-        }
-
-        while (findNext(lines, byteIndex));
-
-
-        lines->m_state = saveState;
-        lines->ensureCursorVisible();
+        if (static_cast<i32>(m_lastError) > 0)
+            m_dirty = false;
+        return m_lastError;
    }
 
 
-    bool FindReplaceHandler::replace(Lines *lines, bool right) {
-        if (m_matches.empty() || m_findWord == m_replaceWord || m_findWord.empty())
-            return false;
+    i32 FindReplaceHandler::replaceNext() {
+        if (m_matches.empty() )
+            return static_cast<i32>(m_lastError);
 
+        if (m_findWord.empty())
+            return static_cast<i32>(ErrorCode::EmptyFindWord);
 
-        auto &state = lines->m_state;
-        if (state.m_selection.contains(state.m_cursorPosition)) {
-            state.m_cursorPosition = state.m_selection.m_start;
-            if (lines->isStartOfLine()) {
-                state.m_cursorPosition.m_line--;
-                state.m_cursorPosition.m_column = lines->lineMaxColumn(state.m_cursorPosition.m_line);
-            } else
-                state.m_cursorPosition.m_column--;
-        }
-        i32 index = right ? 0 : -1;
-        auto matchIndex = findMatch(lines, index);
-        if (matchIndex != 0) {
+        if (m_findWord == m_replaceWord)
+            return 0;
+
+        auto state = m_lines->m_state;
+        auto matchIndex = findMatch(true);
+        if (matchIndex > 0) {
             UndoRecord u;
             u.m_before = state;
-            u.m_removedText = lines->getSelectedText();
-            u.m_removedPlace = state.m_selection.m_start;
-            lines->deleteSelection();
+            u.m_removedText = m_lines->getSelectedText();
+            u.m_removedPlace = m_lines->m_state.m_selection.m_start;
+            m_lines->deleteSelection();
             if (getFindRegEx()) {
-                std::string replacedText = std::regex_replace(lines->getText(), std::regex(m_findWord), m_replaceWord,std::regex_constants::format_first_only |std::regex_constants::format_no_copy);
+                std::string replacedText = boost::regex_replace(m_lines->getText(), boost::regex(m_findWord), m_replaceWord, boost::regex_constants::format_first_only | boost::regex_constants::format_no_copy);
                 u.m_addedText = replacedText;
             } else
                 u.m_addedText = m_replaceWord;
 
-            u.m_addedPlace = lines->lineCoordinates(lines->m_state.m_cursorPosition);
-            lines->insertText(u.m_addedText);
+            u.m_addedPlace = m_lines->lineCoordinates(m_lines->m_state.m_cursorPosition);
+            m_lines->insertText(u.m_addedText);
 
-            lines->ensureCursorVisible();
-            ImGui::SetKeyboardFocusHere(0);
+            m_lines->advance(m_lines->m_state.m_cursorPosition);
+            m_lines->setCursorPosition();
 
             u.m_after = state;
             m_undoRecords.emplace_back(std::move(u));
-            lines->m_textChanged = true;
+            m_lines->m_textChanged = true;
+            m_dirty = true;
 
-            return true;
+            return matchIndex;
         }
-        lines->m_state = state;
-        return false;
+        m_lines->m_state = state;
+        return matchIndex;
     }
 
-    bool FindReplaceHandler::replaceAll(Lines *lines) {
+    void FindReplaceHandler::resetExcludedMatches() {
+        for (auto &entry : m_matches.m_entries)
+            entry.excluded = false;
+
+        m_excludedMatches.m_entries.clear();
+    }
+
+    void FindReplaceHandler::restoreExcludedMatches() {
+        for (auto &entry: m_excludedMatches.m_entries) {
+            if (entry.index == m_matches.size()) {
+                entry = {m_matches[entry.index-1], entry.index-1};
+                m_matches[entry.index].excluded = true;
+                continue;
+            }
+            auto &match = m_matches[entry.index];
+            if (match.byteIndex != entry.byteIndex || match.length != entry.length) {
+                entry = {m_matches[entry.index-1], entry.index-1};
+                m_matches[entry.index].excluded = true;
+            } else
+                match.excluded = true;
+        }
+    }
+
+    i32 FindReplaceHandler::replace() {
+        if (m_dirty) {
+            auto errorCode = static_cast<i32>(findAllMatches());
+            if (errorCode <= 0)
+                return errorCode;
+        }
+        bool forward = m_forward;
+        m_forward = true;
+        m_undoRecords.clear();
+        replaceNext();
+        m_lines->addUndo(m_undoRecords);
+
+        auto errorCode = static_cast<i32>(findAllMatches());
+        if (errorCode <= 0)
+            return errorCode;
+        restoreExcludedMatches();
+        i32 result = findMatch();
+        m_lines->ensureCursorVisible();
+        ImGui::SetKeyboardFocusHere(0);
+        m_forward = forward;
+        return result;
+    }
+
+    i32 FindReplaceHandler::replaceAll() {
+        if (m_dirty) {
+            auto errorCode = static_cast<i32>(findAllMatches());
+            if (errorCode <= 0)
+                return errorCode;
+        }
+
         u32 count = m_matches.size();
         m_undoRecords.clear();
-        for (u32 i = 0; i < count; i++)
-            replace(lines, true);
+        auto state = m_lines->m_state;
+        bool forward = m_forward;
+        m_forward = false;
+        u32 replaced = 0;
+        for (i32 index = count - 1; index >= 0; index--) {
+            if (m_matches[index].excluded)
+                continue;
+            selectFound(index, false);
+            m_currentIndex = index;
+            replaceNext();
+            replaced += 1;
+            auto errorCode = static_cast<i32>(findAllMatches());
+            if (errorCode <= 0)
+                return errorCode;
+            restoreExcludedMatches();
+        }
 
-        lines->addUndo(m_undoRecords);
-        return true;
+        m_lines->addUndo(m_undoRecords);
+        m_lines->m_state = state;
+        m_forward = forward;
+        return replaced;
     }
 
     char Lines::at(Coordinates position, Line::LinePart part, Lines::LineType type)  {
@@ -1360,7 +1457,7 @@ namespace hex::ui {
         char ch = at(position,Line::LinePart::Flags);
         i32 lineLength = m_unfoldedLines[lineIndex].size();
         Flags flag(ch);
-        if (!flag.m_commentDirectiveFlags.isComment())
+        if (!flag.m_tabCommentDirectiveFlags.isComment())
             return result;
         i32 i = lineIndex + direction;
         std::string::size_type idx = std::string::npos;
@@ -1464,6 +1561,7 @@ namespace hex::ui {
             lineIndex++;
         }
     }
+
     void TextEditor::reset()  {
         m_lines.m_unfoldedLines.resize(1);
         m_lines.m_unfoldedLines[0].clear();
@@ -1478,5 +1576,87 @@ namespace hex::ui {
         m_lines.m_globalRowMaxChanged = false;
         m_lines.m_leadingLineSpaces.clear();
         m_lines.m_lineIndentation.clear();
+    }
+
+    void Lines::replaceTabsWithSpaces(i32 lineIndex) {
+        lineIndex = mod(lineIndex, size());
+        auto &line = m_unfoldedLines[lineIndex];
+        auto idx = line.m_chars.find('\t');
+        while (idx != std::string::npos) {
+            line.erase(line.begin() + idx);
+            auto spacesToInsert = m_tabSize - (idx % m_tabSize);
+            std::string spaces(spacesToInsert, ' ');
+            if (!m_useSpacesForTabs) {
+                std::string flags = std::string(spacesToInsert, std::to_underlying(Line::TabCommentDirectiveValues::TabFiller));
+                flags[0] -= 1;
+                Line spacesLine(spaces, std::string(spacesToInsert, 0), flags);
+                line.insert(line.begin() + idx, spacesLine.begin(), spacesLine.end());
+            } else
+                line.insert(line.begin() + idx, spaces.begin(), spaces.end());
+            idx = line.m_chars.find('\t', idx + spacesToInsert);
+        }
+    }
+
+    std::string Line::replaceSpacesWithTabs() const {
+        std::string result = m_chars;
+        std::string flags = m_flags;
+        auto idx = flags.find(std::to_underlying(Line::TabCommentDirectiveValues::TabStart));
+        while (idx != std::string::npos) {
+            auto idx2 = flags.find_first_not_of(std::to_underlying(Line::TabCommentDirectiveValues::TabFiller), idx + 1);
+            if (idx2 == std::string::npos)
+                idx2 = flags.size();
+            auto tabSize = idx2 - idx;
+            result.replace(idx, tabSize, "\t");
+            flags.replace(idx, tabSize, std::to_string(std::to_underlying(Line::TabCommentDirectiveValues::TabStart)));
+            idx = flags.find(std::to_underlying(Line::TabCommentDirectiveValues::TabStart), idx + 1);
+        }
+        return result;
+    }
+
+    std::string Lines::replaceSpacesWithTabs(i32 lineIndex) {
+        lineIndex = mod(lineIndex, size());
+        auto &line = m_unfoldedLines[lineIndex];
+        return line.replaceSpacesWithTabs();
+    }
+
+    std::string Lines::preprocessText(const std::string &code) {
+        std::string result = wolv::util::replaceStrings(code, "\r\n", "\n");
+        result = wolv::util::replaceStrings(result, "\r", "\n");
+
+        return result;
+    }
+
+    void TextEditor::useSpacesForIndentation() {
+        m_tabSize = m_lines.m_tabSize;
+        m_lines.useSpacesForIndentation();
+    }
+
+    void Lines::useSpacesForIndentation() {
+        for (u32 i = 0; i < m_leadingLineSpaces.size(); i++) {
+            if (m_leadingLineSpaces[i] >= m_tabSize) {
+                auto &line = m_unfoldedLines[i];
+                i32 spacesToReplace = m_leadingLineSpaces[i] / m_tabSize * m_tabSize;
+                line.m_flags.replace(0, spacesToReplace, std::string(spacesToReplace, 0));
+            }
+        }
+    }
+
+    void TextEditor::useTabsForIndentation() {
+        m_tabSize = m_lines.m_tabSize;
+        m_lines.useTabsForIndentation();
+    }
+
+    void Lines::useTabsForIndentation() {
+        std::string tabFlags = std::string(m_tabSize, std::to_underlying(Line::TabCommentDirectiveValues::TabFiller));
+        tabFlags[0] -= 1;
+        for (u32 i = 0; i < m_leadingLineSpaces.size(); i++) {
+            if (m_leadingLineSpaces[i] >= m_tabSize) {
+                auto &line = m_unfoldedLines[i];
+                i32 spacesToReplace = m_leadingLineSpaces[i] / m_tabSize;
+                for (i32 j = 0; j < spacesToReplace; j++) {
+                    line.m_flags.replace(j * m_tabSize, m_tabSize, tabFlags);
+                }
+            }
+        }
     }
 }

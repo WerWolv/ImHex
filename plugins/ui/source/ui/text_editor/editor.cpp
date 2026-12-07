@@ -25,7 +25,6 @@ namespace hex::ui {
     using UndoAction            = TextEditor::UndoAction;
     using StringPair            = std::pair<std::string, std::string>;
 
-    FindReplaceHandler::FindReplaceHandler() : m_matchCase(false), m_wholeWord(false), m_findRegEx(false), m_optionsChanged(false) {}
 
     TextEditor::TextEditor() {
         m_lines.m_startTime = ImGui::GetTime() * 1000;
@@ -79,8 +78,8 @@ namespace hex::ui {
     }
 
 
-    std::string Lines::getText() {
-        return getRange({{0, 0}, lineCoordinates(-1, -1)});
+    std::string Lines::getText(Line::LinePart part) {
+        return getRange({{0, 0}, lineCoordinates(-1, -1)}, part);
     }
 
     void TextEditor::setText(const std::string &text, bool undo) {
@@ -90,7 +89,7 @@ namespace hex::ui {
             u.m_removedText = m_lines.getText();
             u.m_removedPlace = {0, 0};
         }
-        auto vectorString = wolv::util::splitString(text, "\n", false);
+        auto vectorString = wolv::util::splitString(m_lines.preprocessText(text), "\n", false);
         auto lineCount = vectorString.size();
         if (lineCount == 0) {
             m_lines.m_unfoldedLines.resize(1);
@@ -102,13 +101,13 @@ namespace hex::ui {
             m_lines.m_unfoldedLines.resize(lineCount);
 
             for (const auto &line: vectorString) {
-                auto maxColumn = stringCharacterCount(line);
                 auto &unfoldedLine = m_lines.m_unfoldedLines[i];
 
                 unfoldedLine.setLine(line);
+                m_lines.replaceTabsWithSpaces(i);
                 unfoldedLine.m_lineIndex = i;
                 unfoldedLine.m_colorized = false;
-                unfoldedLine.m_lineMaxColumn = maxColumn;
+                unfoldedLine.m_lineMaxColumn = stringCharacterCount(unfoldedLine.m_chars);
                 i++;
             }
         }
@@ -124,7 +123,7 @@ namespace hex::ui {
 
     // This function is deigned to be used on the console.
     void Lines::appendLine(const std::string &value) {
-        auto text = wolv::util::replaceStrings(wolv::util::preprocessText(value), "\000", ".");
+        auto text = wolv::util::replaceStrings(preprocessText(value), "\000", ".");
         if (text.empty())
             return;
 
@@ -137,7 +136,8 @@ namespace hex::ui {
     }
 
     void TextEditor::appendLine(const std::string &value) {
-        m_lines.appendLine(value);
+        m_lines.appendLine(m_lines.preprocessText(value));
+        m_lines.replaceTabsWithSpaces(m_lines.size() - 1);
         if (m_lines.m_numberOfLinesDisplayed > m_lines.size())
             m_lines.m_topRowToSet = 0;
         else
@@ -148,7 +148,8 @@ namespace hex::ui {
     void Lines::appendLines(std::vector<std::string> lines) {
         auto index = size();
         for (const auto& line : lines) {
-            m_unfoldedLines.emplace_back(line, index);
+            m_unfoldedLines.emplace_back(preprocessText(line), index);
+            replaceTabsWithSpaces(index);
             index++;
         }
         m_globalRowMaxChanged = true;
@@ -161,6 +162,7 @@ namespace hex::ui {
 
         m_globalRowMaxChanged = true;
         syncBlockEnds();
+        replaceTabsWithSpaces(index);
 
         if (isEmpty() || (index == size() && text.empty()))
             return result;
@@ -195,13 +197,24 @@ namespace hex::ui {
                 findIndentBlocksLocally(enclosing);
             else
                 findIndentBlocks();
-            stateFromFlags();
             calculateLineIndentations();
             i64 whitespaceSize = getLineIndentation(insertIndex);
             if (whitespaceSize >= 0) {
                 auto trimmedLine = line.subLine(idx);
                 line.clear();
-                line.append(std::string(whitespaceSize, ' '));
+                if (m_useSpacesForTabs)
+                    line.append(std::string(whitespaceSize, ' '));
+                else {
+                    auto spaces = whitespaceSize % m_tabSize;
+                    whitespaceSize -= spaces;
+                    std::string flags = std::string(whitespaceSize, std::to_underlying(Line::TabCommentDirectiveValues::TabFiller));
+                    for (i32 j = 0; j < whitespaceSize / m_tabSize; j++)
+                        flags[j * m_tabSize] -= 1;
+                    Line spacesLine(std::string(whitespaceSize, ' '), std::string(whitespaceSize, 0), flags);
+                    line.append(spacesLine);
+                    line.append(std::string(spaces, ' '));
+                    whitespaceSize += spaces;
+                }
                 line.append(trimmedLine);
                 m_leadingLineSpaces[insertIndex] = whitespaceSize;
             } else
@@ -232,6 +245,7 @@ namespace hex::ui {
         if (lineCount == 1) {
             cursorFinal.m_column += (i32) lines[0].size();
             firstLine.insert(start.m_column, lines[0]);
+            replaceTabsWithSpaces(start.m_line);
             firstLine.m_colorized = false;
             lines.clear();
         } else {
@@ -273,7 +287,19 @@ namespace hex::ui {
 
                     if (whitespaceSize >= 0) {
                         if (whitespaceSize > leadingSpaces) {
-                            line.insert(line.begin(), std::string(whitespaceSize - leadingSpaces, ' '));
+                            if (m_useSpacesForTabs)
+                                line.insert(line.begin(), std::string(whitespaceSize - leadingSpaces, ' '));
+                            else {
+                                line.erase(0, leadingSpaces);
+                                auto spaces = whitespaceSize % m_tabSize;
+                                whitespaceSize -= spaces;
+                                std::string flags = std::string(whitespaceSize, std::to_underlying(Line::TabCommentDirectiveValues::TabFiller));
+                                for (i32 j = 0; j < whitespaceSize / m_tabSize; j++)
+                                    flags[j * m_tabSize] -= 1;
+                                Line spacesLine(std::string(whitespaceSize, ' '), std::string(whitespaceSize, 0), flags);
+                                line.insert(line.begin(), spacesLine.begin(), spacesLine.end());
+                                line.insert(line.begin() + whitespaceSize, std::string(spaces, ' '));
+                            }
                             line.m_colorized = false;
                         } else if (whitespaceSize < leadingSpaces) {
                             line.erase(0, leadingSpaces - whitespaceSize);
@@ -317,11 +343,11 @@ namespace hex::ui {
         UndoRecord u;
         u.m_before = m_state;
         ON_SCOPE_EXIT {
-                          u.m_after = m_state;
-                          UndoRecords v;
-                          v.push_back(u);
-                          addUndo(v);
-                      };
+            u.m_after = m_state;
+            UndoRecords v;
+            v.push_back(u);
+            addUndo(v);
+        };
 
         if (hasSelection()) {
 
@@ -360,9 +386,18 @@ namespace hex::ui {
                         modified = true;
                     }
                 } else {
-                    auto spacesToInsert = m_tabSize - (start.m_column % m_tabSize);
-                    std::string spaces(spacesToInsert, ' ');
-                    line.insert(line.begin(), spaces.begin(), spaces.end());
+                    auto spacesToInsert = m_tabSize;
+                    if (!m_useSpacesForTabs) {
+                        std::string flags;
+                        flags += std::to_underlying(Line::TabCommentDirectiveValues::TabStart);
+                        if (spacesToInsert > 1)
+                            flags += std::string(spacesToInsert - 1, std::to_underlying(Line::TabCommentDirectiveValues::TabFiller));
+                        Line spaces(std::string(spacesToInsert, ' '),std::string(spacesToInsert, 0), flags);
+                        line.insert(line.begin(), spaces.begin(), spaces.end());
+                    } else {
+                        std::string spaces(spacesToInsert, ' ');
+                        line.insert(line.begin(), spaces.begin(), spaces.end());
+                    }
                     line.m_colorized = false;
                     modified = true;
                 }
@@ -405,7 +440,14 @@ namespace hex::ui {
         if (!shift) {
             auto spacesToInsert = m_tabSize - (charIndex % m_tabSize);
             std::string spaces(spacesToInsert, ' ');
-            line.insert(line.begin() + charIndex, spaces.begin(), spaces.end());
+            if (!m_useSpacesForTabs) {
+                std::string flags = std::string(spacesToInsert, std::to_underlying(Line::TabCommentDirectiveValues::TabFiller));
+                flags[0] -= 1;
+                Line spacesLine(spaces,std::string(spacesToInsert, 0), flags);
+                line.insert(line.begin() + charIndex, spacesLine.begin(), spacesLine.end());
+            } else
+                line.insert(line.begin() + charIndex, spaces.begin(), spaces.end());
+
             line.m_colorized = false;
             setCursorPosition(lineIndexCoords(coord.m_line + 1, charIndex + spacesToInsert), false);
             u.m_addedText = spaces;
@@ -444,10 +486,10 @@ namespace hex::ui {
         UndoRecord u;
 
         ON_SCOPE_EXIT {
-                          u.m_after = m_state;
-                          v.push_back(u);
-                          addUndo(v);
-                      };
+            u.m_after = m_state;
+            v.push_back(u);
+            addUndo(v);
+        };
 
         if (hasSelection()) {
             u.m_before = m_state;
@@ -458,7 +500,8 @@ namespace hex::ui {
             v.push_back(u);
             u.clear();
         }
-        auto coord = lineCoordinates(m_state.m_cursorPosition);
+        auto cursorPos = m_state.m_cursorPosition;
+        auto coord = lineCoordinates(cursorPos);
         u.m_before = m_state;
         u.m_addedPlace = coord;
 
@@ -479,6 +522,23 @@ namespace hex::ui {
         } else if (columnIndex == line.maxColumn()) {
             insertLine(coord.m_line + 1, "");
         } else {
+            Blocks toUpdateStarts;
+            Blocks toUpdateEnds;
+            for (auto block : m_codeBlocks.m_blocks) {
+                if (block.m_start.m_line == cursorPos.m_line && block.m_start >= cursorPos)
+                    toUpdateStarts.insert(block);
+                if (block.m_end.m_line == cursorPos.m_line && block.m_end >= cursorPos)
+                    toUpdateEnds.insert(block);
+            }
+            for (auto block : toUpdateStarts) {
+                Coordinates newStart = {cursorPos.m_line + 1, block.m_start.m_column - cursorPos.m_column};
+                m_codeBlocks.relocateEnd(block, newStart, true);
+            }
+            for (auto block : toUpdateEnds) {
+                Coordinates newEnd = {cursorPos.m_line + 1, block.m_end.m_column - cursorPos.m_column};
+                m_codeBlocks.relocateEnd(block, newEnd, false);
+            }
+
             auto toInsert = line.substr(columnIndex, (u64) -1);
             line.erase(line.begin() + columnIndex, (u64) -1);
             insertLine(coord.m_line + 1, toInsert);
@@ -501,8 +561,8 @@ namespace hex::ui {
         UndoRecord u;
 
         ON_SCOPE_EXIT {
-                          addUndo(v);
-                      };
+            addUndo(v);
+        };
 
         if (hasSelection()) {
             u.m_before = m_state;
@@ -587,8 +647,8 @@ namespace hex::ui {
             Range block;
             for (auto currentBlock: m_codeBlocks.m_blocks) {
                 Flags flags(at(currentBlock.m_start, Line::LinePart::Flags, LineType::Unfolded));
-                bool blockIsBlockComment = flags.m_commentDirectiveFlags.isBlockComment() && !lineClosedComment && lineClosesComment;
-                bool blockIsDeactivated = flags.m_commentDirectiveFlags.isDeactivatedDirective() && !lineContainedEndif && lineContainsEndif;
+                bool blockIsBlockComment = flags.m_tabCommentDirectiveFlags.isBlockComment() && !lineClosedComment && lineClosesComment;
+                bool blockIsDeactivated = flags.m_tabCommentDirectiveFlags.isDeactivatedDirective() && !lineContainedEndif && lineContainsEndif;
                 if (currentBlock.contains(coord) && m_codeBlocks.m_actionable.contains(currentBlock) && ((m_codeBlocks.m_actionable[currentBlock]
                                                                                                           && idx != std::string::npos && m_codeBlocks.m_delimiters[currentBlock].first[0] == s_openDelimiters[idx]) ||
                                                                                                          (!m_codeBlocks.m_actionable[currentBlock] && (blockIsBlockComment || blockIsDeactivated)))) {
@@ -689,6 +749,7 @@ namespace hex::ui {
         resetCursorBlinkTime();
         if (isEmpty() || m_readOnly)
             return;
+        i32 deleteCount = 1;
 
         UndoRecord u;
         if (undoSelectionFromState)
@@ -701,13 +762,13 @@ namespace hex::ui {
         bool indent = m_languageDefinition.m_autoIndentation;
 
         ON_SCOPE_EXIT {
-                          u.m_after = m_state;
-                          m_textChanged = true;
-                          UndoRecords v;
-                          v.push_back(u);
-                          addUndo(v);
-                          refreshSearchResults();
-                      };
+            u.m_after = m_state;
+            m_textChanged = true;
+            UndoRecords v;
+            v.push_back(u);
+            addUndo(v);
+            refreshSearchResults();
+        };
 
         if (hasSelection()) {
             u.m_removedText = getSelectedText();
@@ -719,10 +780,14 @@ namespace hex::ui {
             auto charIndex = lineCoordsIndex(pos);
             if (!indent) {
                 if (charIndex > 0) {
-                    u.m_removedText = line.substr(charIndex - 1, 1);
-                    u.m_removedPlace = lineCoordinates(pos.m_line, charIndex - 1);
-                    line.erase(line.begin() + (charIndex - 1), 1);
-                    m_state.m_cursorPosition.m_column--;
+                    if (Flags(line.m_flags[charIndex - 1]).m_tabCommentDirectiveFlags.isTabCont()) {
+                        auto idx = line.m_flags.rfind(std::to_underlying(TabCommentDirectiveValues::TabStart), charIndex - 1);
+                        deleteCount = charIndex - idx;
+                    }
+                    u.m_removedText = line.substr(charIndex - deleteCount, deleteCount);
+                    u.m_removedPlace = lineCoordinates(pos.m_line, charIndex - deleteCount);
+                    line.erase(line.begin() + (charIndex - deleteCount), deleteCount);
+                    m_state.m_cursorPosition.m_column -= deleteCount;
                     line.m_colorized = false;
                     return;
                 }
@@ -800,8 +865,15 @@ namespace hex::ui {
             } else {
                 pos.m_column -= 1;
                 i64 columnIndex = lineCoordsIndex(pos);
-                std::string charToRemove = line[columnIndex];
-                if (pos.m_column < (i32) line.size() - 1 && m_autocompleteDelimiters) {
+                if (Flags(line.m_flags[columnIndex]).m_tabCommentDirectiveFlags.isTabCont()) {
+                    auto idx = line.m_flags.rfind(std::to_underlying(TabCommentDirectiveValues::TabStart), columnIndex);
+                    deleteCount = columnIndex - idx + 1;
+                    columnIndex = idx;
+                    pos.m_column = columnIndex;
+                }
+
+                std::string charToRemove = line.m_chars.substr(columnIndex, deleteCount);
+                if (columnIndex < (i32) line.size() - 1 && m_autocompleteDelimiters) {
                     std::string charToRemoveNext = line[columnIndex + 1];
                     std::string openDelimiters = s_openDelimiters + "\"'";
                     std::string closeDelimiters = s_closeDelimiters + "\"'";
@@ -883,7 +955,6 @@ namespace hex::ui {
         auto linesToUpdate = insertOrRemoveBlockLines(lines, false);
         if (linesToUpdate != InvalidRange)
             findIndentBlocksLocally(linesToUpdate);
-        stateFromFlags();
         updateLineInfo();
         m_textChanged = true;
         m_globalRowMaxChanged = true;
@@ -985,7 +1056,7 @@ namespace hex::ui {
             u64 lastIndex = static_cast<u64>(-1);
             Flags flags(line.at(lastIndex, Line::LinePart::Flags));
             if (!isBlank(i - 1) && !trimmedChars.ends_with(';') && braces && !trimmedChars.ends_with('}') && !trimmedChars.starts_with('#') &&
-                !trimmedChars.starts_with("/") && !trimmedChars.ends_with('/') && !trimmedChars.ends_with(',') && !flags.m_commentDirectiveFlags.isSingleLineComment()) {
+                !trimmedChars.starts_with("/") && !trimmedChars.ends_with('/') && !trimmedChars.ends_with(',') && !flags.m_tabCommentDirectiveFlags.isSingleLineComment()) {
                 if (m_lineIndentation[i] == -1) {
                     m_lineIndentation[i] = indentation + 1.5;
                     i++;
@@ -1052,8 +1123,8 @@ namespace hex::ui {
         }
     }
 
-    std::string Lines::getSelectedText() {
-        return getRange(m_state.m_selection);
+    std::string Lines::getSelectedText(Line::LinePart part) {
+        return getRange(m_state.m_selection, part);
     }
 
     void Lines::indentSelection() {
@@ -1134,7 +1205,7 @@ namespace hex::ui {
 
     void TextEditor::copy() {
         if (m_lines.hasSelection()) {
-            ImGui::SetClipboardText(m_lines.getSelectedText().c_str());
+            ImGui::SetClipboardText(m_lines.getSelectedText(Line::LinePart::TabbedChars).c_str());
         } else {
             if (!m_lines.isEmpty()) {
                 std::string str;
@@ -1174,7 +1245,7 @@ namespace hex::ui {
     void Lines::paste(const char *clipText) {
         UndoRecord u;
         if (clipText != nullptr) {
-            auto clipTextStr = preprocessPattern(clipText, getTabSize());
+            auto clipTextStr = preprocessText(clipText);
             u.m_before = m_state;
 
             if (hasSelection()) {
@@ -1455,8 +1526,7 @@ namespace hex::ui {
     void Lines::refreshSearchResults() {
         std::string findWord = m_findReplaceHandler.getFindWord();
         if (!findWord.empty()) {
-            m_findReplaceHandler.resetMatches();
-            m_findReplaceHandler.findAllMatches(this, findWord);
+            m_findReplaceHandler.findAllMatches();
         }
     }
 }
