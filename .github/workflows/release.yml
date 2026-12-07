@@ -1,6 +1,3 @@
-permissions:
-  contents: write
-
 name: Release
 
 on:
@@ -16,6 +13,8 @@ on:
 
 jobs:
   release-update-repos:
+    permissions:
+      contents: read
     runs-on: ubuntu-26.04
     name: Release Update Repos
 
@@ -72,6 +71,8 @@ jobs:
           skipIfReleaseExists: true
 
   release-upload-artifacts:
+    permissions:
+      contents: write
     runs-on: ubuntu-26.04
     name: Release Upload Artifacts
     outputs:
@@ -186,6 +187,8 @@ jobs:
           files: '*'
 
   release-update-aur:
+    permissions:
+      contents: read
     name: Release update AUR package
     needs: release-upload-artifacts
     runs-on: ubuntu-26.04
@@ -217,7 +220,7 @@ jobs:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         if: "${{ env.AUR_SSH_PRIVATE_KEY != '' }}"
 
-        uses: KSXGitHub/github-actions-deploy-aur@v4
+        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
         with:
           pkgname: imhex-bin
           pkgbuild: ./PKGBUILD
@@ -228,6 +231,8 @@ jobs:
           ssh_keyscan_types: rsa,ecdsa,ed25519
 
   release-update-winget:
+    permissions:
+      contents: read
     name: Release update winget package
     needs: release-upload-artifacts
     runs-on: windows-latest
@@ -252,6 +257,8 @@ jobs:
           }
 
   release-update-snapstore:
+    permissions:
+      contents: read
     name: Release update snapstore package
     needs: release-upload-artifacts
     runs-on: ubuntu-26.04
@@ -264,7 +271,7 @@ jobs:
           wget https://github.com/WerWolv/ImHex/releases/download/${tagname}/imhex-${version}-arm64.snap
 
       - name: ⬇️ Install Snapcraft
-        uses: canonical/craft-actions/snapcraft/setup@main
+        uses: canonical/craft-actions/snapcraft/setup@v1
 
       - name: ⬆️ Publish x86_64 Snap package
         continue-on-error: true

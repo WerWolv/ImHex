@@ -16,7 +16,7 @@ jobs:
           submodules: recursive
 
       - name: 📁 Cache docker /cache
-        uses: ./.github/actions/cache
+        uses: $/.github/actions/cache
         with:
           path: cache
           key: webassembly-ccache-${{ github.run_id }}

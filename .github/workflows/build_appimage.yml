@@ -38,7 +38,7 @@ jobs:
           submodules: recursive
 
       - name: 📁 Cache docker /cache
-        uses: ./.github/actions/cache
+        uses: $/.github/actions/cache
         with:
           path: cache
           key: appimage-ccache-${{ matrix.architecture }}-${{ github.run_id }}

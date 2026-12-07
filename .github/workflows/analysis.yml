@@ -34,7 +34,7 @@ jobs:
         save: ${{ github.event_name != 'pull_request' }}
 
     - name: 📜 Restore CMakeCache
-      uses: ./.github/actions/cache
+      uses: $/.github/actions/cache
       with:
         path: |
           build/CMakeCache.txt

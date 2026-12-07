@@ -109,6 +109,8 @@ jobs:
     #    file: build/coverage_report.xml
 
   langs:
+    permissions:
+      contents: read
     name: 🧪 Langs
     runs-on: ubuntu-26.04
 
