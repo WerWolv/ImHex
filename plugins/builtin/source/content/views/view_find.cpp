@@ -21,7 +21,6 @@
 #include <barrier>
 
 #include <boost/regex.hpp>
-#include <wolv/utils/lock.hpp>
 
 #include <content/helpers/constants.hpp>
 #include <toasts/toast_notification.hpp>
@@ -725,13 +724,9 @@ namespace hex::plugin::builtin {
                     break;
             }
 
-            {
-                // A filter task that still runs cannot write old results over the new ones.
-                std::scoped_lock lock(m_filterMutex);
-                m_foundOccurrences.get(provider) = std::move(occurrences);
-                m_sortedOccurrences.get(provider).clear();
-                m_lastSelectedOccurrence = nullptr;
-            }
+            m_foundOccurrences.get(provider) = std::move(occurrences);
+            m_sortedOccurrences.get(provider).clear();
+            m_lastSelectedOccurrence = nullptr;
 
             for (const auto &occurrence : m_foundOccurrences.get(provider))
                 m_occurrenceTree->insert({ .start=occurrence.region.getStartAddress(), .end=occurrence.region.getEndAddress() }, occurrence);
@@ -743,11 +738,9 @@ namespace hex::plugin::builtin {
         });
 
         m_decodeSettings = m_searchSettings;
-        // A filter task that still runs keeps the old results. The search replaces them when it ends.
-        if (TRY_LOCK(m_filterMutex)) {
-            m_foundOccurrences->clear();
-            m_sortedOccurrences->clear();
-        }
+        *m_resultsGeneration += 1;
+        m_foundOccurrences->clear();
+        m_sortedOccurrences->clear();
         m_occurrenceTree->clear();
         m_lastSelectedOccurrence = nullptr;
 
@@ -1180,6 +1173,7 @@ namespace hex::plugin::builtin {
             ImGui::BeginDisabled(m_foundOccurrences->empty());
             {
                 if (ImGuiExt::DimmedIconButton(ICON_VS_SEARCH_STOP, ImGui::GetStyleColorVec4(ImGuiCol_Text))) {
+                    *m_resultsGeneration += 1;
                     m_foundOccurrences->clear();
                     m_sortedOccurrences->clear();
                     m_occurrenceTree->clear();
@@ -1204,27 +1198,33 @@ namespace hex::plugin::builtin {
         auto &currOccurrences = *m_sortedOccurrences;
 
         ImGui::PushItemWidth(-30_scaled);
-        if (ImGuiExt::InputTextIcon("##filter", ICON_VS_FILTER, *m_currFilter)) {
+
+        // A running search writes the results, so a filter cannot copy them yet.
+        ImGui::BeginDisabled(m_searchTask.isRunning());
+        const bool filterChanged = ImGuiExt::InputTextIcon("##filter", ICON_VS_FILTER, *m_currFilter);
+        ImGui::EndDisabled();
+
+        if (filterChanged) {
             if (m_filterTask.isRunning())
                 m_filterTask.interrupt();
 
-            m_filterTask = TaskManager::createTask("hex.builtin.task.filtering_data"_unlocalized, ProgressValue::Count(m_foundOccurrences->size()), [this, provider, &currOccurrences, sortOrder = m_sortOrder, filter = m_currFilter.get(provider)](Task &task) {
-                // The UI thread never takes this lock, so a slow task cannot freeze it.
-                std::scoped_lock lock(m_filterMutex);
+            const auto &filter = m_currFilter.get(provider);
+            const auto generation = ++m_resultsGeneration.get(provider);
+
+            // Each match of the new filter also matches a filter that it contains.
+            const bool narrowed = !currOccurrences.empty() && hex::containsIgnoreCase(filter, m_sortedFilter.get(provider));
+
+            // The task works on its own copy, so the table can keep drawing the old list.
+            auto occurrences = std::make_shared<std::vector<FindOccurrence>>(narrowed ? currOccurrences : m_foundOccurrences.get(provider));
+            m_filterTask = TaskManager::createTask("hex.builtin.task.filtering_data"_unlocalized, ProgressValue::Count(occurrences->size()), [this, provider, generation, narrowed, sortOrder = m_sortOrder, filter, occurrences](Task &task) {
                 task.update();
 
-                // Each match of the new filter also matches a filter that it contains.
-                auto &sortedFilter = m_sortedFilter.get(provider);
-                const bool narrowed = !currOccurrences.empty() && hex::containsIgnoreCase(filter, sortedFilter);
-
-                // The table keeps the old list while the task builds the new one.
-                auto occurrences = narrowed ? currOccurrences : m_foundOccurrences.get(provider);
                 if (!narrowed)
-                    this->sortOccurrences(provider, occurrences, sortOrder, &task);
+                    this->sortOccurrences(provider, *occurrences, sortOrder, &task);
 
                 if (!filter.empty()) {
                     u64 progress = 0;
-                    std::erase_if(occurrences, [this, provider, &task, &progress, &filter](const auto &region) {
+                    std::erase_if(*occurrences, [this, provider, &task, &progress, &filter](const auto &region) {
                         task.update(progress);
                         progress += 1;
 
@@ -1234,9 +1234,16 @@ namespace hex::plugin::builtin {
 
                 task.update();
 
-                // Reuse the buffer, because m_lastSelectedOccurrence can point into it.
-                currOccurrences.assign(std::make_move_iterator(occurrences.begin()), std::make_move_iterator(occurrences.end()));
-                sortedFilter = filter;
+                TaskManager::doLater([this, provider, generation, filter, occurrences] {
+                    // A search, a reset or a newer filter changed the results after this task started.
+                    if (m_resultsGeneration.get(provider) != generation)
+                        return;
+
+                    // Reuse the buffer, because m_lastSelectedOccurrence can point into it.
+                    auto &sortedOccurrences = m_sortedOccurrences.get(provider);
+                    sortedOccurrences.assign(std::make_move_iterator(occurrences->begin()), std::make_move_iterator(occurrences->end()));
+                    m_sortedFilter.get(provider) = filter;
+                });
             });
         }
         ImGui::PopItemWidth();
@@ -1288,7 +1295,7 @@ namespace hex::plugin::builtin {
 
             auto sortSpecs = ImGui::TableGetSortSpecs();
 
-            // The filter task owns the list while it runs, and sorts it itself.
+            // A running filter task replaces the list when it ends, and sorts it itself.
             if (!m_filterTask.isRunning()) {
                 bool sortDirty = sortSpecs->SpecsDirty;
                 if (m_sortedOccurrences->empty() && !m_foundOccurrences->empty()) {

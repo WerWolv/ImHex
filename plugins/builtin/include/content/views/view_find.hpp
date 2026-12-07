@@ -7,7 +7,6 @@
 #include <hex/helpers/binary_pattern.hpp>
 #include <ui/widgets.hpp>
 
-#include <mutex>
 #include <vector>
 
 #include <wolv/container/interval_tree.hpp>
@@ -145,9 +144,9 @@ namespace hex::plugin::builtin {
         } m_sortOrder;
 
         /**
-         * @brief Held by a filter task, and by a search while it replaces the results
+         * @brief Counts the changes to the results, so a filter task can tell its own results are stale
          */
-        std::mutex m_filterMutex;
+        PerProvider<u64> m_resultsGeneration;
 
         TaskHolder m_searchTask, m_filterTask;
         bool m_settingsValid = false;
