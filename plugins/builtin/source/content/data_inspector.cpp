@@ -174,7 +174,7 @@ namespace hex::plugin::builtin {
         if (provider == nullptr)
             return;
 
-        // Busy means an evaluation still holds the runtime; the cached order then waits for the next run.
+        // Busy means a newer evaluation or another task holds the runtime; the cached order then waits for the next run.
         if (TRY_LOCK(ContentRegistry::PatternLanguage::getRuntimeLock())) {
             auto &runtime = ContentRegistry::PatternLanguage::getRuntime();
 
