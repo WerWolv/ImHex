@@ -445,3 +445,6 @@ operating it.
 - [iTrooz](https://github.com/iTrooz)
 - [jumanji144](https://github.com/jumanji144)
 - [AxCut](https://github.com/paxcut)
+## Related MCP resources
+
+- [CISA KEV and NVD CVE Vulnerability MCP](https://mcpstamp.com/free-servers/cisa-kev-nvd-cve-vulnerability-mcp/) exposes zero-key lookups against CISA Known Exploited Vulnerabilities and NVD CVE records for MCP-enabled reverse engineering workflows.
