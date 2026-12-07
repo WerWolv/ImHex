@@ -30,7 +30,7 @@ set(AVAILABLE_TESTS
     Encoding/ChooserLabels
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND AVAILABLE_TESTS Project/TemporaryPromotion)
+    list(APPEND AVAILABLE_TESTS Project/TemporaryPromotion Project/RecoverMissingSource Project/QuarantineCorruptScratch)
 endif()
 
 add_library(${PROJECT_NAME} OBJECT
@@ -52,6 +52,6 @@ foreach (test IN LISTS AVAILABLE_TESTS)
         set(test_home "${CMAKE_BINARY_DIR}/test-config/${test}")
         file(MAKE_DIRECTORY "${test_home}/config/imhex/config" "${test_home}/config/imhex/recent" "${test_home}/data/imhex/magic")
         set_property(TEST "Plugin_${IMHEX_PLUGIN_NAME}/${test}" APPEND PROPERTY ENVIRONMENT
-            "XDG_CONFIG_HOME=${test_home}/config" "XDG_DATA_HOME=${test_home}/data")
+            "XDG_CONFIG_HOME=${test_home}/config" "XDG_DATA_HOME=${test_home}/data" "XDG_DATA_DIRS=${test_home}/data")
     endif()
 endforeach ()
