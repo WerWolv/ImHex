@@ -109,6 +109,8 @@ namespace hex {
             return part.find_first_of("/\\:") == std::string_view::npos;
         }
 
+        const std::map<std::string, std::fs::path>& encodingFilesByName();
+
         /**
          * @brief Finds the table file `name` names, if there is one, whatever case it is
          * written in
@@ -120,6 +122,9 @@ namespace hex {
          * Takes `name` as the person wrote it. A name can give one folder, such as
          * "folder/ascii". It rejects every other directory part itself, so the lookup stays in
          * the encodings directory whatever encodingFileName() does.
+         *
+         * It searches each directory in any case before the next one. So a table in an earlier
+         * directory wins, whatever case its file name is written in.
          */
         std::optional<std::fs::path> findEncodingFile(std::string_view name) {
             if (const auto separator = name.find('/'); separator != std::string_view::npos) {
@@ -131,11 +136,16 @@ namespace hex {
                     return std::nullopt;
 
                 const auto fileName = encodingFileName(stem) + ".tbl";
+                const auto &files = encodingFilesByName();
+                const auto file = files.find(encodingFileName(name));
 
                 for (const auto &basePath : paths::Encodings.read()) {
                     auto path = basePath / encodingFileName(folder) / fileName;
                     if (std::fs::is_regular_file(path))
                         return path;
+
+                    if (file != files.end() && file->second.parent_path().parent_path() == basePath)
+                        return file->second;
                 }
 
                 return std::nullopt;
@@ -145,11 +155,16 @@ namespace hex {
                 return std::nullopt;
 
             const auto fileName = encodingFileName(name) + ".tbl";
+            const auto &files = encodingFilesByName();
+            const auto file = files.find(encodingFileName(name));
 
             for (const auto &directory : encodingSearchDirectories()) {
                 auto path = directory / fileName;
                 if (std::fs::is_regular_file(path))
                     return path;
+
+                if (file != files.end() && file->second.parent_path() == directory)
+                    return file->second;
             }
 
             return std::nullopt;
@@ -266,10 +281,10 @@ namespace hex {
         /**
          * @brief Maps the encodingFileName() of every table file's name to that file
          *
-         * Read once, on the first name that no file answers to by its own spelling. This finds a
-         * table file whose own name is not in lower case, which findEncodingFile() misses on a
-         * file system that tells case apart. A directory earlier in the list wins, the same way
-         * findEncodingFile() takes the first it finds.
+         * Read once, on the first lookup by name. This finds a table file whose own name is not
+         * in lower case, which a plain file check misses on a file system that tells case apart.
+         * A directory earlier in the list wins, so findEncodingFile() can check the one file it
+         * holds against each directory in turn.
          */
         const std::map<std::string, std::fs::path>& encodingFilesByName() {
             static const auto files = [] {
@@ -819,14 +834,8 @@ namespace hex {
         if (const auto entry = encodings.find(fileName); entry != encodings.end())
             return entry->second.valid() ? &entry->second : nullptr;
 
-        auto path = findEncodingFile(name);
-
-        // A file named in any other way answers too, which costs one read of the directory.
-        if (!path.has_value()) {
-            const auto &files = encodingFilesByName();
-            if (const auto file = files.find(fileName); file != files.end())
-                path = file->second;
-        }
+        // findEncodingFile() checks the name before any lookup, including the one in any case.
+        const auto path = findEncodingFile(name);
 
         EncodingFile encoding;
         if (path.has_value())
