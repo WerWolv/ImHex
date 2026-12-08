@@ -18,6 +18,8 @@ set -xe
 git clone --depth 1 https://github.com/microsoft/vcpkg /vcpkg
 /vcpkg/bootstrap-vcpkg.sh
 sed -i 's/vcpkg_install_make(${EXTRA_ARGS})/vcpkg_install_make(${EXTRA_ARGS} SUBPATH src)/g' /vcpkg/ports/libmagic/portfile.cmake
+# Nettle would otherwise assemble x86_64 .s files for wasm
+sed -i 's/^set(disable_assembly OFF)/set(disable_assembly ON)/' /vcpkg/ports/nettle/portfile.cmake
 EOF
 
 # Patch vcpkg build instructions to add -pthread flag
