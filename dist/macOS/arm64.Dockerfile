@@ -1,4 +1,3 @@
-# This base image is also known as "crosscompile". See arm64.crosscompile.Dockerfile
 FROM ghcr.io/werwolv/macos-crosscompile:6d89b20ac5ebedb6f680f94637591c94cb36f40b as build
 
 ARG APT_MIRROR
