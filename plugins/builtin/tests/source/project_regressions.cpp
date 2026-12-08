@@ -214,6 +214,96 @@ TEST_SEQUENCE("Project/InvalidLoadPreservesSession") {
     TEST_SUCCESS();
 };
 
+#if defined(OS_LINUX)
+TEST_SEQUENCE("Project/RecoverMissingSource") {
+    INIT_PLUGIN("Built-in");
+    const ProjectFixture fixture("recover-missing-source");
+    TEST_ASSERT(project::createEmptyProject(fixture.root).empty());
+    auto analysis = makeAnalysis();
+    const auto sourcePath = ProjectFixture::write(fixture.external / "recover-missing-source.bin", "original");
+    auto missing = ProjectFixture::open(sourcePath);
+    auto healthy = ProjectFixture::open(ProjectFixture::write(fixture.root / "healthy.bin", "healthy"));
+    TEST_ASSERT(missing != nullptr && healthy != nullptr);
+    const auto missingId = missing->getID(), healthyId = healthy->getID();
+    const auto analysisPath = ProjectFixture::write(fixture.root / "source.projecttest", "saved analysis");
+    TEST_ASSERT(analysis.bind(missing.get(), analysisPath));
+    TEST_ASSERT(ProjectManager::store());
+
+    // Stop watching the backing file before moving it offline.
+    missing->close();
+    missing.reset();
+    healthy.reset();
+    const auto offlinePath = fixture.external / "offline.bin";
+    std::fs::rename(sourcePath, offlinePath);
+    TEST_ASSERT(ProjectManager::load(fixture.root));
+    auto *degradedSource = project::impl::getProviderById(healthyId);
+    TEST_ASSERT(degradedSource != nullptr && degradedSource->isReadable());
+    TEST_ASSERT(project::impl::getProviderById(missingId) == nullptr);
+    TEST_ASSERT(project::impl::state().failedProviderIds.contains(missingId));
+
+    // Change the healthy source's settings to prove the degraded save reached disk.
+    constexpr u64 savedBaseAddress = 0x4000;
+    degradedSource->setBaseAddress(savedBaseAddress);
+    TEST_ASSERT(ProjectManager::store());
+    TEST_ASSERT(ProjectManager::load(fixture.root));
+    auto *healthySource = project::impl::getProviderById(healthyId);
+    TEST_ASSERT(healthySource != nullptr && healthySource->isReadable());
+    TEST_ASSERT(healthySource->getBaseAddress() == savedBaseAddress);
+    TEST_ASSERT(project::impl::state().failedProviderIds.contains(missingId));
+
+    std::fs::rename(offlinePath, sourcePath);
+    TEST_ASSERT(project::impl::openStoredProjectProvider(missingId).isSuccess());
+    auto *recovered = project::impl::getProviderById(missingId);
+    TEST_ASSERT(recovered != nullptr && recovered->isReadable() && recovered->getActualSize() == 8);
+    std::array<char, 8> recoveredBytes {};
+    recovered->read(0, recoveredBytes.data(), recoveredBytes.size());
+    TEST_ASSERT(std::string(recoveredBytes.begin(), recoveredBytes.end()) == "original");
+    TEST_ASSERT(analysis.getBinding(recovered) == analysisPath);
+    TEST_ASSERT(analysis.get(recovered) == "saved analysis");
+    TEST_ASSERT(!project::impl::state().failedProviderIds.contains(missingId));
+
+    TEST_ASSERT(project::impl::getProviderById(healthyId) == healthySource);
+    TEST_ASSERT(healthySource->isReadable() && healthySource->getActualSize() == 7);
+    std::array<char, 7> healthyBytes {};
+    healthySource->read(savedBaseAddress, healthyBytes.data(), healthyBytes.size());
+    TEST_ASSERT(std::string(healthyBytes.begin(), healthyBytes.end()) == "healthy");
+    TEST_SUCCESS();
+};
+
+TEST_SEQUENCE("Project/QuarantineCorruptScratch") {
+    // Only exercise the scratch session under the test runner's isolated profile.
+    const auto scratch = ProjectManager::getTemporaryProjectPath();
+    const auto relative = scratch.lexically_relative(std::filesystem::current_path() / "test-config");
+    TEST_ASSERT(!relative.empty() && !relative.is_absolute());
+    for (const auto &part : relative)
+        TEST_ASSERT(part != "..");
+    const auto config = scratch.parent_path();
+    INIT_PLUGIN("Built-in");
+
+    const auto existing = config / "default_project.corrupt";
+    const auto quarantined = config / "default_project.corrupt-1";
+    for (const auto &path : { scratch, existing, quarantined })
+        std::fs::remove_all(path);
+    TEST_ASSERT(!ProjectFixture::write(scratch / ".imhex/project.json", "{").empty());
+    TEST_ASSERT(!ProjectFixture::write(scratch / "original.bin", "original source").empty());
+    TEST_ASSERT(!ProjectFixture::write(existing / "sentinel", "earlier quarantine").empty());
+
+    TEST_ASSERT(ProjectManager::loadTemporaryProject());
+    TEST_ASSERT(ProjectManager::isTemporaryProject() && ProjectManager::getPath() == scratch);
+    TEST_ASSERT(ProjectFixture::read(existing / "sentinel") == "earlier quarantine");
+    TEST_ASSERT(ProjectFixture::read(quarantined / ".imhex/project.json") == "{");
+    TEST_ASSERT(ProjectFixture::read(quarantined / "original.bin") == "original source");
+    TEST_ASSERT(!std::fs::exists(scratch / "original.bin"));
+
+    auto source = ProjectFixture::open(ProjectFixture::write(scratch / "fresh.bin", "fresh source"));
+    TEST_ASSERT(source != nullptr && source->isReadable());
+    TEST_ASSERT(ProjectManager::store());
+    const auto manifest = ProjectFixture::json(scratch / ".imhex/providers/providers.json");
+    TEST_ASSERT(manifest.at("providers") == nlohmann::json::array({ source->getID() }));
+    TEST_SUCCESS();
+};
+#endif
+
 TEST_SEQUENCE("Project/MembershipPreservesAnalysis") {
     INIT_PLUGIN("Built-in");
     const ProjectFixture fixture("membership");
