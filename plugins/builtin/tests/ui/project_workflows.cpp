@@ -395,6 +395,39 @@ namespace hex::plugin::builtin {
         IM_CHECK(analysis.get(source) == "analysis" && readFile(path) == "bytes");
     };
 
+    IMGUI_TEST_SEQUENCE("Project", "Removed source stays out of the reopened project", ctx) {
+        IM_CHECK(ImHexApi::Provider::getProviders().empty());
+        const ProjectSession session(ctx);
+        IM_CHECK(session.ready);
+        const auto keptPath = session.write("kept.bin", "kept bytes", true);
+        const auto removedPath = session.write("removed.bin", "removed bytes", true);
+        IM_CHECK(!keptPath.empty() && !removedPath.empty());
+        IM_CHECK(openFileByInjectedDrop(ctx, keptPath) != nullptr);
+        auto *removed = openFileByInjectedDrop(ctx, removedPath);
+        IM_CHECK(removed != nullptr);
+
+        // Removing membership leaves the source open until the project closes.
+        IM_CHECK(openSidebar(ctx));
+        IM_CHECK(project::impl::state().projectProviderIds.contains(removed->getID()));
+        IM_CHECK(sourceMenu(ctx, "hex.builtin.sidebar.project.menu.remove_from_project"_lang));
+        IM_CHECK(waitFor(ctx, [removed] { return !project::impl::state().projectProviderIds.contains(removed->getID()); }));
+        IM_CHECK(ImHexApi::Provider::get() == removed);
+        IM_CHECK(idle(ctx));
+        ctx->MenuClick(fmt::format("//##MainMenuBar/{}/{}/{}", "hex.builtin.menu.file"_lang,
+            "hex.builtin.menu.file.project"_lang, "hex.builtin.menu.file.project.close"_lang).c_str());
+        IM_CHECK(waitFor(ctx, [] { return ProjectManager::isTemporaryProject() && ImHexApi::Provider::getProviders().empty(); }));
+
+        // Reopen without a native picker and check both membership and the untouched file.
+        IM_CHECK(ProjectManager::load(session.root));
+        IM_CHECK(idle(ctx));
+        IM_CHECK(ImHexApi::Provider::getProviders().size() == 1);
+        auto *restored = ImHexApi::Provider::get();
+        const auto *file = dynamic_cast<prv::IProviderFilePicker *>(restored);
+        IM_CHECK(file != nullptr && file->getPickedPath() == keptPath);
+        IM_CHECK(hasBytes(*restored, { 'k', 'e', 'p', 't', ' ', 'b', 'y', 't', 'e', 's' }));
+        IM_CHECK(readFile(removedPath) == "removed bytes");
+    };
+
     IMGUI_TEST_SEQUENCE("Project", "Apply analysis requires confirmation and invokes its owner", ctx) {
         IM_CHECK(ImHexApi::Provider::getProviders().empty());
         const ProjectSession session(ctx);
