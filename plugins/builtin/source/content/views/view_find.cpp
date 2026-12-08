@@ -724,8 +724,10 @@ namespace hex::plugin::builtin {
                     break;
             }
 
-            m_foundOccurrences.get(provider) = std::move(occurrences);
+            // Cleared first, so the table cannot fill the list from the new results before the clear.
             m_sortedOccurrences.get(provider).clear();
+            m_sortedFilled.get(provider) = false;
+            m_foundOccurrences.get(provider) = std::move(occurrences);
             m_lastSelectedOccurrence = nullptr;
 
             for (const auto &occurrence : m_foundOccurrences.get(provider))
@@ -741,6 +743,7 @@ namespace hex::plugin::builtin {
         *m_resultsGeneration += 1;
         m_foundOccurrences->clear();
         m_sortedOccurrences->clear();
+        *m_sortedFilled = false;
         m_occurrenceTree->clear();
         m_lastSelectedOccurrence = nullptr;
 
@@ -1176,6 +1179,7 @@ namespace hex::plugin::builtin {
                     *m_resultsGeneration += 1;
                     m_foundOccurrences->clear();
                     m_sortedOccurrences->clear();
+                    *m_sortedFilled = false;
                     m_occurrenceTree->clear();
                     m_lastSelectedOccurrence = nullptr;
 
@@ -1212,7 +1216,7 @@ namespace hex::plugin::builtin {
             const auto generation = ++m_resultsGeneration.get(provider);
 
             // Each match of the new filter also matches a filter that it contains.
-            const bool narrowed = !currOccurrences.empty() && hex::containsIgnoreCase(filter, m_sortedFilter.get(provider));
+            const bool narrowed = m_sortedFilled.get(provider) && hex::containsIgnoreCase(filter, m_sortedFilter.get(provider));
 
             // The task works on its own copy, so the table can keep drawing the old list.
             auto occurrences = std::make_shared<std::vector<FindOccurrence>>(narrowed ? currOccurrences : m_foundOccurrences.get(provider));
@@ -1243,6 +1247,7 @@ namespace hex::plugin::builtin {
                     auto &sortedOccurrences = m_sortedOccurrences.get(provider);
                     sortedOccurrences.assign(std::make_move_iterator(occurrences->begin()), std::make_move_iterator(occurrences->end()));
                     m_sortedFilter.get(provider) = filter;
+                    m_sortedFilled.get(provider) = true;
                 });
             });
         }
@@ -1298,8 +1303,9 @@ namespace hex::plugin::builtin {
             // A running filter task replaces the list when it ends, and sorts it itself.
             if (!m_filterTask.isRunning()) {
                 bool sortDirty = sortSpecs->SpecsDirty;
-                if (m_sortedOccurrences->empty() && !m_foundOccurrences->empty()) {
+                if (!*m_sortedFilled && !m_foundOccurrences->empty()) {
                     currOccurrences = *m_foundOccurrences;
+                    *m_sortedFilled = true;
                     sortDirty = true;
                 }
 
