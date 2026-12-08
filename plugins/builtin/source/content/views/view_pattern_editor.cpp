@@ -2721,7 +2721,7 @@ namespace hex::plugin::builtin {
         this);
 
         /* Replace selected */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_selected"_unlocalized }, 1550, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_selected"_unlocalized }, 1550,ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this] {
             auto findReplaceHandler = m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler();
             findReplaceHandler->replace();
         }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },

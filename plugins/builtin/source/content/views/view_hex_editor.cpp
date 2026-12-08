@@ -1111,7 +1111,7 @@ namespace hex::plugin::builtin {
         );
 
         /* Paste from Source... */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.hex_editor.menu.edit.paste_from_source.popup.title"_unlocalized }, ICON_VS_REFERENCES, 1515, Shortcut::None,
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.hex_editor.menu.edit.paste_from_source.popup.title"_unlocalized }, ICON_VS_REFERENCES, 1515, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping,
             [this] {
                 auto selection = ImHexApi::HexEditor::getSelection().value_or(ImHexApi::HexEditor::ProviderRegion(Region { .address=0, .size=0 }, nullptr));
                 this->openPopup<PopupPasteFromSource>(selection);
