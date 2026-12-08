@@ -38,6 +38,7 @@ jobs:
     - name: 🧰 Checkout
       uses: actions/checkout@v7
       with:
+        persist-credentials: false
         submodules: recursive
 
     - name: 📜 Setup ccache
@@ -227,6 +228,7 @@ jobs:
       - name: 🧰 Checkout
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           submodules: recursive
 
       - name: 📜 Setup ccache
@@ -342,6 +344,7 @@ jobs:
       - name: 🧰 Checkout ImHex
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           path: imhex
 
       - name: 🟦 Install msys2
@@ -357,6 +360,7 @@ jobs:
       - name: 🧰 Checkout ImHex-Plugin-Template
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           repository: WerWolv/ImHex-Plugin-Template
           submodules: recursive
           path: template
