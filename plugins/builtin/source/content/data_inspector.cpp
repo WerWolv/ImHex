@@ -164,29 +164,62 @@ namespace hex::plugin::builtin {
 
     }
 
-    // The byte order the last pattern run on each provider declared, through #pragma endian or its default.
-    // Written on the main thread, read by the inspector's background task, so a mutex guards both.
+    /**
+     * @brief Guards s_patternEndian and s_evaluatedProvider
+     * @note The main thread writes both, and the inspector's background task reads them
+     */
     static std::mutex s_patternEndianMutex;
+
+    /**
+     * @brief The byte order that the last pattern run on each provider declared with #pragma endian
+     */
     static std::map<const prv::Provider *, std::endian> s_patternEndian;
 
-    static void updatePatternEndian() {
-        const auto provider = ImHexApi::Provider::get();
-        if (provider == nullptr)
-            return;
+    /**
+     * @brief The provider that the last pattern run started on
+     */
+    static const prv::Provider *s_evaluatedProvider = nullptr;
+
+    /**
+     * @brief Checks if pattern code declares its byte order
+     * @param code The pattern code
+     * @return True if the code has a #pragma endian
+     */
+    static bool declaresEndian(const std::string &code) {
+        // Reading the pragmas only runs the lexer, so the runtime needs no provider and no std library.
+        pl::PatternLanguage runtime(false);
+
+        return runtime.getPragmaValues(code).contains("endian");
+    }
+
+    /**
+     * @brief Keeps the byte order that the last pattern run declared, for the provider it ran on
+     * @param code The code of the pattern run
+     */
+    static void updatePatternEndian(const std::string &code) {
+        // Without #pragma endian, the default order is not a choice, so the inspector's own setting stays.
+        const bool declared = declaresEndian(code);
 
         // Busy means a newer evaluation or another task holds the runtime; the cached order then waits for the next run.
         if (TRY_LOCK(ContentRegistry::PatternLanguage::getRuntimeLock())) {
             auto &runtime = ContentRegistry::PatternLanguage::getRuntime();
 
             std::scoped_lock lock(s_patternEndianMutex);
-            if (runtime.arePatternsValid() && !runtime.getPatterns().empty())
-                s_patternEndian[provider] = runtime.getInternals().evaluator->getDefaultEndian();
+            if (s_evaluatedProvider == nullptr)
+                return;
+
+            if (declared && runtime.arePatternsValid() && !runtime.getPatterns().empty())
+                s_patternEndian[s_evaluatedProvider] = runtime.getInternals().evaluator->getDefaultEndian();
             else
-                s_patternEndian.erase(provider);
+                s_patternEndian.erase(s_evaluatedProvider);
         }
     }
 
-    // UTF-16 and UTF-32 rows follow the pattern's byte order, or the inspector's own setting without a pattern.
+    /**
+     * @brief Gives the byte order of the UTF-16 and UTF-32 rows
+     * @param fallback The inspector's own byte order setting
+     * @return The order the pattern declares with #pragma endian, or else the fallback
+     */
     static std::endian unicodeEndian(std::endian fallback) {
         const auto provider = ImHexApi::Provider::get();
 
@@ -199,13 +232,21 @@ namespace hex::plugin::builtin {
 
     // clang-format off
     void registerDataInspectorEntries() {
-        EventPatternExecuted::subscribe([](const std::string &) {
-            updatePatternEndian();
+        // Every caller of the evaluation runs it on the selected provider.
+        EventPatternEvaluating::subscribe([] {
+            std::scoped_lock lock(s_patternEndianMutex);
+            s_evaluatedProvider = ImHexApi::Provider::get();
+        });
+
+        EventPatternExecuted::subscribe([](const std::string &code) {
+            updatePatternEndian(code);
         });
 
         EventProviderDeleted::subscribe([](prv::Provider *provider) {
             std::scoped_lock lock(s_patternEndianMutex);
             s_patternEndian.erase(provider);
+            if (s_evaluatedProvider == provider)
+                s_evaluatedProvider = nullptr;
         });
 
         ContentRegistry::DataInspector::add("hex.builtin.inspector.binary"_unlocalized, sizeof(u8),
