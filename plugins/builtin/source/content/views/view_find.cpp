@@ -839,7 +839,6 @@ namespace hex::plugin::builtin {
 
         sortBy(keyedOccurrences, &decltype(keyedOccurrences)::value_type::first);
 
-        // Reuse the buffer, because m_lastSelectedOccurrence can point into it.
         for (size_t i = 0; i < occurrences.size(); i += 1)
             occurrences[i] = std::move(keyedOccurrences[i].second);
     }
@@ -1243,9 +1242,8 @@ namespace hex::plugin::builtin {
                     if (m_resultsGeneration.get(provider) != generation)
                         return;
 
-                    // Reuse the buffer, because m_lastSelectedOccurrence can point into it.
-                    auto &sortedOccurrences = m_sortedOccurrences.get(provider);
-                    sortedOccurrences.assign(std::make_move_iterator(occurrences->begin()), std::make_move_iterator(occurrences->end()));
+                    m_sortedOccurrences.get(provider) = std::move(*occurrences);
+                    m_lastSelectedOccurrence.get(provider) = nullptr;
                     m_sortedFilter.get(provider) = filter;
                     m_sortedFilled.get(provider) = true;
                 });
@@ -1317,6 +1315,9 @@ namespace hex::plugin::builtin {
 
                     this->sortOccurrences(provider, currOccurrences, m_sortOrder, nullptr);
                     sortSpecs->SpecsDirty = false;
+
+                    // The Shift+click range starts at this pointer, and the rows under it moved.
+                    *m_lastSelectedOccurrence = nullptr;
                 }
             }
 
