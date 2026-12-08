@@ -123,6 +123,12 @@ namespace hex::plugin::builtin {
          * @brief The filter that m_sortedOccurrences holds all matches of
          */
         PerProvider<std::string> m_sortedFilter;
+
+        /**
+         * @brief True once m_sortedOccurrences holds a list, so an empty list means no match
+         */
+        PerProvider<bool> m_sortedFilled;
+
         PerProvider<bool> m_settingsCollapsed;
 
         /**
