@@ -3363,8 +3363,12 @@ namespace hex::plugin::builtin {
 
         const auto taskCount = std::max<size_t>(std::thread::hardware_concurrency(), 1);
         const auto chunkSize = (unnamedPaths.size() + taskCount - 1) / taskCount;
-        for (const auto &chunk : unnamedPaths | std::views::chunk(chunkSize)) {
-            TaskManager::createBackgroundTask("Parsing pattern names", [this, chunkPaths = std::vector(chunk.begin(), chunk.end())](Task &task) {
+        // Not std::views::chunk, because libc++ does not have it yet.
+        for (size_t start = 0; start < unnamedPaths.size(); start += chunkSize) {
+            const auto first = unnamedPaths.begin() + std::ptrdiff_t(start);
+            const auto last = unnamedPaths.begin() + std::ptrdiff_t(std::min(start + chunkSize, unnamedPaths.size()));
+
+            TaskManager::createBackgroundTask("Parsing pattern names", [this, chunkPaths = std::vector(first, last)](Task &task) {
                 // Reading the pragmas only runs the lexer, so the runtime needs no provider.
                 pl::PatternLanguage runtime;
 
