@@ -63,7 +63,7 @@ ENV PATH="${GCC_ROOT}/bin:/cache/bin/:/vcpkg:${PATH}"
 ENV CC="${GCC_ROOT}/bin/gcc"
 ENV CXX="${GCC_ROOT}/bin/g++"
 
-ARG VCPKG_BASELINE=9e593bb18ea69cc5095e012465dcd675a822ed0d
+ARG VCPKG_BASELINE=37bb045f3c7a747d3e5d1c13b6fe6a0aec4b5d00
 RUN <<EOF
 # Install vcpkg
 set -xe

@@ -249,10 +249,7 @@ jobs:
 
       - name: ⬇️ Install dependencies
         run: |
-          # GMP 6.3.0#5 fixes the MSYS2 Autoconf download used for Nettle.
-          $manifest = Get-Content dist/vcpkg.json -Raw | ConvertFrom-Json -AsHashtable
-          $manifest.overrides = @(@{ name = 'gmp'; version = '6.3.0#5' })
-          $manifest | ConvertTo-Json -Depth 10 | Set-Content vcpkg.json
+          cp dist/vcpkg.json vcpkg.json
 
       - name: ⬇️ Install CMake and Ninja
         uses: lukka/get-cmake@v4.5.1
