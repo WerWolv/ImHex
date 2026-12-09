@@ -1,4 +1,4 @@
-FROM ghcr.io/werwolv/macos-crosscompile:6d89b20ac5ebedb6f680f94637591c94cb36f40b as build
+FROM ghcr.io/werwolv/macos-crosscompile:latest@sha256:ba618cda28fe96174c01c34fddf66abc9134eb473634d705a922441fe8fb21bc as build
 
 ARG APT_MIRROR
 RUN [ -z "$APT_MIRROR" ] || sed -i -e "s|archive.ubuntu.com|${APT_MIRROR}|g" -e "s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list
