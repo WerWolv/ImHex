@@ -22,7 +22,7 @@ jobs:
           - arch: arm64
             runner: macos-15
             deployment_target: "11.0"
-            codesign_args: "--entitlements resources/dist/macos/Entitlements.plist"
+            codesign_args: "--entitlements $GITHUB_WORKSPACE/resources/dist/macos/Entitlements.plist"
 
     permissions:
       id-token: write
