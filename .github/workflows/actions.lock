@@ -72,7 +72,6 @@ workflows:
         - 'actions/checkout@v7'
         - 'canonical/craft-actions@v1'
         - 'dawidd6/action-download-artifact@v21'
-        - 'peter-evans/repository-dispatch@v4'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7'
         - 'actions/upload-artifact@v7'
@@ -227,11 +226,6 @@ dependencies:
         commit: 'sha1-339a81892b84b4eeb0f6e744e4574d79d0d9b8dd'
         owner_id: 5712756
         repo_id: 204020546
-    'peter-evans/repository-dispatch@v4':
-        ref: 'v4'
-        commit: 'sha1-28959ce8df70de7be546dd1250a005dd32156697'
-        owner_id: 18365890
-        repo_id: 220359305
     'reproducible-containers/buildkit-cache-dance@v3':
         ref: 'v3'
         commit: 'sha1-5422eac04292c961a382e0f584ea0f03ad9da723'

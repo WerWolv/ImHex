@@ -140,8 +140,6 @@ jobs:
     steps:
      - name: ✉️ Dispatch Landing page update
        if: ${{ env.WEBSITE_DISPATCH_TOKEN != '' }}
-       uses: peter-evans/repository-dispatch@v4
-       with:
-         token: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
-         repository: WerWolv/ImHexWebsite
-         event-type: update_page
+       env:
+         GH_TOKEN: ${{ env.WEBSITE_DISPATCH_TOKEN }}
+       run: gh api repos/WerWolv/ImHexWebsite/dispatches -f event_type=update_page
