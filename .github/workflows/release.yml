@@ -99,7 +99,9 @@ jobs:
           echo "IMHEX_VERSION=$project_version" >> $GITHUB_OUTPUT
 
       - name: 🗜️ Create tarball from sources with dependencies
-        run: tar --exclude-vcs -czvf Full.Sources.tar.gz ImHex
+        run: |
+          mkdir -p artifacts
+          tar --exclude-vcs -czvf artifacts/Full.Sources.tar.gz ImHex
 
       - name: ⬇️ Download artifacts from latest workflow
         uses: dawidd6/action-download-artifact@v21
@@ -110,8 +112,10 @@ jobs:
           workflow_conclusion: success
           skip_unpack: true
           commit: ${{ github.event.inputs.commit_hash }}
+          path: artifacts
 
       - name: 🗜️ Unzip files when needed
+        working-directory: artifacts
         run: |
           set -x
           for zipfile in ./*.zip
@@ -127,6 +131,7 @@ jobs:
           done
 
       - name: 🟩 Rename artifacts when needed
+        working-directory: artifacts
         run: |
           mv "Windows Portable x86_64.zip" imhex-${{ env.IMHEX_VERSION }}-Windows-Portable-x86_64.zip || true
           mv "Windows Portable arm64.zip" imhex-${{ env.IMHEX_VERSION }}-Windows-Portable-arm64.zip || true
@@ -141,7 +146,7 @@ jobs:
           if-no-files-found: error
           name: Windows Installer x86_64
           path: |
-            imhex-*-x86_64.msi
+            artifacts/imhex-*-x86_64.msi
 
       - name: ⬆️ Upload Unsigned ARM64 Windows Installer
         if: false
@@ -151,11 +156,11 @@ jobs:
           if-no-files-found: error
           name: Windows Installer ARM64
           path: |
-            imhex-*-arm64.msi
+            artifacts/imhex-*-arm64.msi
 
       - name: 🗑️ Delete unsigned installers
         run: |
-          rm imhex-*-x86_64.msi
+          rm artifacts/imhex-*-x86_64.msi
 
       - name: 🗝️ Sign x86_64 Installer
         uses: signpath/github-action-submit-signing-request@v2
@@ -166,7 +171,7 @@ jobs:
           signing-policy-slug: 'release-signing'
           github-artifact-id: '${{ steps.upload-installer-x86_64.outputs.artifact-id }}'
           wait-for-completion: true
-          output-artifact-directory: '.'
+          output-artifact-directory: 'artifacts'
 
       - name: 🗝️ Sign ARM64 Installer
         if: false
@@ -178,12 +183,21 @@ jobs:
           signing-policy-slug: 'release-signing'
           github-artifact-id: '${{ steps.upload-installer-arm64.outputs.artifact-id }}'
           wait-for-completion: true
-          output-artifact-directory: '.'
+          output-artifact-directory: 'artifacts'
 
       - name: ⬆️ Upload everything to release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
-        with:
-          files: '*'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag ]] || { echo "GitHub Releases requires a tag" >&2; exit 1; }
+          if ! draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "" --draft
+            draft=true
+          fi
+          gh release upload "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+          if [[ "$draft" == true ]]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi
 
   release-update-aur:
     permissions:

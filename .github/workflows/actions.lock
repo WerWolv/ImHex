@@ -78,9 +78,7 @@ workflows:
         - 'canonical/craft-actions@v1'
         - 'dawidd6/action-download-artifact@v21'
         - 'ksxgithub/github-actions-deploy-aur@v4.2.0'
-        - 'ncipollo/release-action@v1'
         - 'signpath/github-action-submit-signing-request@v2'
-        - 'softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228'
     '.github/workflows/stale_issues.yml':
         - 'actions/stale@v11'
     '.github/workflows/tests.yml':
@@ -221,11 +219,6 @@ dependencies:
         commit: 'sha1-3c51bf698df1e37b2261f53cb67797b97761185c'
         owner_id: 6759993
         repo_id: 213203501
-    'ncipollo/release-action@v1':
-        ref: 'v1'
-        commit: 'sha1-339a81892b84b4eeb0f6e744e4574d79d0d9b8dd'
-        owner_id: 5712756
-        repo_id: 204020546
     'reproducible-containers/buildkit-cache-dance@v3':
         ref: 'v3'
         commit: 'sha1-5422eac04292c961a382e0f584ea0f03ad9da723'
@@ -236,8 +229,3 @@ dependencies:
         commit: 'sha1-c92b958760219087e01f8d67a1669ed57afe2627'
         owner_id: 34448643
         repo_id: 784627273
-    'softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228':
-        ref: 'v3.0.2'
-        commit: 'sha1-3d0d9888cb7fd7b750713d6e236d1fcb99157228'
-        owner_id: 2242
-        repo_id: 204253808
