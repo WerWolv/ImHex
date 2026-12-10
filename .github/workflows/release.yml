@@ -39,37 +39,34 @@ jobs:
           echo "IMHEX_VERSION=$project_version" >> $GITHUB_ENV
 
       - name: 🎫 Create PatternLanguage release
-        uses: ncipollo/release-action@v1
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         if: "${{ env.RELEASE_TOKEN != '' }}"
-        with:
-          tag: ImHex-v${{ env.IMHEX_VERSION }}
-          repo: PatternLanguage
-          token: ${{ secrets.RELEASE_TOKEN }}
-          skipIfReleaseExists: true
+        run: |
+          repo="WerWolv/PatternLanguage"
+          tag="ImHex-v${IMHEX_VERSION}"
+          gh release view "$tag" --repo "$repo" || gh release create "$tag" --repo "$repo" --title "$tag" --notes ""
 
       - name: 🎫 Create ImHex-Patterns release
-        uses: ncipollo/release-action@v1
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         if: "${{ env.RELEASE_TOKEN != '' }}"
-        with:
-          tag: ImHex-v${{ env.IMHEX_VERSION }}
-          repo: ImHex-Patterns
-          token: ${{ secrets.RELEASE_TOKEN }}
-          skipIfReleaseExists: true
+        run: |
+          repo="WerWolv/ImHex-Patterns"
+          tag="ImHex-v${IMHEX_VERSION}"
+          gh release view "$tag" --repo "$repo" || gh release create "$tag" --repo "$repo" --title "$tag" --notes ""
 
       - name: 🎫 Create imhex-download-sdk release
-        uses: ncipollo/release-action@v1
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         if: "${{ env.RELEASE_TOKEN != '' }}"
-        with:
-          tag: v${{ env.IMHEX_VERSION }}
-          repo: imhex-download-sdk
-          token: ${{ secrets.RELEASE_TOKEN }}
-          skipIfReleaseExists: true
+        run: |
+          repo="WerWolv/imhex-download-sdk"
+          tag="v${IMHEX_VERSION}"
+          gh release view "$tag" --repo "$repo" || gh release create "$tag" --repo "$repo" --title "$tag" --notes ""
 
   release-upload-artifacts:
     permissions:
