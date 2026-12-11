@@ -41,6 +41,10 @@ jobs:
         persist-credentials: false
         submodules: recursive
 
+    - name: 🗜️ Install unzip
+      shell: bash
+      run: choco install unzip --no-progress -y
+
     - name: 📜 Setup ccache
       uses:  hendrikmuhs/ccache-action@v1.2.23
       id:    cache-ccache
@@ -230,6 +234,10 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+
+      - name: 🗜️ Install unzip
+        shell: bash
+        run: choco install unzip --no-progress -y
 
       - name: 📜 Setup ccache
         uses:  hendrikmuhs/ccache-action@v1.2.23
