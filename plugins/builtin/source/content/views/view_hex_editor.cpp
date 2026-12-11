@@ -326,10 +326,23 @@ namespace hex::plugin::builtin {
         });
     }
 
-    static void copyBytes(const Region &selection) {
+    // The current selection may belong to a provider other than the currently active one
+    // (e.g. a selection made in one of the hex editors of the Diffing view), so always read from
+    // the provider the selection was made in and only fall back to the active provider if unknown
+    static prv::Provider* getSelectionProvider(const ImHexApi::HexEditor::ProviderRegion &selection) {
+        if (auto provider = selection.getProvider(); provider != nullptr) {
+            const auto providers = ImHexApi::Provider::getProviders();
+            if (std::ranges::find(providers, provider) != providers.end())
+                return provider;
+        }
+
+        return ImHexApi::Provider::get();
+    }
+
+    static void copyBytes(const ImHexApi::HexEditor::ProviderRegion &selection) {
         constexpr static auto Format = "{0:02X} ";
 
-        auto provider = ImHexApi::Provider::get();
+        auto provider = getSelectionProvider(selection);
         if (provider == nullptr)
             return;
 
@@ -404,8 +417,8 @@ namespace hex::plugin::builtin {
                 });
     }
 
-    static void copyString(const Region &selection) {
-        auto provider = ImHexApi::Provider::get();
+    static void copyString(const ImHexApi::HexEditor::ProviderRegion &selection) {
+        auto provider = getSelectionProvider(selection);
         if (provider == nullptr)
             return;
 
@@ -416,8 +429,8 @@ namespace hex::plugin::builtin {
         ImGui::SetClipboardText(buffer.c_str());
     }
 
-    static void copyCustomEncoding(const EncodingFile &customEncoding, const Region &selection) {
-        auto provider = ImHexApi::Provider::get();
+    static void copyCustomEncoding(const EncodingFile &customEncoding, const ImHexApi::HexEditor::ProviderRegion &selection) {
+        auto provider = getSelectionProvider(selection);
         if (provider == nullptr)
             return;
 
@@ -1038,7 +1051,7 @@ namespace hex::plugin::builtin {
         /* Copy as... */
         ContentRegistry::UserInterface::addMenuItemSubMenu({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.hex_editor.menu.edit.copy_as"_unlocalized }, ICON_VS_FILE_CODE, 1400, []{
             auto selection = ImHexApi::HexEditor::getSelection();
-            auto provider  = ImHexApi::Provider::get();
+            auto provider  = selection.has_value() ? getSelectionProvider(*selection) : ImHexApi::Provider::get();
 
             bool enabled = ImHexApi::HexEditor::isSelectionValid();
             for (const auto &[unlocalizedName, callback] : ContentRegistry::DataFormatter::impl::getExportMenuEntries()) {
