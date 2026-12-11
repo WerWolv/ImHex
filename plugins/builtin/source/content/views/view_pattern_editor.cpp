@@ -2355,6 +2355,13 @@ namespace hex::plugin::builtin {
             // Disable exception tracing to speed up evaluation
             trace::disableExceptionCaptureForCurrentThread();
 
+            // Declared before the lock, so the event is posted after the lock is released, and a subscriber can take it.
+            ON_SCOPE_EXIT {
+                TaskManager::doLater([code] {
+                    EventPatternExecuted::post(code);
+                });
+            };
+
             auto runtimeLock = std::scoped_lock(ContentRegistry::PatternLanguage::getRuntimeLock());
 
             auto &runtime = ContentRegistry::PatternLanguage::getRuntime();
@@ -2447,10 +2454,6 @@ namespace hex::plugin::builtin {
                 m_callStack.get(provider)           = &runtime.getInternals().evaluator->getCallStack();
                 m_showConsole.get(provider)         = true;
             }
-
-            TaskManager::doLater([code] {
-                EventPatternExecuted::post(code);
-            });
         });
     }
 
