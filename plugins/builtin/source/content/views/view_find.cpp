@@ -695,32 +695,39 @@ namespace hex::plugin::builtin {
         m_occurrenceTree->clear();
         EventHighlightingChanged::post();
 
+        if (m_filterTask.isRunning())
+            m_filterTask.interrupt();
+
         m_searchTask = TaskManager::createTask("hex.builtin.view.find.searching"_unlocalized, ProgressValue::Size(searchRegion.getSize()), [this, settings = m_searchSettings, searchRegion](auto &task) {
             auto provider = ImHexApi::Provider::get();
 
+            std::vector<FindOccurrence> occurrences;
             switch (settings.mode) {
                 using enum SearchSettings::Mode;
                 case Strings:
-                    m_foundOccurrences.get(provider) = searchStrings(task, provider, searchRegion, settings.strings);
+                    occurrences = searchStrings(task, provider, searchRegion, settings.strings);
                     break;
                 case Sequence:
-                    m_foundOccurrences.get(provider) = searchSequence(task, provider, searchRegion, settings.bytes);
+                    occurrences = searchSequence(task, provider, searchRegion, settings.bytes);
                     break;
                 case Regex:
-                    m_foundOccurrences.get(provider) = searchRegex(task, provider, searchRegion, settings.regex);
+                    occurrences = searchRegex(task, provider, searchRegion, settings.regex);
                     break;
                 case BinaryPattern:
-                    m_foundOccurrences.get(provider) = searchBinaryPattern(task, provider, searchRegion, settings.binaryPattern);
+                    occurrences = searchBinaryPattern(task, provider, searchRegion, settings.binaryPattern);
                     break;
                 case Value:
-                    m_foundOccurrences.get(provider) = searchValue(task, provider, searchRegion, settings.value);
+                    occurrences = searchValue(task, provider, searchRegion, settings.value);
                     break;
                 case Constants:
-                    m_foundOccurrences.get(provider) = searchConstants(task, provider, searchRegion, settings.constants);
+                    occurrences = searchConstants(task, provider, searchRegion, settings.constants);
                     break;
             }
 
+            // Cleared first, so the table cannot fill the list from the new results before the clear.
             m_sortedOccurrences.get(provider).clear();
+            m_sortedFilled.get(provider) = false;
+            m_foundOccurrences.get(provider) = std::move(occurrences);
             m_lastSelectedOccurrence = nullptr;
 
             for (const auto &occurrence : m_foundOccurrences.get(provider))
@@ -733,8 +740,10 @@ namespace hex::plugin::builtin {
         });
 
         m_decodeSettings = m_searchSettings;
+        *m_resultsGeneration += 1;
         m_foundOccurrences->clear();
         m_sortedOccurrences->clear();
+        *m_sortedFilled = false;
         m_occurrenceTree->clear();
         m_lastSelectedOccurrence = nullptr;
 
@@ -796,6 +805,42 @@ namespace hex::plugin::builtin {
             result += "...";
 
         return result;
+    }
+
+    void ViewFind::sortOccurrences(prv::Provider *provider, std::vector<FindOccurrence> &occurrences, const SortOrder &sortOrder, const Task *task) const {
+        const auto sortBy = [ascending = sortOrder.ascending](auto &range, auto projection) {
+            if (ascending)
+                std::ranges::stable_sort(range, std::ranges::less{}, projection);
+            else
+                std::ranges::stable_sort(range, std::ranges::greater{}, projection);
+        };
+
+        switch (sortOrder.column) {
+            case SortColumn::Offset:
+                sortBy(occurrences, [](const FindOccurrence &occurrence) { return occurrence.region.getStartAddress(); });
+                return;
+            case SortColumn::Size:
+                sortBy(occurrences, [](const FindOccurrence &occurrence) { return occurrence.region.getSize(); });
+                return;
+            case SortColumn::Value:
+                break;
+        }
+
+        // Decode each value one time. A comparison then touches no provider and allocates nothing.
+        std::vector<std::pair<std::string, FindOccurrence>> keyedOccurrences;
+        keyedOccurrences.reserve(occurrences.size());
+        for (auto &occurrence : occurrences) {
+            if (task != nullptr)
+                task->update();
+
+            auto text = this->decodeValue(provider, occurrence, MaxDisplayedValueSize);
+            keyedOccurrences.emplace_back(std::move(text), std::move(occurrence));
+        }
+
+        sortBy(keyedOccurrences, &decltype(keyedOccurrences)::value_type::first);
+
+        for (size_t i = 0; i < occurrences.size(); i += 1)
+            occurrences[i] = std::move(keyedOccurrences[i].second);
     }
 
     void ViewFind::drawContextMenu(FindOccurrence& target, const std::string &value) {
@@ -1130,8 +1175,10 @@ namespace hex::plugin::builtin {
             ImGui::BeginDisabled(m_foundOccurrences->empty());
             {
                 if (ImGuiExt::DimmedIconButton(ICON_VS_SEARCH_STOP, ImGui::GetStyleColorVec4(ImGuiCol_Text))) {
+                    *m_resultsGeneration += 1;
                     m_foundOccurrences->clear();
                     m_sortedOccurrences->clear();
+                    *m_sortedFilled = false;
                     m_occurrenceTree->clear();
                     m_lastSelectedOccurrence = nullptr;
 
@@ -1154,30 +1201,53 @@ namespace hex::plugin::builtin {
         auto &currOccurrences = *m_sortedOccurrences;
 
         ImGui::PushItemWidth(-30_scaled);
-        auto prevFilterLength = m_currFilter->length();
-        if (ImGuiExt::InputTextIcon("##filter", ICON_VS_FILTER, *m_currFilter)) {
-            if (prevFilterLength > m_currFilter->length())
-                *m_sortedOccurrences = *m_foundOccurrences;
 
+        // A running search writes the results, so a filter cannot copy them yet.
+        ImGui::BeginDisabled(m_searchTask.isRunning());
+        const bool filterChanged = ImGuiExt::InputTextIcon("##filter", ICON_VS_FILTER, *m_currFilter);
+        ImGui::EndDisabled();
+
+        if (filterChanged) {
             if (m_filterTask.isRunning())
                 m_filterTask.interrupt();
 
-            static std::mutex mutex;
-            std::scoped_lock lock(mutex);
+            const auto &filter = m_currFilter.get(provider);
+            const auto generation = ++m_resultsGeneration.get(provider);
 
-            if (!m_currFilter->empty()) {
-                m_filterTask = TaskManager::createTask("hex.builtin.task.filtering_data"_unlocalized, ProgressValue::Count(currOccurrences.size()), [this, provider, &currOccurrences, filter = m_currFilter.get(provider)](Task &task) {
-                    std::scoped_lock lock(mutex);
+            // Each match of the new filter also matches a filter that it contains.
+            const bool narrowed = m_sortedFilled.get(provider) && hex::containsIgnoreCase(filter, m_sortedFilter.get(provider));
 
+            // The task works on its own copy, so the table can keep drawing the old list.
+            auto occurrences = std::make_shared<std::vector<FindOccurrence>>(narrowed ? currOccurrences : m_foundOccurrences.get(provider));
+            m_filterTask = TaskManager::createTask("hex.builtin.task.filtering_data"_unlocalized, ProgressValue::Count(occurrences->size()), [this, provider, generation, narrowed, sortOrder = m_sortOrder, filter, occurrences](Task &task) {
+                task.update();
+
+                if (!narrowed)
+                    this->sortOccurrences(provider, *occurrences, sortOrder, &task);
+
+                if (!filter.empty()) {
                     u64 progress = 0;
-                    std::erase_if(currOccurrences, [this, provider, &task, &progress, &filter](const auto &region) {
+                    std::erase_if(*occurrences, [this, provider, &task, &progress, &filter](const auto &region) {
                         task.update(progress);
                         progress += 1;
 
-                        return !hex::containsIgnoreCase(this->decodeValue(provider, region), filter);
+                        return !hex::containsIgnoreCase(this->decodeValue(provider, region, region.region.getSize()), filter);
                     });
+                }
+
+                task.update();
+
+                TaskManager::doLater([this, provider, generation, filter, occurrences] {
+                    // A search, a reset or a newer filter changed the results after this task started.
+                    if (m_resultsGeneration.get(provider) != generation)
+                        return;
+
+                    m_sortedOccurrences.get(provider) = std::move(*occurrences);
+                    m_lastSelectedOccurrence.get(provider) = nullptr;
+                    m_sortedFilter.get(provider) = filter;
+                    m_sortedFilled.get(provider) = true;
                 });
-            }
+            });
         }
         ImGui::PopItemWidth();
 
@@ -1209,7 +1279,7 @@ namespace hex::plugin::builtin {
                             table.addRow({
                                 u64{occurrence.region.getStartAddress()},
                                 u64{occurrence.region.getSize()},
-                                this->decodeValue(provider, occurrence),
+                                this->decodeValue(provider, occurrence, occurrence.region.getSize()),
                             });
                         }
                         file.writeVector(formatter.callback(table));
@@ -1222,41 +1292,33 @@ namespace hex::plugin::builtin {
 
         if (ImGui::BeginTable("##entries", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImMax(ImGui::GetContentRegionAvail(), ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5)))) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("hex.ui.common.offset"_lang, 0, -1, ImGui::GetID("offset"));
-            ImGui::TableSetupColumn("hex.ui.common.size"_lang, 0, -1, ImGui::GetID("size"));
-            ImGui::TableSetupColumn("hex.ui.common.value"_lang, ImGuiTableColumnFlags_WidthStretch, -1, ImGui::GetID("value"));
+            ImGui::TableSetupColumn("hex.ui.common.offset"_lang, 0, -1, ImGuiID(SortColumn::Offset));
+            ImGui::TableSetupColumn("hex.ui.common.size"_lang, 0, -1, ImGuiID(SortColumn::Size));
+            ImGui::TableSetupColumn("hex.ui.common.value"_lang, ImGuiTableColumnFlags_WidthStretch, -1, ImGuiID(SortColumn::Value));
 
             auto sortSpecs = ImGui::TableGetSortSpecs();
 
-            if (m_sortedOccurrences->empty() && !m_foundOccurrences->empty()) {
-                currOccurrences = *m_foundOccurrences;
-                sortSpecs->SpecsDirty = true;
-            }
+            // A running filter task replaces the list when it ends, and sorts it itself.
+            if (!m_filterTask.isRunning()) {
+                bool sortDirty = sortSpecs->SpecsDirty;
+                if (!*m_sortedFilled && !m_foundOccurrences->empty()) {
+                    currOccurrences = *m_foundOccurrences;
+                    *m_sortedFilled = true;
+                    sortDirty = true;
+                }
 
-            if (sortSpecs->SpecsDirty) {
-                std::ranges::stable_sort(currOccurrences, [this, &sortSpecs, provider](const FindOccurrence& left,
-                                         const FindOccurrence& right) -> bool {
-                    if (sortSpecs->Specs->ColumnUserID == ImGui::GetID("offset")) {
-                        if (sortSpecs->Specs->SortDirection == ImGuiSortDirection_Ascending)
-                            return left.region.getStartAddress() < right.region.getStartAddress();
-                        else
-                            return left.region.getStartAddress() > right.region.getStartAddress();
-                    } else if (sortSpecs->Specs->ColumnUserID == ImGui::GetID("size")) {
-                        if (sortSpecs->Specs->SortDirection == ImGuiSortDirection_Ascending)
-                            return left.region.getSize() < right.region.getSize();
-                        else
-                            return left.region.getSize() > right.region.getSize();
-                    } else if (sortSpecs->Specs->ColumnUserID == ImGui::GetID("value")) {
-                        if (sortSpecs->Specs->SortDirection == ImGuiSortDirection_Ascending)
-                            return this->decodeValue(provider, left) < this->decodeValue(provider, right);
-                        else
-                            return this->decodeValue(provider, left) > this->decodeValue(provider, right);
-                    }
+                if (sortDirty) {
+                    m_sortOrder = {
+                        .column = SortColumn(sortSpecs->Specs->ColumnUserID),
+                        .ascending = sortSpecs->Specs->SortDirection == ImGuiSortDirection_Ascending
+                    };
 
-                    return false;
-                });
+                    this->sortOccurrences(provider, currOccurrences, m_sortOrder, nullptr);
+                    sortSpecs->SpecsDirty = false;
 
-                sortSpecs->SpecsDirty = false;
+                    // The Shift+click range starts at this pointer, and the rows under it moved.
+                    *m_lastSelectedOccurrence = nullptr;
+                }
             }
 
             ImGui::TableHeadersRow();
@@ -1278,7 +1340,7 @@ namespace hex::plugin::builtin {
 
                     ImGui::PushID(i);
 
-                    auto value = this->decodeValue(provider, foundItem, 256);
+                    auto value = this->decodeValue(provider, foundItem, MaxDisplayedValueSize);
                     ImGuiExt::TextFormatted("{}", value);
                     ImGui::SameLine();
                     if (ImGui::Selectable("##line", foundItem.selected, ImGuiSelectableFlags_SpanAllColumns)) {
