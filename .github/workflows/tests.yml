@@ -50,9 +50,6 @@ jobs:
         sudo apt update
         sudo bash dist/get_deps_debian.sh
         sudo apt install -y xvfb xauth
-        if [ "${{ matrix.crypto_backend }}" = "nettle" ]; then
-          sudo apt install -y nettle-dev
-        fi
 
     - name: 🛠️ Build
       run: |

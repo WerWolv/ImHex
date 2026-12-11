@@ -82,7 +82,6 @@ jobs:
 
         cmake -G "Ninja"                                                          \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}                                \
-          -DCRYPTO_BACKEND=nettle                                                 \
           -DCMAKE_INSTALL_PREFIX="$PWD/install"                                   \
           -DIMHEX_GENERATE_PACKAGE=ON                                             \
           -DIMHEX_USE_DEFAULT_BUILD_SETTINGS=ON                                   \
@@ -258,7 +257,7 @@ jobs:
       - name: 📦 Install vcpkg
         uses: friendlyanon/setup-vcpkg@v1
         with:
-          committish: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          committish: 37bb045f3c7a747d3e5d1c13b6fe6a0aec4b5d00
           cache-key: vcpkg-${{matrix.runner_os}}-${{github.sha}}
           cache-restore-keys: |
             vcpkg-${{matrix.runner_os}}-
@@ -288,6 +287,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache                                        `
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache                                      `
             -DCMAKE_INSTALL_PREFIX="$(Join-Path $PWD 'install')"                      `
+            -DVCPKG_MANIFEST_DIR="$PWD"                                                `
             -DVCPKG_TARGET_TRIPLET="${{ matrix.vcpkg_triplet }}"                      `
             -DVCPKG_OVERLAY_TRIPLETS="$(Join-Path $PWD 'dist/msvc/vcpkg-triplets')"  `
             -DIMHEX_GENERATE_PACKAGE=ON                                               `
