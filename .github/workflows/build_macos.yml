@@ -55,7 +55,12 @@ jobs:
         echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}" >> $GITHUB_ENV
         time sudo port selfupdate
         # These tools run on the runner. Require binaries before setting the app's deployment target.
-        time sudo port -b install clang-22 ccache automake GraphicsMagick ImageMagick
+        time sudo port -b install clang-22 automake GraphicsMagick ImageMagick
+        if sudo port -b install ccache; then
+          echo "IMHEX_CCACHE=ccache" >> "$GITHUB_ENV"
+        else
+          echo "::warning::No usable MacPorts ccache binary; building ImHex without a compiler cache"
+        fi
         echo "universal_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macos_deployment_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macosx_sdk_version  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
@@ -64,6 +69,7 @@ jobs:
       run: sudo -E port install nettle nlohmann-json freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
 
     - name: 📜 Setup ccache
+      if: env.IMHEX_CCACHE == 'ccache'
       uses: hendrikmuhs/ccache-action@v1.2.23
       with:
         install: 'no'
@@ -93,12 +99,13 @@ jobs:
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}                                                  \
           -DCRYPTO_BACKEND=nettle                                                                   \
           -DIMHEX_GENERATE_PACKAGE=ON                                                               \
+          -DCMAKE_BUILD_RPATH="$llvm_prefix/lib/libc++;$llvm_prefix/lib/libunwind"                  \
           -DIMHEX_MACOS_LIBCXX_DIR="$llvm_prefix/lib/libc++"                                        \
           -DIMHEX_SYSTEM_LIBRARY_PATH="$llvm_prefix/lib;$llvm_prefix/lib/libunwind;$llvm_prefix/lib/libc++;/opt/local/lib" \
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache                                                        \
-          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache                                                      \
-          -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache                                                     \
-          -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache                                                   \
+          -DCMAKE_C_COMPILER_LAUNCHER="${IMHEX_CCACHE:-}"                                                        \
+          -DCMAKE_CXX_COMPILER_LAUNCHER="${IMHEX_CCACHE:-}"                                                      \
+          -DCMAKE_OBJC_COMPILER_LAUNCHER="${IMHEX_CCACHE:-}"                                                     \
+          -DCMAKE_OBJCXX_COMPILER_LAUNCHER="${IMHEX_CCACHE:-}"                                                   \
           -DCMAKE_INSTALL_PREFIX="./install"                                                        \
           -DIMHEX_PATTERNS_PULL_MASTER=ON                                                           \
           -DIMHEX_COMMIT_HASH_LONG="${GITHUB_SHA}"                                                  \
