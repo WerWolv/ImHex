@@ -45,15 +45,6 @@ jobs:
       if: matrix.arch == 'arm64'
       run: brew untap --force aws/tap || true
 
-    - name: 📜 Setup ccache (ARM64)
-      if: matrix.arch == 'arm64'
-      uses: hendrikmuhs/ccache-action@v1.2.23
-      with:
-        key: ${{ runner.os }}-${{ matrix.arch }}-ccache-${{ github.run_id }}
-        restore-keys: ${{ runner.os }}-${{ matrix.arch }}-ccache
-        max-size: 1G
-        save: ${{ github.event_name != 'pull_request' }}
-
     - name: Set Xcode version
       run: |
         sudo xcode-select --install || true
@@ -66,18 +57,15 @@ jobs:
         export PATH=/opt/local/bin:/opt/local/sbin:$PATH
         echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> $GITHUB_ENV
         echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}" >> $GITHUB_ENV
+        time sudo port selfupdate
         if [[ "${{ matrix.arch }}" == "x86_64" ]]; then
           # Tool packages run on the runner, not on the deployment target.
           # Fail instead of compiling LLVM or another CI tool from source.
-          time sudo port selfupdate
           time sudo port -b install clang-22 ccache automake GraphicsMagick ImageMagick
         fi
         echo "universal_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macos_deployment_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macosx_sdk_version  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
-        if [[ "${{ matrix.arch }}" == "arm64" ]]; then
-          time sudo port selfupdate
-        fi
 
     - name: ⬇️ Install dependencies
       env:
@@ -90,13 +78,12 @@ jobs:
         fi
         sudo -E port install nettle nlohmann-json freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
 
-    - name: 📜 Setup ccache (Intel)
-      if: matrix.arch == 'x86_64'
+    - name: 📜 Setup ccache
       uses: hendrikmuhs/ccache-action@v1.2.23
       with:
-        install: 'no'
-        key: ${{ runner.os }}-${{ matrix.arch }}-macports-clang22-ccache-${{ github.run_id }}
-        restore-keys: ${{ runner.os }}-${{ matrix.arch }}-macports-clang22-ccache
+        install: ${{ matrix.arch == 'x86_64' && 'no' || 'detect' }}
+        key: ${{ runner.os }}-${{ matrix.arch }}-ccache-${{ github.run_id }}
+        restore-keys: ${{ runner.os }}-${{ matrix.arch }}-ccache
         max-size: 1G
         save: ${{ github.event_name != 'pull_request' }}
 
