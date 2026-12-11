@@ -1,0 +1,22 @@
+name: unzip stand-in
+description: Give ccache-action an unzip on a Windows runner that has none
+
+# TODO: Remove when hendrikmuhs/ccache-action#487 is fixed.
+runs:
+  using: composite
+  steps:
+    - name: Provide unzip
+      shell: bash
+      run: |
+        command -v unzip && exit 0
+        mkdir -p "$RUNNER_TEMP/unzip-stand-in"
+        cat > "$RUNNER_TEMP/unzip-stand-in/unzip" <<'EOF'
+        #!/bin/sh
+        if [ "$#" -ne 3 ] || [ "$2" != -d ]; then
+          echo "unzip stand-in: expected <archive> -d <directory>" >&2
+          exit 2
+        fi
+        echo "unzip stand-in: unpacking $1 with Windows' tar" >&2
+        exec /c/Windows/System32/tar.exe -xf "$1" -C "$3"
+        EOF
+        cygpath -w "$RUNNER_TEMP/unzip-stand-in" >> "$GITHUB_PATH"

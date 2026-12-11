@@ -41,6 +41,9 @@ jobs:
         persist-credentials: false
         submodules: recursive
 
+    - name: 📜 Provide unzip
+      uses: ./.github/actions/unzip-stand-in
+
     - name: 📜 Setup ccache
       uses:  hendrikmuhs/ccache-action@v1.2.23
       id:    cache-ccache
@@ -230,6 +233,9 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+
+      - name: 📜 Provide unzip
+        uses: ./.github/actions/unzip-stand-in
 
       - name: 📜 Setup ccache
         uses:  hendrikmuhs/ccache-action@v1.2.23
