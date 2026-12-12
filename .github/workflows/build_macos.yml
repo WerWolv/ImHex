@@ -54,17 +54,15 @@ jobs:
         echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> $GITHUB_ENV
         echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}" >> $GITHUB_ENV
         time sudo port selfupdate
-        # These tools run on the runner. Require binaries before setting the app's deployment target.
-        time sudo port -b install clang-22 automake
+
+        # MacPorts Intel runners don't work right now so we need to pin to older binary package archives
         if [ "${{ matrix.arch }}" = x86_64 ]; then
-          # Intel Sequoia has a binary archive for ccache 4.13.1.
           portdir=$(mktemp -d)
           curl -fsSL https://raw.githubusercontent.com/macports/macports-ports/b4012162541d2921e487186a816d0bcd92ea403a/devel/ccache/Portfile -o "$portdir/Portfile"
           sudo port -b -D "$portdir" install
-        else
-          sudo port -b install ccache
         fi
-        ccache --version
+
+        time sudo port -b install clang-22 automake ccache
         echo "universal_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macos_deployment_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macosx_sdk_version  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf

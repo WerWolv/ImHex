@@ -794,6 +794,8 @@ macro(setupCompilerFlags target)
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND APPLE)
         addCCXXFlag("-Wno-unknown-warning-option" ${target})
 
+        # On macOS, when using clang from a package manager, properly setup the libc++ library path so
+        # it's using the one from Homebrew instead of the system one.
         # Prefer an explicit libc++ path; retain autodetection for Homebrew users.
         set(MACOS_LIBCXX_DIR "${IMHEX_MACOS_LIBCXX_DIR}")
         if (MACOS_LIBCXX_DIR STREQUAL "")
