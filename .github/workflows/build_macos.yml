@@ -55,7 +55,7 @@ jobs:
         echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}" >> $GITHUB_ENV
         time sudo port selfupdate
         # These tools run on the runner. Require binaries before setting the app's deployment target.
-        time sudo port -b install clang-22 automake GraphicsMagick ImageMagick
+        time sudo port -b install clang-22 automake
         if sudo port -b install ccache; then
           echo "IMHEX_CCACHE=ccache" >> "$GITHUB_ENV"
         else
