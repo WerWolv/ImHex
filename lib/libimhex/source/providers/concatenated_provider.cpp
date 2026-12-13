@@ -1,7 +1,6 @@
 #include <hex/providers/concatenated_provider.hpp>
 
 #include <algorithm>
-#include <cstring>
 #include <limits>
 
 namespace hex::prv {

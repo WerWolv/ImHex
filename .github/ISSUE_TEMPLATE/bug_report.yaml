@@ -29,17 +29,12 @@ body:
     required: true
 - type: input
   attributes:
-    label: ImHex Version
+    label: ImHex Version (and commit if needed)
     description: |
-      The version of ImHex you've been using when encountering the bug. If using a nightly, please add the commit hash as well
+      The version of ImHex you've been using when encountering the bug. If using a nightly/built from source, please add the commit hash as well
     placeholder: X.X.X
   validations:
     required: true
-- type: checkboxes
-  attributes:
-    label: ImHex Build Type
-    options:
-    - label: Nightly or built from sources
 - type: input
   attributes:
     label: Installation type

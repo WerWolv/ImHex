@@ -745,6 +745,7 @@ typedef enum {
     ImGuiCol_ScrollbarGrabHovered,
     ImGuiCol_ScrollbarGrabActive,
     ImGuiCol_CheckMark,
+    ImGuiCol_CheckboxSelectedBg,
     ImGuiCol_SliderGrab,
     ImGuiCol_SliderGrabActive,
     ImGuiCol_Button,
@@ -782,10 +783,13 @@ typedef enum {
     ImGuiCol_TextSelectedBg,
     ImGuiCol_TreeLines,
     ImGuiCol_DragDropTarget,
+    ImGuiCol_DragDropTargetBg,
+    ImGuiCol_UnsavedMarker,
     ImGuiCol_NavCursor,
     ImGuiCol_NavWindowingHighlight,
     ImGuiCol_NavWindowingDimBg,
     ImGuiCol_ModalWindowDimBg,
+    ImGuiCol_WindowShadow,
     ImGuiCol_COUNT,
 }ImGuiCol_;
 typedef enum {
@@ -1036,12 +1040,16 @@ struct ImGuiStyle
     float ColumnsMinSpacing;
     float ScrollbarSize;
     float ScrollbarRounding;
+    float ScrollbarPadding;
     float GrabMinSize;
     float GrabRounding;
     float LogSliderDeadzone;
+    float ImageRounding;
     float ImageBorderSize;
     float TabRounding;
     float TabBorderSize;
+    float TabMinWidthBase;
+    float TabMinWidthShrink;
     float TabCloseButtonMinWidthSelected;
     float TabCloseButtonMinWidthUnselected;
     float TabBarBorderSize;
@@ -1051,21 +1059,35 @@ struct ImGuiStyle
     ImGuiTreeNodeFlags TreeLinesFlags;
     float TreeLinesSize;
     float TreeLinesRounding;
+    float MenuItemRounding;
+    float SelectableRounding;
+    float DragDropTargetRounding;
+    float DragDropTargetBorderSize;
+    float DragDropTargetPadding;
+    float ColorMarkerSize;
     ImGuiDir ColorButtonPosition;
     ImVec2 ButtonTextAlign;
     ImVec2 SelectableTextAlign;
+    float InputTextCursorSize;
+    float SeparatorSize;
     float SeparatorTextBorderSize;
     ImVec2 SeparatorTextAlign;
     ImVec2 SeparatorTextPadding;
     ImVec2 DisplayWindowPadding;
     ImVec2 DisplaySafeAreaPadding;
+    bool DockingNodeHasCloseButton;
     float DockingSeparatorSize;
     float MouseCursorScale;
+    ImVec2 SymbolArrowSizeFactor;
+    float SymbolArrowThicknessFactor;
     bool AntiAliasedLines;
-    bool AntiAliasedLinesUseTex;
+    bool AntiAliasedLineEnds;
     bool AntiAliasedFill;
-    float CurveTessellationTol;
+    float CurveTessellationMaxError;
     float CircleTessellationMaxError;
+    float WindowShadowSize;
+    float WindowShadowOffsetDist;
+    float WindowShadowOffsetAngle;
     ImVec4 Colors[ImGuiCol_COUNT];
     float HoverStationaryDelay;
     float HoverDelayShort;
@@ -1259,8 +1281,8 @@ typedef struct ImVector_ImGuiTextRange {int Size;int Capacity;ImGuiTextRange* Da
 struct ImGuiTextFilter
 {
     char InputBuf[256];
-    ImVector_ImGuiTextRange Filters;
-    int CountGrep;
+    int _CountExclude;
+    struct { int Size; int Capacity; void* Data; } _Items;
 };
 typedef struct ImGuiTextRange ImGuiTextRange;
 typedef struct ImVector_char {int Size;int Capacity;char* Data;} ImVector_char;
@@ -1398,7 +1420,10 @@ struct ImDrawListSplitter
 };
 typedef enum {
     ImDrawFlags_None = 0,
-    ImDrawFlags_Closed = 1 << 0,
+    ImDrawFlags_Closed = 1 << 9,
+    ImDrawFlags_AAFill = 1 << 12,
+    ImDrawFlags_AALines = 1 << 13,
+    ImDrawFlags_AALineEnds = 1 << 14,
     ImDrawFlags_RoundCornersTopLeft = 1 << 4,
     ImDrawFlags_RoundCornersTopRight = 1 << 5,
     ImDrawFlags_RoundCornersBottomLeft = 1 << 6,
@@ -1434,7 +1459,7 @@ struct ImDrawList
     ImVector_ImDrawCmd CmdBuffer;
     ImVector_ImDrawIdx IdxBuffer;
     ImVector_ImDrawVert VtxBuffer;
-    ImDrawListFlags Flags;
+    ImDrawFlags Flags;
     unsigned int _VtxCurrentIdx;
     ImDrawListSharedData* _Data;
     ImDrawVert* _VtxWritePtr;
@@ -1445,7 +1470,10 @@ struct ImDrawList
     ImVector_ImVec4 _ClipRectStack;
     ImVector_ImTextureRef _TextureStack;
     ImVector_ImU8 _CallbacksDataBuf;
+    struct { ImDrawFlags LocalData[3]; ImU16 Size; } _DrawFlagsStack;
     float _FringeScale;
+    float _InvFringeScale;
+    bool _FringeScaleIsInteger;
     const char* _OwnerName;
 };
 typedef struct ImVector_ImDrawListPtr {int Size;int Capacity;ImDrawList** Data;} ImVector_ImDrawListPtr;
@@ -1455,7 +1483,6 @@ typedef struct ImVector_ImTextureDataPtr {int Size;int Capacity;ImTextureData** 
 struct ImDrawData
 {
     bool Valid;
-    int CmdListsCount;
     int TotalIdxCount;
     int TotalVtxCount;
     ImVector_ImDrawListPtr CmdLists;
@@ -3778,7 +3805,7 @@ typedef union SDL_Event SDL_Event;
 #endif // CIMGUI_DEFINE_ENUMS_AND_STRUCTS
 
 #ifndef CIMGUI_DEFINE_ENUMS_AND_STRUCTS
-typedef struct ImGuiTextFilter::ImGuiTextRange ImGuiTextRange;
+struct ImGuiTextRange { const char* b; const char* e; };
 typedef ImStb::STB_TexteditState STB_TexteditState;
 typedef ImChunkStream<ImGuiTableSettings> ImChunkStream_ImGuiTableSettings;
 typedef ImChunkStream<ImGuiWindowSettings> ImChunkStream_ImGuiWindowSettings;
@@ -5449,7 +5476,4 @@ CIMGUI_API void ImGuiPlatformIO_Set_Platform_GetWindowSize(ImGuiPlatformIO* plat
 #endif
 
 #endif //CIMGUI_INCLUDED
-
-
-
 

@@ -146,6 +146,26 @@ struct ImGuiTestInputs
     ImVector<ImGuiTestInput>    Queue;
     bool                        HostEscDown = false;
     float                       HostEscDownDuration = -1.0f;    // Maintain our own DownDuration for host/backend ESC key so we can abort.
+    ImVec2                      HostMousePos;
+};
+
+struct ImGuiTestEnginePerfRecord
+{
+    double                      RawValueMs;                     // For current frame
+    ImMovingAverage<double>     Average100;
+    ImMovingAverage<double>     Average500;
+
+    ImGuiTestEnginePerfRecord()
+    {
+        Average100.Init(100);
+        Average500.Init(500);
+    }
+    void UpdateValueForCurrentFrame(double v_ms)
+    {
+        RawValueMs = v_ms;
+        Average100.AddSample(v_ms);
+        Average500.AddSample(v_ms);
+    }
 };
 
 // [Internal] Test Engine Context
@@ -170,6 +190,7 @@ struct ImGuiTestEngine
     ImGuiTestFindByLabelTask    FindByLabelTask;
     ImGuiTestCoroutineHandle    TestQueueCoroutine = nullptr;   // Coroutine to run the test queue
     bool                        TestQueueCoroutineShouldExit = false; // Flag to indicate that we are shutting down and the test queue coroutine should stop
+    ImGuiTextBuffer             StringBuilderForChecks;
 
     // Inputs
     ImGuiTestInputs             Inputs;
@@ -189,9 +210,15 @@ struct ImGuiTestEngine
     float                       UiLogHeight = 150.0f;
 
     // Performance Monitor
-    double                      PerfRefDeltaTime;
-    ImMovingAverage<double>     PerfDeltaTime100;
-    ImMovingAverage<double>     PerfDeltaTime500;
+    ImU64                       PerfTimestampPreNewFrame;
+    ImU64                       PerfTimestampPreRender;
+    ImU64                       PerfTimestampPreSwap;
+    ImU64                       PerfTimestampPostSwap;
+    ImGuiTestEnginePerfRecord   PerfDtApp;
+    ImGuiTestEnginePerfRecord   PerfDtPreNewFrameToPreRender;
+    ImGuiTestEnginePerfRecord   PerfDtPreRenderToPreSwap;
+    ImGuiTestEnginePerfRecord   PerfDtPreNewFrameToPreSwap;
+    ImGuiTestEnginePerfRecord   PerfDtPreSwapToPostSwap;
     ImGuiPerfTool*              PerfTool = nullptr;
 
     // Screen/Video Capturing
@@ -200,6 +227,7 @@ struct ImGuiTestEngine
     ImGuiCaptureArgs*           CaptureCurrentArgs = nullptr;
 
     // Tools
+    bool                        PreSwapCalled = false;
     bool                        PostSwapCalled = false;
     bool                        ToolDebugRebootUiContext = false;   // Completely shutdown and recreate the dear imgui context in place
     bool                        ToolSlowDown = false;

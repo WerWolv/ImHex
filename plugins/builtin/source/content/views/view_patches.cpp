@@ -3,7 +3,6 @@
 #include <hex/providers/provider.hpp>
 
 #include <hex/api/events/events_interaction.hpp>
-#include <nlohmann/json.hpp>
 
 #include <content/providers/undo_operations/operation_write.hpp>
 #include <content/providers/undo_operations/operation_insert.hpp>
@@ -53,14 +52,15 @@ namespace hex::plugin::builtin {
             if (size == 0)
                 return;
 
-            offset -= provider->getBaseAddress();
-
             std::vector<u8> oldData(size, 0x00);
-            provider->read(offset, oldData.data(), size);
+            provider->read(offset, oldData.data(), size, false);
+            offset -= provider->getBaseAddress();
             provider->getUndoStack().add<undo::OperationWrite>(offset, size, oldData.data(), data);
         });
 
         EventProviderDataInserted::subscribe(this, [](prv::Provider *provider, u64 offset, u64 size) {
+            offset -= provider->getBaseAddress();
+
             provider->getUndoStack().add<undo::OperationInsert>(offset, size);
         });
 

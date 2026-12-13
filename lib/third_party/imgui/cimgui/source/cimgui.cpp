@@ -928,7 +928,11 @@ CIMGUI_API bool igColorButton(const char* desc_id,const ImVec4 col,ImGuiColorEdi
 }
 CIMGUI_API void igSetColorEditOptions(ImGuiColorEditFlags flags)
 {
-    return ImGui::SetColorEditOptions(flags);
+    if (!(flags & ImGuiColorEditFlags_DisplayMask_)) flags |= ImGuiColorEditFlags_DefaultOptions_ & ImGuiColorEditFlags_DisplayMask_;
+    if (!(flags & ImGuiColorEditFlags_DataTypeMask_)) flags |= ImGuiColorEditFlags_DefaultOptions_ & ImGuiColorEditFlags_DataTypeMask_;
+    if (!(flags & ImGuiColorEditFlags_PickerMask_)) flags |= ImGuiColorEditFlags_DefaultOptions_ & ImGuiColorEditFlags_PickerMask_;
+    if (!(flags & ImGuiColorEditFlags_InputMask_)) flags |= ImGuiColorEditFlags_DefaultOptions_ & ImGuiColorEditFlags_InputMask_;
+    ImGui::GetIO().ConfigColorEditFlags = flags;
 }
 CIMGUI_API bool igTreeNode_Str(const char* label)
 {
@@ -1206,15 +1210,15 @@ CIMGUI_API void igEndPopup()
 }
 CIMGUI_API void igOpenPopup_Str(const char* str_id,ImGuiPopupFlags popup_flags)
 {
-    return ImGui::OpenPopup(str_id,popup_flags);
+    ImGui::OpenPopup(str_id,popup_flags);
 }
 CIMGUI_API void igOpenPopup_ID(ImGuiID id,ImGuiPopupFlags popup_flags)
 {
-    return ImGui::OpenPopup(id,popup_flags);
+    ImGui::OpenPopup(id,popup_flags);
 }
 CIMGUI_API void igOpenPopupOnItemClick(const char* str_id,ImGuiPopupFlags popup_flags)
 {
-    return ImGui::OpenPopupOnItemClick(str_id,popup_flags);
+    ImGui::OpenPopupOnItemClick(str_id,popup_flags);
 }
 CIMGUI_API void igCloseCurrentPopup()
 {
@@ -1659,7 +1663,7 @@ CIMGUI_API void igSetNextItemShortcut(ImGuiKeyChord key_chord,ImGuiInputFlags fl
 }
 CIMGUI_API void igSetItemKeyOwner_Nil(ImGuiKey key)
 {
-    return ImGui::SetItemKeyOwner(key);
+    ImGui::SetItemKeyOwner(key);
 }
 CIMGUI_API bool igIsMouseDown_Nil(ImGuiMouseButton button)
 {
@@ -2000,7 +2004,8 @@ CIMGUI_API void ImGuiTextFilter_destroy(ImGuiTextFilter* self)
 }
 CIMGUI_API bool ImGuiTextFilter_Draw(ImGuiTextFilter* self,const char* label,float width)
 {
-    return self->Draw(label,width);
+    if (width != 0.0f) ImGui::SetNextItemWidth(width);
+    return self->Draw(label);
 }
 CIMGUI_API bool ImGuiTextFilter_PassFilter(ImGuiTextFilter* self,const char* text,const char* text_end)
 {
@@ -2028,15 +2033,19 @@ CIMGUI_API void ImGuiTextRange_destroy(ImGuiTextRange* self)
 }
 CIMGUI_API ImGuiTextRange* ImGuiTextRange_ImGuiTextRange_Str(const char* _b,const char* _e)
 {
-    return IM_NEW(ImGuiTextRange)(_b,_e);
+    return IM_NEW(ImGuiTextRange){_b,_e};
 }
 CIMGUI_API bool ImGuiTextRange_empty(ImGuiTextRange* self)
 {
-    return self->empty();
+    return self->b == self->e;
 }
 CIMGUI_API void ImGuiTextRange_split(ImGuiTextRange* self,char separator,ImVector_ImGuiTextRange* out)
 {
-    return self->split(separator,out);
+    out->resize(0);
+    const char* part = self->b;
+    for (const char* p = part; p < self->e; p++)
+        if (*p == separator) { out->push_back({part, p}); part = p + 1; }
+    if (part < self->e) out->push_back({part, self->e});
 }
 CIMGUI_API ImGuiTextBuffer* ImGuiTextBuffer_ImGuiTextBuffer(void)
 {
@@ -2356,7 +2365,7 @@ CIMGUI_API void ImDrawList_AddLine(ImDrawList* self,const ImVec2 p1,const ImVec2
 }
 CIMGUI_API void ImDrawList_AddRect(ImDrawList* self,const ImVec2 p_min,const ImVec2 p_max,ImU32 col,float rounding,ImDrawFlags flags,float thickness)
 {
-    return self->AddRect(p_min,p_max,col,rounding,flags,thickness);
+    return self->AddRect(p_min,p_max,col,rounding,thickness,flags);
 }
 CIMGUI_API void ImDrawList_AddRectFilled(ImDrawList* self,const ImVec2 p_min,const ImVec2 p_max,ImU32 col,float rounding,ImDrawFlags flags)
 {
@@ -2424,7 +2433,9 @@ CIMGUI_API void ImDrawList_AddBezierQuadratic(ImDrawList* self,const ImVec2 p1,c
 }
 CIMGUI_API void ImDrawList_AddPolyline(ImDrawList* self,const ImVec2* points,int num_points,ImU32 col,ImDrawFlags flags,float thickness)
 {
-    return self->AddPolyline(points,num_points,col,flags,thickness);
+    // Older C bindings use bit 0 for Closed.
+    if (flags & 1) flags = (flags & ~1) | ImDrawFlags_Closed;
+    return self->AddPolyline(points,num_points,col,thickness,flags);
 }
 CIMGUI_API void ImDrawList_AddConvexPolyFilled(ImDrawList* self,const ImVec2* points,int num_points,ImU32 col)
 {
@@ -2468,7 +2479,9 @@ CIMGUI_API void ImDrawList_PathFillConcave(ImDrawList* self,ImU32 col)
 }
 CIMGUI_API void ImDrawList_PathStroke(ImDrawList* self,ImU32 col,ImDrawFlags flags,float thickness)
 {
-    return self->PathStroke(col,flags,thickness);
+    // Older C bindings use bit 0 for Closed.
+    if (flags & 1) flags = (flags & ~1) | ImDrawFlags_Closed;
+    return self->PathStroke(col,thickness,flags);
 }
 CIMGUI_API void ImDrawList_PathArcTo(ImDrawList* self,const ImVec2 center,float radius,float a_min,float a_max,int num_segments)
 {
@@ -2876,7 +2889,7 @@ CIMGUI_API void ImFont_ClearOutputData(ImFont* self)
 }
 CIMGUI_API void ImFont_AddRemapChar(ImFont* self,ImWchar from_codepoint,ImWchar to_codepoint)
 {
-    return self->AddRemapChar(from_codepoint,to_codepoint);
+    return self->AddRemapCodepoint(from_codepoint,to_codepoint);
 }
 CIMGUI_API bool ImFont_IsGlyphRangeUnused(ImFont* self,unsigned int c_begin,unsigned int c_last)
 {
@@ -3247,7 +3260,7 @@ CIMGUI_API float igImTrunc64(float f)
 }
 CIMGUI_API float igImRound64(float f)
 {
-    return ImRound64(f);
+    return (float)(ImS64)(f + 0.5f);
 }
 CIMGUI_API int igImModPositive(int a,int b)
 {
@@ -4303,11 +4316,11 @@ CIMGUI_API void igUpdateCurrentFontSize(float restore_font_size_after_scaling)
 }
 CIMGUI_API void igSetFontRasterizerDensity(float rasterizer_density)
 {
-    return ImGui::SetFontRasterizerDensity(rasterizer_density);
+    return ImGui::SetPixelDensity(rasterizer_density);
 }
 CIMGUI_API float igGetFontRasterizerDensity()
 {
-    return ImGui::GetFontRasterizerDensity();
+    return ImGui::GetPixelDensity();
 }
 CIMGUI_API float igGetRoundedFontSize(float size)
 {
@@ -4631,7 +4644,7 @@ CIMGUI_API bool igBeginPopupMenuEx(ImGuiID id,const char* label,ImGuiWindowFlags
 }
 CIMGUI_API void igOpenPopupEx(ImGuiID id,ImGuiPopupFlags popup_flags)
 {
-    return ImGui::OpenPopupEx(id,popup_flags);
+    ImGui::OpenPopupEx(id,popup_flags);
 }
 CIMGUI_API void igClosePopupToLevel(int remaining,bool restore_focus_to_window_under_popup)
 {
@@ -4883,7 +4896,7 @@ CIMGUI_API void igSetKeyOwnersForKeyChord(ImGuiKeyChord key,ImGuiID owner_id,ImG
 }
 CIMGUI_API void igSetItemKeyOwner_InputFlags(ImGuiKey key,ImGuiInputFlags flags)
 {
-    return ImGui::SetItemKeyOwner(key,flags);
+    ImGui::SetItemKeyOwner(key,flags);
 }
 CIMGUI_API bool igTestKeyOwner(ImGuiKey key,ImGuiID owner_id)
 {
@@ -5139,7 +5152,7 @@ CIMGUI_API bool igIsDragDropPayloadBeingAccepted()
 }
 CIMGUI_API void igRenderDragDropTargetRectEx(ImDrawList *draw_list, const ImRect bb)
 {
-    return ImGui::RenderDragDropTargetRectEx(draw_list, bb);
+    return ImGui::RenderDragDropTargetRectEx(draw_list, bb, 0.0f);
 }
 CIMGUI_API void igRenderDragDropTargetRectForItem(const ImRect bb)
 {
@@ -5295,7 +5308,7 @@ CIMGUI_API void igTableBeginInitMemory(ImGuiTable* table,int columns_count)
 }
 CIMGUI_API void igTableBeginApplyRequests(ImGuiTable* table)
 {
-    return ImGui::TableBeginApplyRequests(table);
+    return ImGui::TableApplyQueuedRequests(table);
 }
 CIMGUI_API void igTableSetupDrawChannels(ImGuiTable* table)
 {
@@ -5559,7 +5572,7 @@ CIMGUI_API void igRenderFrameBorder(ImVec2 p_min,ImVec2 p_max,float rounding)
 }
 CIMGUI_API void igRenderColorRectWithAlphaCheckerboard(ImDrawList* draw_list,ImVec2 p_min,ImVec2 p_max,ImU32 fill_col,float grid_step,ImVec2 grid_off,float rounding,ImDrawFlags flags)
 {
-    return ImGui::RenderColorRectWithAlphaCheckerboard(draw_list,p_min,p_max,fill_col,grid_step,grid_off,rounding,flags);
+    return ImGui::RenderColorRectWithAlphaCheckerboard(draw_list,p_min,p_max,fill_col,1.0f,grid_step,grid_off,rounding,flags);
 }
 CIMGUI_API void igRenderNavCursor(const ImRect bb,ImGuiID id,ImGuiNavRenderCursorFlags flags)
 {
@@ -5587,7 +5600,13 @@ CIMGUI_API void igRenderCheckMark(ImDrawList* draw_list,ImVec2 pos,ImU32 col,flo
 }
 CIMGUI_API void igRenderArrowPointingAt(ImDrawList* draw_list,ImVec2 pos,ImVec2 half_sz,ImGuiDir direction,ImU32 col)
 {
-    return ImGui::RenderArrowPointingAt(draw_list,pos,half_sz,direction,col);
+    switch (direction) {
+    case ImGuiDir_Left:  draw_list->AddTriangleFilled(ImVec2(pos.x + half_sz.x, pos.y - half_sz.y), ImVec2(pos.x + half_sz.x, pos.y + half_sz.y), pos, col); break;
+    case ImGuiDir_Right: draw_list->AddTriangleFilled(ImVec2(pos.x - half_sz.x, pos.y + half_sz.y), ImVec2(pos.x - half_sz.x, pos.y - half_sz.y), pos, col); break;
+    case ImGuiDir_Up:    draw_list->AddTriangleFilled(ImVec2(pos.x + half_sz.x, pos.y + half_sz.y), ImVec2(pos.x - half_sz.x, pos.y + half_sz.y), pos, col); break;
+    case ImGuiDir_Down:  draw_list->AddTriangleFilled(ImVec2(pos.x - half_sz.x, pos.y - half_sz.y), ImVec2(pos.x + half_sz.x, pos.y - half_sz.y), pos, col); break;
+    default: break;
+    }
 }
 CIMGUI_API void igRenderArrowDockMenu(ImDrawList* draw_list,ImVec2 p_min,float sz,ImU32 col)
 {
@@ -5952,7 +5971,7 @@ CIMGUI_API void igDebugNodeTable(ImGuiTable* table)
 }
 CIMGUI_API void igDebugNodeTableSettings(ImGuiTableSettings* settings)
 {
-    return ImGui::DebugNodeTableSettings(settings);
+    return ImGui::DebugNodeTableSettings(settings, nullptr);
 }
 CIMGUI_API void igDebugNodeInputTextState(ImGuiInputTextState* state)
 {
@@ -6354,4 +6373,3 @@ CIMGUI_API void ImGuiPlatformIO_Set_Platform_GetWindowSize(ImGuiPlatformIO* plat
 }
 
 #endif
-

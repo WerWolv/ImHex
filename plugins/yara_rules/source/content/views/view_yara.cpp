@@ -59,7 +59,8 @@ namespace hex::plugin::yara {
                   } catch (const std::exception &) {
                       return std::nullopt;
                   }
-              }
+              },
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
         YaraRule::init();
 

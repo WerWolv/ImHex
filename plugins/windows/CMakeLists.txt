@@ -18,7 +18,6 @@ if (WIN32)
         LIBRARIES
             ui
             fonts
-            ${JTHREAD_LIBRARIES}
     )
 
 endif ()

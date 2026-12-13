@@ -37,9 +37,14 @@ namespace hex::plugin::builtin::recent {
         nlohmann::json data;
 
         bool operator==(const RecentEntry &other) const {
-            return HashFunction()(*this) == HashFunction()(other);
+            return type == other.type && getIdentity() == other.getIdentity();
         }
 
+        std::string getIdentity() const {
+            if (const auto path = data.find("path"); path != data.end() && path->is_string())
+                return std::fs::path(path->get<std::string>()).lexically_normal().generic_string();
+            return data.dump();
+        }
         std::size_t getHash() const {
             return HashFunction()(*this);
         }
@@ -47,7 +52,7 @@ namespace hex::plugin::builtin::recent {
         struct HashFunction {
             std::size_t operator()(const RecentEntry& provider) const {
                 return
-                    (std::hash<std::string>()(provider.displayName)) ^
+                    (std::hash<std::string>()(provider.getIdentity())) ^
                     (std::hash<std::string>()(provider.type) << 1);
             }
         };

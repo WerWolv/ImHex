@@ -23,6 +23,10 @@ Afterwards follow the prompts of the program to populate the entire file. Once y
 If you'd like to add missing keys to an existing language, you can also use the `dist/langtool.py` tool. Run it with `python3 dist/langtool.py translate plugins/builtin/romfs/lang <iso_code>` where `<iso_code>` is the ISO 639-1 code of the language.
 This will one by one list all the missing translation keys that are present in the default translation file, and you can fill them in with the correct translation for your language.
 
+### Changing a GitHub Actions workflow
+
+The actions the workflows use are recorded in `.github/workflows/actions.lock`, [GitHub's workflow dependency lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles). After changing a `uses:` line, install the `actions-lock` extension of the GitHub CLI once (`gh extension install github/gh-actions-lock`), run `gh actions-lock` at the repository root and commit the updated lockfile with your change. A reference the lockfile does not know fails at run time with a `lockfile missing pin` error.
+
 ## Codebase
 
 ImHex is written in C++ and usually uses the latest compiler and standard library features available in gcc on all supported OSes. At the time of writing this is C++23.

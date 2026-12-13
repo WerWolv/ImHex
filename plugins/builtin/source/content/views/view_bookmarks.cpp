@@ -31,7 +31,8 @@ namespace hex::plugin::builtin {
               .displayIcon = ICON_VS_BOOKMARK,
               .extensions = { { "Bookmarks File", "hexbm" } },
               .encode = &ViewBookmarks::encodeBookmarks,
-              .decode = &ViewBookmarks::decodeBookmarks
+              .decode = &ViewBookmarks::decodeBookmarks,
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
 
         m_bookmarks.setChangedCallback([this](prv::Provider *provider) {
@@ -62,7 +63,8 @@ namespace hex::plugin::builtin {
             };
 
             auto commentDisplay = ui::Markdown(bookmark.comment);
-            m_bookmarks->emplace_back(std::move(bookmark), true, std::move(commentDisplay));
+            auto baseAddress = ImHexApi::Provider::get()->getBaseAddress();
+            m_bookmarks->emplace_back(std::move(bookmark), true, std::move(commentDisplay), baseAddress);
             m_bookmarks.markChanged();
 
             EventBookmarkCreated::post(m_bookmarks->back().entry);
@@ -80,11 +82,18 @@ namespace hex::plugin::builtin {
         ImHexApi::HexEditor::addBackgroundHighlightingProvider([this](u64 address, const u8* data, size_t size, bool) -> std::optional<color_t> {
             std::ignore = data;
 
+            i8 sign;
             // Check all bookmarks for potential overlaps with the current address
             std::optional<ImColor> color;
-            for (const auto &bookmark : *m_bookmarks) {
+            for (auto &bookmark : *m_bookmarks) {
                 if (!bookmark.highlightVisible)
                     continue;
+                if (auto baseAddressChange = baseAddressChangeHandler(sign, bookmark.baseAddress); baseAddressChange != 0) {
+                    bookmark.entry.region.address += sign * baseAddressChange;
+                    bookmark.baseAddress = ImHexApi::Provider::get()->getBaseAddress();
+                    EventHighlightingChanged::post();
+                    m_bookmarks.markChanged();
+                }
 
                 if (Region { .address=address, .size=size }.isWithin(bookmark.entry.region)) {
                     color = blendColors(color, bookmark.entry.color);
@@ -99,7 +108,7 @@ namespace hex::plugin::builtin {
             std::ignore = data;
 
             // Loop over all bookmarks
-            for (auto &[bookmark, highlightVisible, commentDisplay] : *m_bookmarks) {
+            for (auto &[bookmark, highlightVisible, commentDisplay, baseAddress] : *m_bookmarks) {
                 if (!highlightVisible)
                     continue;
 
@@ -174,7 +183,7 @@ namespace hex::plugin::builtin {
 
             result += "## Bookmarks\n\n";
 
-            for (const auto &[bookmark, highlightVisible, commentDisplay] : bookmarks) {
+            for (const auto &[bookmark, highlightVisible, commentDisplay, baseAddress] : bookmarks) {
                 result += fmt::format("### <span style=\"background-color: #{:06X}80\">{} [0x{:04X} - 0x{:04X}]</span>\n\n", hex::changeEndianness(bookmark.color, std::endian::big) >> 8, bookmark.name, bookmark.region.getStartAddress(), bookmark.region.getEndAddress());
 
                 for (const auto &line : wolv::util::splitString(bookmark.comment, "\n"))
@@ -190,6 +199,14 @@ namespace hex::plugin::builtin {
         });
 
         this->registerMenuItems();
+    }
+
+    u64 ViewBookmarks::baseAddressChangeHandler(i8 &sign, u64 baseAddress) {
+        auto provider = ImHexApi::Provider::get();
+        if (provider == nullptr || baseAddress == provider->getBaseAddress())
+            return 0;
+        sign = ((provider->getBaseAddress() > baseAddress) << 1) - 1;
+        return std::abs(static_cast<i64>(provider->getBaseAddress() - baseAddress));
     }
 
     ViewBookmarks::~ViewBookmarks() {
@@ -309,7 +326,7 @@ namespace hex::plugin::builtin {
 
             // Draw all bookmarks
             for (auto it = m_bookmarks->begin(); it != m_bookmarks->end(); ++it) {
-                auto &[bookmark, highlightVisible, commentDisplay] = *it;
+                auto &[bookmark, highlightVisible, commentDisplay, baseAddress] = *it;
                 auto &[region, name, comment, color, locked, bookmarkId] = bookmark;
 
                 // Apply filter
@@ -567,7 +584,7 @@ namespace hex::plugin::builtin {
         nlohmann::json json;
         json["bookmarks"] = nlohmann::json::array();
         size_t index = 0;
-        for (const auto &[bookmark, highlightVisible, commentDisplay] : bookmarks) {
+        for (const auto &[bookmark, highlightVisible, commentDisplay, baseAddress] : bookmarks) {
             json["bookmarks"][index] = {
                     { "name",       bookmark.name },
                     { "comment",    bookmark.comment },
@@ -579,7 +596,8 @@ namespace hex::plugin::builtin {
                     },
                     { "locked",     bookmark.locked },
                     { "id",         bookmark.id },
-                    { "highlightVisible", highlightVisible }
+                    { "highlightVisible", highlightVisible },
+                    { "baseAddress", baseAddress }
             };
 
             index++;
@@ -614,7 +632,8 @@ namespace hex::plugin::builtin {
                     .id         = id,
                 },
                 bookmark.contains("highlightVisible") ? bookmark["highlightVisible"].get<bool>() : true,
-                ui::Markdown(comment)
+                ui::Markdown(comment),
+                bookmark.contains("baseAddress") ? bookmark["baseAddress"].get<u64>() : 0
             });
             nextBookmarkId = std::max(nextBookmarkId, id + 1);
         }

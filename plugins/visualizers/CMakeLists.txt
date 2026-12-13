@@ -32,7 +32,6 @@ add_imhex_plugin(
         ${MINIAUDIO_INCLUDE_DIRS}
 
         LIBRARIES
-        ${JTHREAD_LIBRARIES}
         ${MINIAUDIO_LIBRARIES}
     LIBRARIES
         fonts

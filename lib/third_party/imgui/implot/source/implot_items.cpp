@@ -63,8 +63,8 @@ static IMPLOT_INLINE float  ImInvSqrt(float x) { return 1.0f / sqrtf(x); }
 #define IMPLOT_NORMALIZE2F_OVER_ZERO(VX,VY) do { float d2 = VX*VX + VY*VY; if (d2 > 0.0f) { float inv_len = ImInvSqrt(d2); VX *= inv_len; VY *= inv_len; } } while (0)
 
 // Support for pre-1.82 versions. Users on 1.82+ can use 0 (default) flags to mean "all corners" but in order to support older versions we are more explicit.
-#if (IMGUI_VERSION_NUM < 18102) && !defined(ImDrawFlags_RoundCornersAll)
-#define ImDrawFlags_RoundCornersAll ImDrawCornerFlags_All
+#if (IMGUI_VERSION_NUM < 18102) && !defined(ImDrawFlags_RoundAll)
+#define ImDrawFlags_RoundAll ImDrawCornerFlags_All
 #endif
 
 //-----------------------------------------------------------------------------
@@ -117,8 +117,7 @@ template <> const unsigned int MaxIdx<unsigned short>::Value = 65535;
 template <> const unsigned int MaxIdx<unsigned int>::Value   = 4294967295;
 
 IMPLOT_INLINE void GetLineRenderProps(const ImDrawList& draw_list, float& half_weight, ImVec2& tex_uv0, ImVec2& tex_uv1) {
-    const bool aa = ImHasFlag(draw_list.Flags, ImDrawListFlags_AntiAliasedLines) &&
-                    ImHasFlag(draw_list.Flags, ImDrawListFlags_AntiAliasedLinesUseTex);
+    const bool aa = ImHasFlag(draw_list.Flags, ImDrawFlags_AALines);
     if (aa) {
         ImVec4 tex_uvs = draw_list._Data->TexUvLines[(int)(half_weight*2)];
         tex_uv0 = ImVec2(tex_uvs.x, tex_uvs.y);
@@ -2212,7 +2211,7 @@ IMPLOT_INLINE void RenderPieSlice(ImDrawList& draw_list, const ImPlotPoint& cent
     // fill
     draw_list.AddConvexPolyFilled(buffer, n + 1, col);
     // border (for AA)
-    draw_list.AddPolyline(buffer, n + 2, col, 0, 2.0f);
+    draw_list.AddPolyline(buffer, n + 2, col, 2.0f, 0);
 }
 
 template <typename T>

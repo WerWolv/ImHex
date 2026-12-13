@@ -8,7 +8,6 @@
 #include <hex/trace/stacktrace.hpp>
 
 #include <pl/core/token.hpp>
-#include <pl/core/evaluator.hpp>
 
 #include <pl/patterns/pattern.hpp>
 

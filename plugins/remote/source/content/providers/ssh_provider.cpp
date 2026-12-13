@@ -2,9 +2,7 @@
 
 #include <imgui.h>
 #include <fonts/vscode_icons.hpp>
-#include <hex/helpers/logger.hpp>
 #include <hex/ui/imgui_imhex_extensions.h>
-#include <hex/helpers/utils.hpp>
 
 #include <nlohmann/json.hpp>
 #include <toasts/toast_notification.hpp>

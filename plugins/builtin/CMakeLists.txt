@@ -71,7 +71,6 @@ add_imhex_plugin(
         source/content/providers/disk_provider.cpp
         source/content/providers/intel_hex_provider.cpp
         source/content/providers/motorola_srec_provider.cpp
-        source/content/providers/memory_file_provider.cpp
         source/content/providers/process_memory_provider.cpp
         source/content/providers/base64_provider.cpp
         source/content/providers/view_provider.cpp
@@ -154,13 +153,24 @@ add_imhex_plugin(
     LIBRARIES
         ui
         fonts
-        ${JTHREAD_LIBRARIES}
         plcli
         libpl-gen
 )
 
 if (WIN32)
     target_link_libraries(builtin PRIVATE setupapi)
+endif ()
+
+if (IMHEX_ENABLE_IMGUI_TEST_ENGINE)
+    target_sources(builtin PRIVATE
+        tests/ui/base_address.cpp
+        tests/ui/file_editing.cpp
+        tests/ui/read_only_file.cpp
+        tests/ui/project_handling.cpp
+        tests/ui/project_workflows.cpp
+        tests/ui/search.cpp
+        tests/ui/unsaved_changes.cpp
+    )
 endif ()
 
 include(CheckTypeSize)

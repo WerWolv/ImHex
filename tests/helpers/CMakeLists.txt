@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(helpers_test)
 set(TEST_CATEGORY Helpers)
+add_compile_definitions(IMHEX_TESTS)
 
 # Add new tests here #
 set(AVAILABLE_TESTS
@@ -11,6 +12,12 @@ set(AVAILABLE_TESTS
         TestProvider_read
         TestProvider_write
         EncodingLineStartAddressCache
+
+    # Logger
+        ConcurrentLogEntryWrites
+
+    # Binary pattern
+        BinaryPatternValueWithSign
 
     # File
         FileAccess
@@ -22,9 +29,12 @@ set(AVAILABLE_TESTS
         ToggleLineCommentsTreatsARunAsAWhole
         ToggleLineCommentsLeavesBlankLinesAlone
         ToggleLineCommentsNeedsAToken
+        AutoIndent
+        TabsAndSpaces
 
     # Utils
         ExtractBits
+        ToEngineeringString
         EncodeByteString
         EncodeByteStringRoundTrip
 
@@ -69,18 +79,29 @@ endif ()
 
 
 add_executable(${PROJECT_NAME}
+        source/binary_pattern.cpp
         source/common.cpp
         source/decoded_string.cpp
         source/encoding.cpp
         source/encoding_line_cache.cpp
         source/file.cpp
         source/line_comment.cpp
+        source/logger.cpp
         source/net.cpp
         source/utils.cpp
+        source/auto_indent.cpp
+        source/tabs_and_spaces.cpp
 
         # A test for plugin code needs the plugin's own implementation compiled in too.
         ${CMAKE_SOURCE_DIR}/plugins/builtin/source/content/helpers/decoded_string.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/line_comment.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/code_folder.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/editor.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/highlighter.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/navigate.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/render.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/support.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ui/source/ui/text_editor/utf8.cpp
 )
 
 

@@ -7,7 +7,6 @@
 #include <hex/api/task_manager.hpp>
 #include <hex/helpers/fmt.hpp>
 #include <hex/helpers/fs.hpp>
-#include <hex/helpers/logger.hpp>
 #include <hex/helpers/tar.hpp>
 #include <hex/helpers/utils.hpp>
 #include <hex/ui/popup.hpp>

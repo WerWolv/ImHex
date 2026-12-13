@@ -3,7 +3,6 @@
 
 #include <romfs/romfs.hpp>
 #include <font_settings.hpp>
-#include <fonts/fonts.hpp>
 #include <hex/api/task_manager.hpp>
 
 #include <imgui_freetype.h>

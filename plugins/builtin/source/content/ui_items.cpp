@@ -1,3 +1,4 @@
+#include <content/project.hpp>
 #include <hex/api/content_registry/user_interface.hpp>
 #include <hex/api/content_registry/settings.hpp>
 #include <hex/api/imhex_api/system.hpp>
@@ -203,7 +204,7 @@ namespace hex::plugin::builtin {
             {
                 const ImVec2 margin = scaled({ 15, 15 });
                 drawList->AddRectFilled(windowPos, windowPos + windowSize, ImGui::GetColorU32(ImGuiCol_WindowBg, 200.0F / 255.0F));
-                drawList->AddRect(windowPos + margin, (windowPos + windowSize) - margin, ImGuiExt::GetCustomColorU32(ImGuiCustomCol_Highlight), 10_scaled, ImDrawFlags_None, 7.5_scaled);
+                drawList->AddRect(windowPos + margin, (windowPos + windowSize) - margin, ImGuiExt::GetCustomColorU32(ImGuiCustomCol_Highlight), 10_scaled, 7.5_scaled, ImDrawFlags_None);
             }
 
             // Draw drag n drop icon
@@ -217,8 +218,8 @@ namespace hex::plugin::builtin {
 
                 drawList->AddShadowRect(center - ImVec2(textSize.x, iconSize.y + 40_scaled) / 2.0F - offset - margin, center + ImVec2(textSize.x, iconSize.y + 75_scaled) / 2.0F + offset + ImVec2(0, textSize.y) + margin, ImGui::GetColorU32(ImGuiCol_WindowShadow), 20_scaled, ImVec2(), ImDrawFlags_None, 10_scaled);
                 drawList->AddRectFilled(center - ImVec2(textSize.x, iconSize.y + 40_scaled) / 2.0F - offset - margin, center + ImVec2(textSize.x, iconSize.y + 75_scaled) / 2.0F + offset + ImVec2(0, textSize.y) + margin, ImGui::GetColorU32(ImGuiCol_MenuBarBg, 10), 1_scaled, ImDrawFlags_None);
-                drawList->AddRect(center - iconSize / 2.0F - offset, center + iconSize / 2.0F - offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, ImDrawFlags_None, 7.5_scaled);
-                drawList->AddRect(center - iconSize / 2.0F + offset, center + iconSize / 2.0F + offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, ImDrawFlags_None, 7.5_scaled);
+                drawList->AddRect(center - iconSize / 2.0F - offset, center + iconSize / 2.0F - offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, 7.5_scaled, ImDrawFlags_None);
+                drawList->AddRect(center - iconSize / 2.0F + offset, center + iconSize / 2.0F + offset, ImGui::GetColorU32(ImGuiCol_Text), 5_scaled, 7.5_scaled, ImDrawFlags_None);
 
                 drawList->AddText(center + ImVec2(-textSize.x / 2, 85_scaled), ImGui::GetColorU32(ImGuiCol_Text), text);
             }
@@ -582,6 +583,7 @@ namespace hex::plugin::builtin {
                 ImGui::PopStyleColor(2);
 
                 if (providerSelectorVisible) {
+                    std::vector<std::pair<int, u32>> tabOrder;
                     for (size_t i = 0; i < providers.size(); i++) {
                         if (providers.size() == 1 && !alwaysShowProviderTabs)
                             break;
@@ -597,7 +599,7 @@ namespace hex::plugin::builtin {
                         ImGui::PushID(tabProvider);
 
                         ImGuiTabItemFlags flags = ImGuiTabItemFlags_NoTooltip;
-                        if (tabProvider->isDataDirty() || tabProvider->isMetadataDirty())
+                        if (tabProvider->isDataDirty())
                             flags |= ImGuiTabItemFlags_UnsavedDocument;
                         if (i64(i) == selectedProviderIndex && providerJustChanged) {
                             flags |= ImGuiTabItemFlags_SetSelected;
@@ -610,6 +612,8 @@ namespace hex::plugin::builtin {
                             isSelected = true;
                             ImGui::EndTabItem();
                         }
+                        if (auto *tab = ImGui::TabBarFindTabByID(ImGui::GetCurrentTabBar(), ImGui::GetItemID()); tab != nullptr)
+                            tabOrder.emplace_back(ImGui::TabBarGetTabOrder(ImGui::GetCurrentTabBar(), tab), tabProvider->getID());
 
                         if (isSelected && lastSelectedProvider != i && !providerJustChanged) {
                             ImHexApi::Provider::setCurrentProvider(i);
@@ -629,6 +633,15 @@ namespace hex::plugin::builtin {
                             rightClickedProvider = tabProvider;
                             RequestOpenPopup::post("ProviderMenu");
                         }
+                    }
+                    if (tabOrder.size() == providers.size()) {
+                        std::ranges::sort(tabOrder);
+                        std::vector<u32> ids;
+                        for (const auto &[order, id] : tabOrder) {
+                            std::ignore = order;
+                            ids.push_back(id);
+                        }
+                        project::rememberProviderTabOrder(ids);
                     }
                     ImGui::EndTabBar();
 

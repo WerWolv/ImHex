@@ -120,7 +120,8 @@ namespace hex::plugin::builtin {
               .displayIcon = ICON_VS_TAG,
               .extensions = { { "Highlight Rules File", "hexhl" } },
               .encode = &ViewHighlightRules::encodeRules,
-              .decode = &ViewHighlightRules::decodeRules
+              .decode = &ViewHighlightRules::decodeRules,
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.view.highlight_rules.menu.edit.rules"_unlocalized }, ICON_VS_TAG, 1950, Shortcut::None, [&, this] {
             this->getWindowOpenState() = true;

@@ -6,7 +6,6 @@
 #include "content/providers/disk_provider.hpp"
 #include "content/providers/intel_hex_provider.hpp"
 #include "content/providers/motorola_srec_provider.hpp"
-#include "content/providers/memory_file_provider.hpp"
 #include "content/providers/view_provider.hpp"
 #include <content/providers/process_memory_provider.hpp>
 #include <content/providers/base64_provider.hpp>
@@ -34,7 +33,6 @@ namespace hex::plugin::builtin {
         ContentRegistry::Provider::add<IntelHexProvider>();
         ContentRegistry::Provider::add<MotorolaSRECProvider>();
         ContentRegistry::Provider::add<Base64Provider>();
-        ContentRegistry::Provider::add<MemoryFileProvider>(true);
         ContentRegistry::Provider::add<ViewProvider>(true);
     }
 

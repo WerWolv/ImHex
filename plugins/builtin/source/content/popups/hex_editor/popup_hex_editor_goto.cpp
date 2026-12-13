@@ -1,16 +1,11 @@
 #include "content/popups/hex_editor/popup_hex_editor_goto.hpp"
 #include "content/views/view_hex_editor.hpp"
 
-#include <hex/api/content_registry/settings.hpp>
-#include <hex/api/content_registry/user_interface.hpp>
 
-#include <content/differing_byte_searcher.hpp>
 
-#include <toasts/toast_notification.hpp>
 
 #include <fonts/vscode_icons.hpp>
 
-#include <pl/patterns/pattern.hpp>
 
 namespace hex::plugin::builtin {
 
@@ -68,11 +63,11 @@ namespace hex::plugin::builtin {
                         }
                             break;
                         case Mode::Begin: {
-                            m_newAddress = provider->getBaseAddress() + provider->getCurrentPageAddress() + inputResult;
+                            m_newAddress = provider->getBaseAddress() + inputResult;
                         }
                             break;
                         case Mode::End: {
-                            m_newAddress = provider->getActualSize() - inputResult;
+                            m_newAddress = provider->getBaseAddress() + (provider->getActualSize() - 1) - inputResult;
                         }
                             break;
                     }
@@ -81,7 +76,7 @@ namespace hex::plugin::builtin {
                 }
             }
 
-            bool isOffsetValid = m_newAddress <= ImHexApi::Provider::get()->getActualSize();
+            bool isOffsetValid = m_newAddress >= ImHexApi::Provider::get()->getBaseAddress() && m_newAddress <= ImHexApi::Provider::get()->getBaseAddress() + (ImHexApi::Provider::get()->getActualSize() - 1);
 
             bool executeGoto = false;
 
@@ -99,7 +94,7 @@ namespace hex::plugin::builtin {
             }
             ImGui::EndDisabled();
 
-            if (executeGoto && m_newAddress.has_value()) {
+            if (executeGoto && m_newAddress.has_value() && isOffsetValid) {
                 editor->setSelection(*m_newAddress, *m_newAddress);
                 editor->jumpToSelection();
 

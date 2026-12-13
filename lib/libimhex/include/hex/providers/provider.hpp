@@ -245,7 +245,7 @@ namespace hex::prv {
         /**
          * @brief Controls whether the provider can be saved ("saved", not "saved as")
          *   This is mainly used by providers that aren't buffered, and so don't need to be saved
-         *   This function will usually return false for providers that aren't writable, but this isn't guaranted
+         *   This function will usually return false for providers that aren't writable, but this isn't guaranteed
          */
         [[nodiscard]] virtual bool isSavable() const = 0;
 

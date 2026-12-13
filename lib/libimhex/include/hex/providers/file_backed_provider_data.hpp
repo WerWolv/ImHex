@@ -55,10 +55,18 @@ namespace hex {
 
         [[nodiscard]] const FileBackedProviderDataType &getType() const { return m_type; }
 
+        // UI behavior and format-specific migration belong to the data owner,
+        // not to the project browser or project storage implementation.
+        [[nodiscard]] virtual bool openEditor(prv::Provider *provider) const = 0;
+        [[nodiscard]] virtual bool prepareImportedFile(const std::fs::path &path) const = 0;
+
         [[nodiscard]] virtual bool bind(prv::Provider *provider, const std::fs::path &path) = 0;
         [[nodiscard]] virtual bool createFile(const std::fs::path &path) const = 0;
         [[nodiscard]] virtual bool relocate(prv::Provider *provider, const std::fs::path &path) = 0;
         virtual void unbind(prv::Provider *provider) = 0;
+        virtual void detach(prv::Provider *provider) = 0;
+        enum class PersistenceState { Saved, Pending, Saving, Missing, Error, Detached };
+        [[nodiscard]] virtual PersistenceState getPersistenceState(const prv::Provider *provider) const = 0;
         [[nodiscard]] virtual bool isBound(const prv::Provider *provider) const = 0;
         [[nodiscard]] virtual std::optional<std::fs::path> getBinding(const prv::Provider *provider) const = 0;
         [[nodiscard]] virtual bool hasPendingData(const prv::Provider *provider) const = 0;
@@ -110,6 +118,8 @@ namespace hex {
             std::vector<fs::ItemFilter> extensions;
             std::function<SerializedData(const T &)> encode;
             std::function<std::optional<T>(std::span<const u8>)> decode;
+            std::function<void(prv::Provider *)> open = {};
+            std::function<bool(const std::fs::path &)> import = {};
             std::function<T()> createDefault = [] { return T(); };
             std::chrono::milliseconds debounce = std::chrono::milliseconds(10000ll);
         };
@@ -161,6 +171,17 @@ namespace hex {
             m_synchronizationTask.wait();
         }
 
+        [[nodiscard]] bool openEditor(prv::Provider *provider) const override {
+            if (!m_descriptor.open)
+                return false;
+            m_descriptor.open(provider);
+            return true;
+        }
+
+        [[nodiscard]] bool prepareImportedFile(const std::fs::path &path) const override {
+            return !m_descriptor.import || m_descriptor.import(path);
+        }
+
         T *operator->() { return &this->get(); }
         const T *operator->() const { return &this->get(); }
 
@@ -208,6 +229,15 @@ namespace hex {
          */
         void markChanged(const prv::Provider *provider = ImHexApi::Provider::get()) {
             auto &entry = this->getOrCreate(provider);
+            if (entry.missing) {
+                // Editing an unavailable file must not recreate/overwrite its
+                // external source. Retain the working value as a detached copy.
+                entry.tracker.stopTracking();
+                entry.path.reset();
+                entry.missing = false;
+                entry.writeFailed = false;
+                entry.reloadPending.store(false, std::memory_order_release);
+            }
             entry.revision += 1;
             entry.touched = true;
             if (entry.path.has_value()) {
@@ -268,6 +298,7 @@ namespace hex {
             if (!fileExists)
                 entry.dirtySince = Clock::now() - m_descriptor.debounce;
             entry.touched = !fileExists;
+            entry.writeFailed = false;
             entry.missing = false;
             entry.reloadPending.store(false, std::memory_order_release);
             entry.path = path;
@@ -329,8 +360,40 @@ namespace hex {
             entry.diskSerialized.clear();
             entry.dirtySince.reset();
             entry.touched = false;
+            entry.writeFailed = false;
             entry.reloadPending.store(false, std::memory_order_release);
             this->notify(provider);
+        }
+
+        // Disconnect without clearing the working value. A subsequent edit can
+        // be materialized as a new project-local file by the project manager.
+        void detach(prv::Provider *provider) override {
+            this->validateProvider(provider);
+            this->finishSynchronization();
+            auto &entry = this->getOrCreate(provider);
+            entry.tracker.stopTracking();
+            entry.path.reset();
+            entry.dirtySince.reset();
+            entry.touched = false;
+            entry.missing = false;
+            entry.writeFailed = false;
+            entry.reloadPending.store(false, std::memory_order_release);
+            entry.revision += 1;
+            this->notify(provider);
+        }
+
+        [[nodiscard]] PersistenceState getPersistenceState(const prv::Provider *provider) const override {
+            const auto it = m_entries.find(provider);
+            if (it == m_entries.end() || !it->second->path.has_value())
+                return PersistenceState::Detached;
+            const auto &entry = *it->second;
+            if (entry.writeFailed)
+                return PersistenceState::Error;
+            if (entry.missing)
+                return PersistenceState::Missing;
+            if (entry.touched)
+                return m_synchronizationTask.isRunning() ? PersistenceState::Saving : PersistenceState::Pending;
+            return PersistenceState::Saved;
         }
 
         [[nodiscard]] bool isBound(const prv::Provider *provider) const override {
@@ -443,13 +506,16 @@ namespace hex {
 
             auto &entry = *it->second;
             entry.serialized = m_descriptor.encode(entry.value);
-            if (!writeFile(*entry.path, entry.serialized))
+            if (!writeFile(*entry.path, entry.serialized)) {
+                entry.writeFailed = true;
                 return false;
+            }
 
             entry.diskSerialized = entry.serialized;
             entry.dirtySince.reset();
             entry.touched = false;
             entry.missing = false;
+            entry.writeFailed = false;
             this->notifyStateChanged(provider);
             return true;
         }
@@ -468,6 +534,7 @@ namespace hex {
             SerializedData diskSerialized;
             std::optional<Clock::time_point> dirtySince;
             bool missing = false;
+            bool writeFailed = false;
             bool touched = false;
             u64 revision = 0;
         };
@@ -551,8 +618,10 @@ namespace hex {
                         entry.dirtySince.reset();
                         entry.touched = false;
                         entry.missing = false;
+                        entry.writeFailed = false;
                         settledProviders.push_back(result.provider);
                     } else {
+                        entry.writeFailed = true;
                         entry.dirtySince = Clock::now();
                     }
                     continue;
@@ -567,8 +636,8 @@ namespace hex {
 
                 if (!result.success) {
                     if (!entry.missing) {
-                        entry.value = m_descriptor.createDefault();
-                        entry.serialized = m_descriptor.encode(entry.value);
+                        // Keep the last usable analysis visible while its file
+                        // is missing, instead of replacing it with empty data.
                         entry.diskSerialized.clear();
                         entry.dirtySince.reset();
                         entry.touched = false;

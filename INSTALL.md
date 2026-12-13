@@ -99,6 +99,9 @@ ImHex is also available on various package managers. The officially supported on
 - **Flatpak**
   - [net.werwolv.Imhex](https://flathub.org/apps/details/net.werwolv.ImHex) (Thanks to @Mailaender)
     - `flatpak install flathub net.werwolv.ImHex`
+- **openSUSE Tumbleweed**
+  - [ImHex](https://build.opensuse.org/package/show/openSUSE:Factory/ImHex)
+    - `zypper install ImHex`
 
 ### Available on other package managers
 

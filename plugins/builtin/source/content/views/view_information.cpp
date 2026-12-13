@@ -22,7 +22,8 @@ namespace hex::plugin::builtin {
               .displayIcon = ICON_VS_GRAPH_LINE,
               .extensions = { { "hex.builtin.view.information.name"_lang, "hexinfo" } },
               .encode = &ViewInformation::encodeConfig,
-              .decode = &ViewInformation::decodeConfig
+              .decode = &ViewInformation::decodeConfig,
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
         m_analysisData.setOnCreateCallback([](const prv::Provider *provider, AnalysisData &data) {
             data.analyzedProvider = provider;

@@ -23,12 +23,14 @@ namespace hex::plugin::builtin {
             ImHexApi::Bookmarks::Entry entry;
             bool highlightVisible;
             ui::Markdown commentDisplay;
+            u64 baseAddress;
         };
 
         using Bookmarks = std::list<Bookmark>;
 
     private:
         void drawDropTarget(Bookmarks::iterator it, float height);
+        u64 baseAddressChangeHandler(i8 &sign, u64 baseAddress);
 
         static FileBackedProviderData<Bookmarks>::SerializedData encodeBookmarks(const Bookmarks &bookmarks);
         static std::optional<Bookmarks> decodeBookmarks(std::span<const u8> data);

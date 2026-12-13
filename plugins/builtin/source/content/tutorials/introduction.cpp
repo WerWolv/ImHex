@@ -1,4 +1,4 @@
-#include <content/providers/memory_file_provider.hpp>
+#include <content/providers/file_provider.hpp>
 #include <hex/api/shortcut_manager.hpp>
 #include <hex/api/tutorial_manager.hpp>
 #include <hex/ui/view.hpp>
@@ -37,7 +37,7 @@ namespace hex::plugin::builtin {
             })
             .onAppear([&step] {
                 eventHandle = EventProviderOpened::subscribe([&step](prv::Provider *provider) {
-                    if (dynamic_cast<MemoryFileProvider*>(provider))
+                    if (dynamic_cast<FileProvider*>(provider))
                         step.complete();
                 });
             })

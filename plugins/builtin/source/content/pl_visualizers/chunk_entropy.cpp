@@ -2,7 +2,6 @@
 #include <imgui.h>
 #include <content/helpers/diagrams.hpp>
 
-#include <hex/ui/imgui_imhex_extensions.h>
 
 #include <pl/patterns/pattern.hpp>
 

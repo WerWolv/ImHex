@@ -60,6 +60,7 @@ TEST_SEQUENCE("FileBackedProviderData") {
     test::TestProvider provider(&providerBytes);
     test::TestProvider secondProvider(&providerBytes);
     u32 encodeCalls = 0;
+    prv::Provider *openedInEditor = nullptr;
     FileBackedProviderData<int> data({
         .typeId = "hex.test.file_backed_provider_data",
         .displayName = "Test data"_untranslated,
@@ -79,6 +80,8 @@ TEST_SEQUENCE("FileBackedProviderData") {
                 return std::nullopt;
             return result;
         },
+        .open = [&](prv::Provider *target) { openedInEditor = target; },
+        .import = [&](const auto &path) { return path == filePath; },
         .createDefault = [] { return 7; },
         .debounce = 0ms
     });
@@ -115,6 +118,12 @@ TEST_SEQUENCE("FileBackedProviderData") {
     TEST_ASSERT(!secondProvider.isMetadataDirty());
     TEST_ASSERT(!data.isBound(&secondProvider));
     TEST_ASSERT(FileBackedProviderDataRegistry::get("hex.test.file_backed_provider_data") == &data);
+    TEST_ASSERT(FileBackedProviderDataRegistry::get(data.getType().typeId)->openEditor(&provider));
+    TEST_ASSERT(openedInEditor == &provider);
+    TEST_ASSERT(data.openEditor(&secondProvider));
+    TEST_ASSERT(openedInEditor == &secondProvider);
+    TEST_ASSERT(FileBackedProviderDataRegistry::get(data.getType().typeId)->prepareImportedFile(filePath));
+    TEST_ASSERT(!data.prepareImportedFile(createdFilePath));
     TEST_ASSERT(FileBackedProviderDataRegistry::bind(&provider, data.getType().typeId, filePath));
     TEST_ASSERT(FileBackedProviderDataRegistry::isBound(&provider, data.getType().typeId));
     TEST_ASSERT(waitForContents(filePath, "7"));
@@ -152,11 +161,13 @@ TEST_SEQUENCE("FileBackedProviderData") {
 
     std::fs::remove(filePath);
     const auto deletionDeadline = std::chrono::steady_clock::now() + 2500ms;
-    while (data.get(&provider) != 7 && std::chrono::steady_clock::now() < deletionDeadline) {
+    while (data.getPersistenceState(&provider) != FileBackedProviderDataBase::PersistenceState::Missing &&
+           std::chrono::steady_clock::now() < deletionDeadline) {
         std::this_thread::sleep_for(50ms);
         EventFrameEnd::post();
     }
-    TEST_ASSERT(data.get(&provider) == 7);
+    TEST_ASSERT(data.get(&provider) == 84);
+    TEST_ASSERT(data.getPersistenceState(&provider) == FileBackedProviderDataBase::PersistenceState::Missing);
     TEST_ASSERT(data.isBound(&provider));
 
     {
@@ -168,6 +179,16 @@ TEST_SEQUENCE("FileBackedProviderData") {
         std::this_thread::sleep_for(50ms);
         EventFrameEnd::post();
     }
+    TEST_ASSERT(data.get(&provider) == 21);
+
+    data.detach(&provider);
+    TEST_ASSERT(data.get(&provider) == 21);
+    TEST_ASSERT(!data.isBound(&provider));
+    TEST_ASSERT(!data.hasPendingData(&provider));
+    TEST_ASSERT(data.getPersistenceState(&provider) == FileBackedProviderDataBase::PersistenceState::Detached);
+    data.set(22, &provider);
+    TEST_ASSERT(data.hasPendingData(&provider));
+    TEST_ASSERT(FileBackedProviderDataRegistry::bind(&provider, data.getType().typeId, filePath));
     TEST_ASSERT(data.get(&provider) == 21);
 
     const auto notificationsBeforeUnbind = notifications;

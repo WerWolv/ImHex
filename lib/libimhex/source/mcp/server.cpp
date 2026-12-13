@@ -2,12 +2,10 @@
 
 #include <string>
 
-#include <fmt/format.h>
 #include <hex/helpers/logger.hpp>
 #include <nlohmann/json.hpp>
 #include <utility>
 #include <hex/api/task_manager.hpp>
-#include <wolv/net/socket_client.hpp>
 #include <hex/api/imhex_api/system.hpp>
 
 

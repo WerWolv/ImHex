@@ -29,9 +29,13 @@ option(IMHEX_ENABLE_STD_ASSERTS         "Enable debug asserts in the C++ std lib
 ## Debug info
 option(IMHEX_COMPRESS_DEBUG_INFO        "Compress debug information"                                                                    ON )
 option(IMHEX_GENERATE_PDBS              "Enable generating PDB files in non-debug builds (Windows only)"                                OFF)
-option(IMHEX_REPLACE_DWARF_WITH_PDB     "Remove DWARF information from binaries when generating PDBS (Windows only)"                    OFF)
 option(IMHEX_STRICT_WARNINGS            "Enable most available warnings and treat them as errors"                                       ON )
 option(IMHEX_DISABLE_STACKTRACE         "Disables support for printing stack traces"                                                    OFF)
+set   (CRYPTO_BACKEND                   "mbedtls" CACHE STRING "Crypto backend to use (mbedtls or nettle)"                                 )
+set_property(CACHE CRYPTO_BACKEND PROPERTY STRINGS mbedtls nettle)
+if (NOT CRYPTO_BACKEND STREQUAL "mbedtls" AND NOT CRYPTO_BACKEND STREQUAL "nettle")
+    message(FATAL_ERROR "Invalid CRYPTO_BACKEND '${CRYPTO_BACKEND}': expected 'mbedtls' or 'nettle'")
+endif ()
 ## Plugins
 option(IMHEX_STATIC_LINK_PLUGINS        "Statically link all plugins into the main executable"                                          OFF)
 option(IMHEX_ENABLE_PLUGIN_TESTS        "Enable building plugin tests"                                                                  OFF)
@@ -87,9 +91,11 @@ add_subdirectory(lib/libimhex)
 add_subdirectory(main)
 
 # Add unit tests
-if (IMHEX_ENABLE_UNIT_TESTS)
+if (IMHEX_ENABLE_UNIT_TESTS OR IMHEX_ENABLE_IMGUI_TEST_ENGINE)
     enable_testing()
+endif ()
 
+if (IMHEX_ENABLE_UNIT_TESTS)
     if (NOT TARGET unit_tests)
         add_custom_target(unit_tests)
     endif ()
@@ -99,6 +105,23 @@ endif ()
 
 addPluginDirectories()
 add_subdirectory(lib/trace)
+
+if (IMHEX_ENABLE_IMGUI_TEST_ENGINE AND NOT EMSCRIPTEN)
+    find_program(IMHEX_XVFB_RUN xvfb-run)
+    add_test(NAME ui_tests
+        COMMAND ${CMAKE_COMMAND}
+            "-DIMHEX_EXECUTABLE=$<TARGET_FILE:main>"
+            "-DIMHEX_UI_TEST_PROFILE=${CMAKE_BINARY_DIR}/ui-test-profile"
+            "-DIMHEX_UI_TEST_VERSION=${IMHEX_VERSION}"
+            "-DIMHEX_XVFB_RUN=${IMHEX_XVFB_RUN}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/run.cmake")
+    set_tests_properties(ui_tests PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    add_custom_target(ui_tests
+        COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure --no-tests=error -R ui_tests
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        DEPENDS imhex_all
+        USES_TERMINAL)
+endif ()
 
 # Configure more resources that will be added to the install package
 if (IMHEX_BUNDLE_PLUGIN_SDK)

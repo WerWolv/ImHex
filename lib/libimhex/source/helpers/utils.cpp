@@ -283,6 +283,10 @@ namespace hex {
 
         int8_t suffixIndex = 6;
 
+        const bool negative = value < 0;
+        if (negative)
+            value = -value;
+
         while (suffixIndex != 0 && suffixIndex != 12 && (value >= 1000 || value < 1) && value != 0) {
             if (value >= 1000) {
                 value /= 1000;
@@ -293,7 +297,7 @@ namespace hex {
             }
         }
 
-        return std::to_string(value).substr(0, 5) + Suffixes[suffixIndex];
+        return (negative ? "-" : "") + std::to_string(value).substr(0, 5) + Suffixes[suffixIndex];
     }
 
     void startProgram(const std::vector<std::string> &command) {
@@ -1012,7 +1016,7 @@ namespace hex {
             errorMessageMacos(message.c_str());
         #elif defined(OS_LINUX)
             if (std::system(fmt::format(R"(zenity --error --text="{}")", message).c_str()) != 0) {
-                std::ignore = std::system(fmt::format(R"(notify-send -i "net.werwolv.ImHex" "Error" "{}")", message).c_str());
+                std::ignore = std::system(fmt::format(R"(notify-send -u critical -i "net.werwolv.ImHex" "Error" "{}")", message).c_str());
             }
         #elif defined(OS_WEB)
             EM_ASM({
@@ -1063,7 +1067,7 @@ namespace hex {
             toastMessageMacos(title.c_str(), message.c_str());
         #elif defined(OS_LINUX)
             if (std::system(fmt::format(R"(notify-send -i "net.werwolv.ImHex" "{}" "{}")", title, message).c_str()) != 0) {
-                std::ignore = std::system(fmt::format(R"(zenity --info --title="{}" --text="{}")", title, message).c_str());
+                std::ignore = std::system(fmt::format(R"(zenity --notification --text="{}: {}")", title, message).c_str());
             }
         #elif defined(OS_WEB)
             EM_ASM({

@@ -1,6 +1,5 @@
 #include <hex/helpers/encoding_file.hpp>
 
-#include <hex/helpers/unicode.hpp>
 
 #include <hex/helpers/default_paths.hpp>
 #include <hex/helpers/fmt.hpp>

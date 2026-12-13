@@ -5,12 +5,10 @@
 #include <hex/ui/imgui_imhex_extensions.h>
 #include <hex/helpers/scaling.hpp>
 
-#include <pl/pattern_language.hpp>
 #include <pl/patterns/pattern.hpp>
 
 #include <imgui.h>
 
-#include <capstone/capstone.h>
 
 namespace hex::plugin::disasm {
 

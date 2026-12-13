@@ -6,7 +6,6 @@
 #include <hex/ui/imgui_imhex_extensions.h>
 
 #include <content/yara_rule.hpp>
-#include <romfs/romfs.hpp>
 #include <wolv/io/file.hpp>
 
 #include <set>

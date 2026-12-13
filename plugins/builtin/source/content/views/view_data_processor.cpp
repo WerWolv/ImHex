@@ -395,7 +395,8 @@ namespace hex::plugin::builtin {
                   } catch (const std::exception &) {
                       return std::nullopt;
                   }
-              }
+              },
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
         ContentRegistry::DataProcessor::add<NodeCustom>("hex.builtin.nodes.custom"_unlocalized, "hex.builtin.nodes.custom.custom"_unlocalized, this);
         ContentRegistry::DataProcessor::add<NodeCustomInput>("hex.builtin.nodes.custom"_unlocalized, "hex.builtin.nodes.custom.input"_unlocalized);

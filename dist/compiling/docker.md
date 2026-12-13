@@ -20,7 +20,6 @@ where `<DOCKERFILE_PATH>` should be replaced by the wanted Dockerfile based on t
 
 | Wanted build | Dockerfile path             | Target |
 |--------------|-----------------------------|--------|
-| MacOS M1     | dist/macOS/arm64.Dockerfile | -      |
 | AppImage     | dist/appimage/Dockerfile    | -      |
 | MSVC         | dist/msvc/Dockerfile        | -      |
 | Web version  | dist/web/Dockerfile         | raw    |

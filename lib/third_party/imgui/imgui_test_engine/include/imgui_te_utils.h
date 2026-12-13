@@ -50,6 +50,7 @@ void        ImStrReplace(Str* s, const char* find, const char* repl);
 const char* ImStrchrRangeWithEscaping(const char* str, const char* str_end, char find_c);
 void        ImStrXmlEscape(Str* s);
 int         ImStrBase64Encode(const unsigned char* src, char* dst, int length);
+void        ImStrTrimTrailingZeroesFromFloat(char* buf, char* buf_end);
 
 //-----------------------------------------------------------------------------
 // Parsing Helpers
@@ -63,7 +64,7 @@ bool        ImParseFindIniSection(const char* ini_config, const char* header, Im
 //-----------------------------------------------------------------------------
 
 uint64_t    ImTimeGetInMicroseconds();
-void        ImTimestampToISO8601(uint64_t timestamp, Str* out_date);
+void        ImTimestampToISO8601(uint64_t timestamp_us, Str* out_date);
 
 //-----------------------------------------------------------------------------
 // Threading Helpers
@@ -127,7 +128,12 @@ void        ImOsConsoleSetTextColor(ImOsConsoleStream stream, ImOsConsoleTextCol
 struct ImGuiTable;
 ImGuiID     TableGetHeaderID(ImGuiTable* table, const char* column, int instance_no = 0);
 ImGuiID     TableGetHeaderID(ImGuiTable* table, int column_n, int instance_no = 0);
+void        TableDiscardInstance(ImGuiID table_id);
+void        TableDiscardSettings(ImGuiID table_id);
 void        TableDiscardInstanceAndSettings(ImGuiID table_id);
+
+// Settings
+void        SaveIniSettingsToVector(ImVector<char>* out);
 
 // DrawData functions
 void        DrawDataVerifyMatchingBufferCount(ImDrawData* draw_data);
@@ -180,10 +186,8 @@ struct ImGuiCsvParser
 // Misc Dear ImGui extensions
 //-----------------------------------------------------------------------------
 
-#if IMGUI_VERSION_NUM < 18924
 struct ImGuiTabBar;
 struct ImGuiTabItem;
-#endif
 
 namespace ImGui
 {
@@ -208,6 +212,15 @@ IMGUI_API ImFont*   FindFontByPrefix(const char* name);
 // Legacy version support
 #if IMGUI_VERSION_NUM < 18924
 IMGUI_API const char* TabBarGetTabName(ImGuiTabBar* tab_bar, ImGuiTabItem* tab);
+#endif
+
+#if IMGUI_VERSION_NUM < 19298
+#define TabBarGetTabPos TabBarGetTabPosImpl
+IMGUI_API ImVec2 TabBarGetTabPosImpl(ImGuiTabBar* tab_bar, ImGuiTabItem* tab);
+#endif
+
+#if IMGUI_VERSION_NUM < 19256 && !defined(IM_COUNTOF)
+#define IM_COUNTOF  IM_ARRAYSIZE
 #endif
 
 }

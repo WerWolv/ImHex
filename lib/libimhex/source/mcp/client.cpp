@@ -1,14 +1,11 @@
 #include <hex/mcp/client.hpp>
 #include <hex/mcp/server.hpp>
 
-#include <hex.hpp>
 
 #include <string>
 #include <cstdlib>
 
-#include <fmt/format.h>
 #include <hex/api/imhex_api/system.hpp>
-#include <hex/helpers/logger.hpp>
 #include <nlohmann/json.hpp>
 #include <wolv/literals.hpp>
 #include <wolv/net/socket_client.hpp>

@@ -668,7 +668,7 @@ namespace hex::plugin::disasm {
                             drawList->AddLine(targetCorner, target, color, thickness);
                         } else {
                             const ImVec2 points[] = { source, sourceCorner, targetCorner, target };
-                            drawList->AddPolyline(points, std::size(points), color, ImDrawFlags_None, thickness);
+                            drawList->AddPolyline(points, std::size(points), color, thickness, ImDrawFlags_None);
                         }
                         drawList->AddTriangleFilled(target, ImVec2(edgeX - 5.0F, targetY - 3.5F), ImVec2(edgeX - 5.0F, targetY + 3.5F), color);
                     }

@@ -9,6 +9,7 @@ pacboy -S --needed --noconfirm  \
   file:p            \
   curl-winssl:p     \
   mbedtls:p         \
+  nettle:p          \
   freetype:p        \
   dlfcn:p           \
   ninja:p           \

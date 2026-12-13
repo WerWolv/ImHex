@@ -16,6 +16,7 @@ pacman -S $@ --needed \
   fontconfig    \
   file          \
   mbedtls       \
+  nettle        \
   freetype2     \
   dbus          \
   gtk3          \

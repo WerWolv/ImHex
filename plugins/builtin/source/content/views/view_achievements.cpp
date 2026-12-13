@@ -80,7 +80,7 @@ namespace hex::plugin::builtin {
         // Draw achievement background
         if (achievement.isUnlocked()) {
             drawList->AddRectFilled(position, position + achievementSize, fillColor, 2_scaled, 0);
-            drawList->AddRect(position, position + achievementSize, borderColor, 2_scaled, 0, 1_scaled);
+            drawList->AddRect(position, position + achievementSize, borderColor, 2_scaled, 1_scaled, 0);
         } else {
             drawList->AddRectFilled(position, position + achievementSize, ImGui::GetColorU32(ImGuiCol_WindowBg) | 0xFF000000, 2_scaled, 0);
         }
@@ -98,7 +98,7 @@ namespace hex::plugin::builtin {
         // Dim achievement if it is not unlocked
         if (!achievement.isUnlocked()) {
             drawList->AddRectFilled(position, position + achievementSize, fillColor, 5_scaled, 0);
-            drawList->AddRect(position, position + achievementSize, borderColor, 5_scaled, 0, 2_scaled);
+            drawList->AddRect(position, position + achievementSize, borderColor, 5_scaled, 2_scaled, 0);
         }
 
         auto tooltipPos = position + ImVec2(achievementSize.x, 0);
@@ -214,7 +214,7 @@ namespace hex::plugin::builtin {
 
         // Draw a border around the entire background
         drawList->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_WindowBg));
-        drawList->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border), 0.0F, 0, 1.0_scaled);
+        drawList->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border), 0.0F, 1.0_scaled, 0);
 
         // Draw a checkerboard pattern
         for (float x = min.x + offset.x; x < max.x; x += i32(patternSize.x)) {

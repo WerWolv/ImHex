@@ -25,7 +25,7 @@ namespace hex::plugin::builtin {
         // Loop over each theme handler
         bool anyColorHovered = false;
         for (auto &[name, handler] : ThemeManager::getThemeHandlers()) {
-            // Create a new collapsable header for each category
+            // Create a new collapsible header for each category
             if (ImGui::CollapsingHeader(name.c_str())) {
 
                 // Loop over all the individual theme settings
@@ -86,7 +86,7 @@ namespace hex::plugin::builtin {
 
         // Loop over each style handler
         for (auto &[name, handler] : ThemeManager::getStyleHandlers()) {
-            // Create a new collapsable header for each category
+            // Create a new collapsible header for each category
             if (ImGui::CollapsingHeader(name.c_str())) {
 
                 // Loop over all the individual style settings

@@ -76,7 +76,8 @@ namespace hex::plugin::hashes {
               .displayIcon = ICON_VS_KEY,
               .extensions = { { "hex.hashes.view.hashes.name"_lang, "hexhashes" } },
               .encode = &ViewHashes::encodeHashes,
-              .decode = &ViewHashes::decodeHashes
+              .decode = &ViewHashes::decodeHashes,
+              .open = [this](prv::Provider *) { this->bringToFront(); }
           }) {
         EventRegionSelected::subscribe(this, [this](const auto &providerRegion) {
             const auto provider = providerRegion.getProvider();

@@ -7,13 +7,11 @@
 
 #include <hex/providers/provider.hpp>
 #include <hex/data_processor/node.hpp>
-#include <hex/helpers/utils.hpp>
 
 #include <numeric>
 #include <wolv/utils/core.hpp>
 
 #include <content/helpers/diagrams.hpp>
-#include <pl/patterns/pattern.hpp>
 
 #include <nlohmann/json.hpp>
 

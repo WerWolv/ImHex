@@ -9,17 +9,14 @@
 
 namespace hex::plugin::builtin {
 
-    struct ProviderDirtyState {
-        prv::Provider *provider;
-        bool dataDirty;
-        bool metadataDirty;
-    };
-
     class PopupUnsavedChanges : public Popup<PopupUnsavedChanges> {
     public:
-        PopupUnsavedChanges(std::vector<ProviderDirtyState> providers,
-                            std::function<void()> saveDataFunction, std::function<void()> saveProjectFunction,
+        PopupUnsavedChanges(std::vector<prv::Provider *> providers,
+                            std::function<bool()> saveDataFunction,
                             std::function<void()> discardFunction, std::function<void()> cancelFunction);
+        ~PopupUnsavedChanges() override;
+
+        [[nodiscard]] static bool isOpen();
 
         void drawContent() override;
         [[nodiscard]] ImGuiWindowFlags getFlags() const override;
@@ -27,8 +24,10 @@ namespace hex::plugin::builtin {
         [[nodiscard]] ImVec2 getMaxSize() const override;
 
     private:
-        std::vector<ProviderDirtyState> m_providers;
-        std::function<void()> m_saveDataFunction, m_saveProjectFunction, m_discardFunction, m_cancelFunction;
+        inline static size_t s_instanceCount = 0;
+        std::vector<prv::Provider *> m_providers;
+        std::function<bool()> m_saveDataFunction;
+        std::function<void()> m_discardFunction, m_cancelFunction;
     };
 
 }

@@ -918,7 +918,7 @@ namespace hex::plugin::builtin {
         ImRect rect = window->Rect();
 
         drawList->PushClipRect(viewport->Pos, (viewport->Pos + viewport->Size));
-        drawList->AddRect(rect.Min, rect.Max, ImGui::GetColorU32(ImGuiCol_NavWindowingHighlight), window->WindowRounding, ImDrawFlags_None, 1_scaled);
+        drawList->AddRect(rect.Min, rect.Max, ImGui::GetColorU32(ImGuiCol_NavWindowingHighlight), window->WindowRounding, 1_scaled, ImDrawFlags_None);
         drawList->PopClipRect();
     }
 

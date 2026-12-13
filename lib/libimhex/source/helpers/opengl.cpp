@@ -2,7 +2,6 @@
 #include "wolv/types.hpp"
 #include <cmath>
 #include <hex/helpers/opengl.hpp>
-#include <opengl_support.h>
 
 #include <hex/helpers/logger.hpp>
 

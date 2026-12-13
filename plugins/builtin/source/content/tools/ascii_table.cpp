@@ -6,7 +6,6 @@
 #include <fonts/fonts.hpp>
 #include <fonts/vscode_icons.hpp>
 
-#include <hex/helpers/logger.hpp>
 
 #include <hex/ui/imgui_imhex_extensions.h>
 

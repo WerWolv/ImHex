@@ -230,8 +230,8 @@ namespace hex {
                     boundingBox.Max + ImVec2(5, 5),
                     ImGui::GetColorU32(ImGuiCol_PlotHistogram),
                     5.0F,
-                    ImDrawFlags_None,
-                    2.0F
+                    2.0F,
+                    ImDrawFlags_None
                 );
             }
 
@@ -271,7 +271,7 @@ namespace hex {
                 highlightColor.w *= ImSin(ImGui::GetTime() * 6.0F) / 4.0F + 0.75F;
                 ImHexApi::System::unlockFrameRate();
 
-                drawList->AddRect(rect.Min - ImVec2(5, 5), rect.Max + ImVec2(5, 5), ImColor(highlightColor), 5.0F, ImDrawFlags_None, 2.0F);
+                drawList->AddRect(rect.Min - ImVec2(5, 5), rect.Max + ImVec2(5, 5), ImColor(highlightColor), 5.0F, 2.0F, ImDrawFlags_None);
             }
 
             {

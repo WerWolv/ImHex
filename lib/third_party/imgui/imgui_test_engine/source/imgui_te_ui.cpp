@@ -120,6 +120,8 @@ static float GetDpiScale()
 {
 #ifdef IMGUI_HAS_VIEWPORT
     return ImGui::GetWindowViewport()->DpiScale;
+#elif IMGUI_VERSION_NUM >= 19197
+    return ImGui::GetStyle()._MainScale;
 #else
     return 1.0f;
 #endif
@@ -137,7 +139,7 @@ static void DrawTestLog(ImGuiTestEngine* e, ImGuiTest* test)
     ImGuiTestLog* log = &test_output->Log;
     const char* text = log->Buffer.begin();
     const char* text_end = log->Buffer.end();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f, 2.0f) * dpi_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImFloor(ImVec2(6.0f, 2.0f) * dpi_scale));
     ImGuiListClipper clipper;
     ImGuiTestVerboseLevel max_log_level = test_output->Status == ImGuiTestStatus_Error ? e->IO.ConfigVerboseLevelOnError : e->IO.ConfigVerboseLevel;
     int line_count = log->ExtractLinesForVerboseLevels(ImGuiTestVerboseLevel_Silent, max_log_level, nullptr);
@@ -187,7 +189,7 @@ static void DrawTestLog(ImGuiTestEngine* e, ImGuiTest* test)
             ImGui::PopStyleColor();
 
             ImGui::PushID(line_no);
-            if (ImGui::BeginPopupContextItem("Context", 1))
+            if (ImGui::BeginPopupContextItem("Context"))
             {
                 if (!ParseLineAndDrawFileOpenItem(e, test, line_start, line_end))
                     ImGui::MenuItem("No options", nullptr, false, false);
@@ -196,6 +198,26 @@ static void DrawTestLog(ImGuiTestEngine* e, ImGuiTest* test)
             ImGui::PopID();
         }
     }
+
+    // Helper
+    if (test->Output.Status == ImGuiTestStatus_Error)
+    {
+        if (ImGui::TextLink("How to investigate a failing test?"))
+            ImGui::OpenPopup("Help");
+        if (ImGui::BeginPopup("Help"))
+        {
+            ImGui::BulletText("%s", "Click '[X] KeepGui' (io.ConfigKeepGuiFunc)    to view and interact with failing state.");
+            ImGui::BulletText("%s", "Click '[X] Break'   (io.ConfigBreakOnError)   to break in debugger.");
+            ImGui::BulletText("%s", "Click '[X] Capture' (io.ConfigCaptureOnError) to capture image of failing state to disk.");
+            ImGui::BulletText("%s", "Log: Right-click on a filename to see open options.");
+            ImGui::BulletText("%s", "Log: Hover hex identifiers to locate items on the screen.");
+            ImGui::BulletText("%s", "Log: Increase Verbose Level (top row of this window) to get a more detailed log.");
+            ImGui::BulletText("%s", "Log: Use 'Tools->Debug Log->Configure Outputs..' to send IMGUI_DEBUG_LOG() output here.");
+            ImGui::BulletText("%s", "Call IM_SUSPEND_TESTFUNC() from TestFunc to view and interact with state at any given point.");
+            ImGui::EndPopup();
+        }
+    }
+
     ImGui::PopStyleVar();
 }
 
@@ -301,7 +323,7 @@ static void ShowTestGroup(ImGuiTestEngine* e, ImGuiTestGroup group, Str* filter,
             ImGuiTest* test = e->TestsAll[n];
             if (!ShowTestGroupFilterTest(e, group, filter->c_str(), test))
                 continue;
-            ImGuiTestEngine_QueueTest(e, test, ImGuiTestRunFlags_None);
+            ImGuiTestEngine_QueueTest(e, test, ImGuiTestRunFlags_RunFromGui);
         }
     }
     ImGui::SameLine();
@@ -367,6 +389,20 @@ static void ShowTestGroup(ImGuiTestEngine* e, ImGuiTestGroup group, Str* filter,
     int tests_succeeded = 0;
     int tests_failed = 0;
     ImVector<ImGuiTest*> tests_to_remove;
+
+    // Set table child window to use _NavFlattened. WIP/Undocumented. (#8280)
+#if IMGUI_VERSION_NUM >= 19293
+    ImGui::SetNextWindowChildFlags(ImGuiChildFlags_NavFlattened, true);
+#elif IMGUI_VERSION_NUM >= 19183
+    {
+        ImGuiContext& g = *GImGui;
+        if (!(g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasChildFlags))
+            g.NextWindowData.ChildFlags = 0;
+        g.NextWindowData.ChildFlags |= ImGuiChildFlags_NavFlattened;
+        g.NextWindowData.HasFlags |= ImGuiNextWindowDataFlags_HasChildFlags;
+    }
+#endif
+
     if (ImGui::BeginTable("Tests", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBody | ImGuiTableFlags_SizingFixedFit))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -448,7 +484,7 @@ static void ShowTestGroup(ImGuiTestEngine* e, ImGuiTestGroup group, Str* filter,
             // Double-click to run test, CTRL+Double-click to run GUI function
             const bool is_running_gui_func = (test_context && (test_context->RunFlags & ImGuiTestRunFlags_GuiFuncOnly));
             const bool has_gui_func = (test->GuiFunc != nullptr);
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
+            if ((ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) || (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter))) // FIXME: How to properly handle that with selectable
             {
                 if (ImGui::GetIO().KeyCtrl)
                     queue_gui_func_toggle = true;
@@ -578,8 +614,13 @@ static void ShowTestGroup(ImGuiTestEngine* e, ImGuiTestGroup group, Str* filter,
                 ImGuiTestEngine_AbortCurrentTest(e);
             else if (queue_gui_func_toggle && !e->IO.IsRunningTests)
                 ImGuiTestEngine_QueueTest(e, test, ImGuiTestRunFlags_RunFromGui | ImGuiTestRunFlags_GuiFuncOnly);
-            if (queue_test && !e->IO.IsRunningTests)
-                ImGuiTestEngine_QueueTest(e, test, ImGuiTestRunFlags_RunFromGui);
+            if (queue_test)
+            {
+                if (e->IO.IsRunningTests)
+                    ImGuiTestEngine_AbortCurrentTest(e);
+                else
+                    ImGuiTestEngine_QueueTest(e, test, ImGuiTestRunFlags_RunFromGui);
+            }
 
             ImGui::PopID();
         }
@@ -652,20 +693,21 @@ static void ImGuiTestEngine_ShowLogAndTools(ImGuiTestEngine* engine)
     {
         ImGuiIO& io = ImGui::GetIO();
         ImGui::Text("%.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
-        ImGui::Text("TestEngine: HookItems: %d, HookPushId: %d, InfoTasks: %d", g.TestEngineHookItems,
+        ImGui::Text("TestEngine: HookItems: %d, HookPushId: %d, InfoTasks: %d, MaxAppSpeed: %d", g.TestEngineHookItems,
 #if IMGUI_VERSION_NUM < 19229
             g.DebugHookIdInfo != 0,
 #else
             g.DebugHookIdInfoId != 0,
 #endif
-            engine->InfoTasks.Size);
+            engine->InfoTasks.Size,
+            engine->IO.IsRequestingMaxAppSpeed);
         ImGui::Separator();
 
         if (ImGui::Button("Reboot UI context"))
             engine->ToolDebugRebootUiContext = true;
 
         const ImGuiInputTextCallback filter_callback = [](ImGuiInputTextCallbackData* data) { return (data->EventChar == ',' || data->EventChar == ';') ? 1 : 0; };
-        ImGui::InputText("Branch/Annotation", engine->IO.GitBranchName, IM_ARRAYSIZE(engine->IO.GitBranchName), ImGuiInputTextFlags_CallbackCharFilter, filter_callback, nullptr);
+        ImGui::InputText("Branch/Annotation", engine->IO.GitBranchName, IM_COUNTOF(engine->IO.GitBranchName), ImGuiInputTextFlags_CallbackCharFilter, filter_callback, nullptr);
         ImGui::SetItemTooltip("This will be stored in the CSV file for performance tools.");
 
         ImGui::Separator();
@@ -689,32 +731,75 @@ static void ImGuiTestEngine_ShowLogAndTools(ImGuiTestEngine* engine)
             ImGui::SameLine(); ImGui::SetNextItemWidth(70 * dpi_scale);
             ImGui::SliderInt("##ms", &engine->ToolSlowDownMs, 0, 400, "%d ms");
 
-            // FIXME-TESTS: Need to be visualizing the samples/spikes.
-            double dt_1 = 1.0 / ImGui::GetIO().Framerate;
-            double fps_now = 1.0 / dt_1;
-            double dt_100 = engine->PerfDeltaTime100.GetAverage();
-            double dt_500 = engine->PerfDeltaTime500.GetAverage();
+            if (!engine->PreSwapCalled)
+                ImGui::TextColored(ImVec4(1,0,0,1), "ImGuiTestEngine_PreSwap() not called by application!");
+            if (!engine->PostSwapCalled)
+                ImGui::TextColored(ImVec4(1,0,0,1), "ImGuiTestEngine_PostSwapCalled() not called by application!");
 
-            //if (engine->PerfRefDeltaTime <= 0.0 && engine->PerfRefDeltaTime.IsFull())
-            //    engine->PerfRefDeltaTime = dt_2000;
+            const ImVec2 plot_size(0.0f, ImGui::GetFrameHeight() * 3);
 
-            ImGui::Checkbox("Unthrolled", &engine->IO.ConfigNoThrottle);
-            ImGui::SameLine();
-            if (ImGui::Button("Pick ref dt"))
-                engine->PerfRefDeltaTime = dt_500;
+            {
+                ImGuiTestEnginePerfRecord* r = &engine->PerfDtApp;
+                ImMovingAverage<double>* ma = &r->Average500;
+                double dt_1 = r->RawValueMs;
+                double avg_100 = r->Average100.GetAverage();
+                double avg_500 = r->Average500.GetAverage();
+                double fps_now = 1000.0 / dt_1;
 
-            double dt_ref = engine->PerfRefDeltaTime;
-            ImGui::Text("[ref dt]    %6.3f ms", engine->PerfRefDeltaTime * 1000);
-            ImGui::Text("[last 001] %6.3f ms (%.1f FPS) ++ %6.3f ms", dt_1 * 1000.0, 1.0 / dt_1, (dt_1 - dt_ref) * 1000);
-            ImGui::Text("[last 100] %6.3f ms (%.1f FPS) ++ %6.3f ms ~ converging in %.1f secs", dt_100 * 1000.0, 1.0 / dt_100, (dt_1 - dt_ref) * 1000, 100.0 / fps_now);
-            ImGui::Text("[last 500] %6.3f ms (%.1f FPS) ++ %6.3f ms ~ converging in %.1f secs", dt_500 * 1000.0, 1.0 / dt_500, (dt_1 - dt_ref) * 1000, 500.0 / fps_now);
+                ImGui::Checkbox("Unthrolled", &engine->IO.ConfigNoThrottle);
 
-            //ImGui::PlotLines("Last 100", &engine->PerfDeltaTime100.Samples.Data, engine->PerfDeltaTime100.Samples.Size, engine->PerfDeltaTime100.Idx, nullptr, 0.0f, dt_1000 * 1.10f, ImVec2(0.0f, ImGui::GetFontSize()));
-            ImVec2 plot_size(0.0f, ImGui::GetFrameHeight() * 3);
-            ImMovingAverage<double>* ma = &engine->PerfDeltaTime500;
-            ImGui::PlotLines("Last 500",
-                [](void* data, int n) { ImMovingAverage<double>* ma = (ImMovingAverage<double>*)data; return (float)(ma->Samples[n] * 1000); },
-                ma, ma->Samples.Size, 0 * ma->Idx, nullptr, 0.0f, (float)(ImMax(dt_100, dt_500) * 1000.0 * 1.2f), plot_size);
+                ImGui::SeparatorText("io.DeltaTime");
+                ImGui::Text("[current] %6.3f ms (%.1f FPS)", dt_1, 1000.0 / dt_1);
+                ImGui::Text("[avg 100] %6.3f ms (%.1f FPS) ~ converging in %.1f secs", avg_100, 1000.0 / avg_100, 100.0 / fps_now);
+                ImGui::Text("[avg 500] %6.3f ms (%.1f FPS) ~ converging in %.1f secs", avg_500, 1000.0 / avg_500, 500.0 / fps_now);
+                ImGui::PlotLines("Last 500##0",
+                    [](void* data, int n) { ImMovingAverage<double>* ma = (ImMovingAverage<double>*)data; return (float)ma->Samples[n]; },
+                    ma, ma->Samples.Size, 0 * ma->Idx, nullptr, 0.0f, (float)(ImMax(avg_100, avg_500) * 1.2f), plot_size);
+            }
+            {
+                ImGuiTestEnginePerfRecord* r = &engine->PerfDtPreNewFrameToPreRender;
+                ImMovingAverage<double>* ma = &r->Average500;
+                double avg_100 = r->Average100.GetAverage();
+                double avg_500 = r->Average500.GetAverage();
+                ImGui::SeparatorText("PreNewFrame -> PreRender");
+                ImGui::Text("[current] %6.3f ms, [avg 100] %6.3f ms, [avg 500] %6.3f ms", r->RawValueMs, avg_100, avg_500);
+                ImGui::PlotLines("Last 500##1",
+                    [](void* data, int n) { ImMovingAverage<double>* ma = (ImMovingAverage<double>*)data; return (float)ma->Samples[n]; },
+                    ma, ma->Samples.Size, 0 * ma->Idx, nullptr, 0.0f, (float)(ImMax(avg_100, avg_500) * 1.2f), plot_size);
+            }
+            {
+                ImGuiTestEnginePerfRecord* r = &engine->PerfDtPreRenderToPreSwap;
+                ImMovingAverage<double>* ma = &r->Average500;
+                double avg_100 = r->Average100.GetAverage();
+                double avg_500 = r->Average500.GetAverage();
+                ImGui::SeparatorText("PreRender -> PreSwap");
+                ImGui::Text("[current] %6.3f ms, [avg 100] %6.3f ms, [avg 500] %6.3f ms", r->RawValueMs, avg_100, avg_500);
+                ImGui::PlotLines("Last 500##2",
+                    [](void* data, int n) { ImMovingAverage<double>* ma = (ImMovingAverage<double>*)data; return (float)ma->Samples[n]; },
+                    ma, ma->Samples.Size, 0 * ma->Idx, nullptr, 0.0f, (float)(ImMax(avg_100, avg_500) * 1.2f), plot_size);
+            }
+            {
+                ImGuiTestEnginePerfRecord* r = &engine->PerfDtPreNewFrameToPreSwap;
+                ImMovingAverage<double>* ma = &r->Average500;
+                double avg_100 = r->Average100.GetAverage();
+                double avg_500 = r->Average500.GetAverage();
+                ImGui::SeparatorText("PreNewFrame -> PreRender -> PreSwap");
+                ImGui::Text("[current] %6.3f ms, [avg 100] %6.3f ms, [avg 500] %6.3f ms", r->RawValueMs, avg_100, avg_500);
+                ImGui::PlotLines("Last 500##3",
+                    [](void* data, int n) { ImMovingAverage<double>* ma = (ImMovingAverage<double>*)data; return (float)ma->Samples[n]; },
+                    ma, ma->Samples.Size, 0 * ma->Idx, nullptr, 0.0f, (float)(ImMax(avg_100, avg_500) * 1.2f), plot_size);
+            }
+            {
+                ImGuiTestEnginePerfRecord* r = &engine->PerfDtPreSwapToPostSwap;
+                ImMovingAverage<double>* ma = &r->Average500;
+                double avg_100 = r->Average100.GetAverage();
+                double avg_500 = r->Average500.GetAverage();
+                ImGui::SeparatorText("PreSwap -> PostSwap");
+                ImGui::Text("[current] %6.3f ms, [avg 100] %6.3f ms, [avg 500] %6.3f ms", r->RawValueMs, avg_100, avg_500);
+                ImGui::PlotLines("Last 500##4",
+                    [](void* data, int n) { ImMovingAverage<double>* ma = (ImMovingAverage<double>*)data; return (float)ma->Samples[n]; },
+                    ma, ma->Samples.Size, 0 * ma->Idx, nullptr, 0.0f, (float)(ImMax(avg_100, avg_500) * 1.2f), plot_size);
+            }
 
             ImGui::TreePop();
         }
@@ -772,20 +857,38 @@ static void ImGuiTestEngine_ShowTestTool(ImGuiTestEngine* engine, bool* p_open)
         ImGui::EndMenuBar();
     }
 
-    ImGui::SetNextItemWidth(90 * dpi_scale);
-    if (ImGui::BeginCombo("##RunSpeed", ImGuiTestEngine_GetRunSpeedName(engine->IO.ConfigRunSpeed), ImGuiComboFlags_None))
+    // Run Speed
     {
-        for (ImGuiTestRunSpeed level = (ImGuiTestRunSpeed)0; level < ImGuiTestRunSpeed_COUNT; level = (ImGuiTestRunSpeed)(level + 1))
-            if (ImGui::Selectable(ImGuiTestEngine_GetRunSpeedName(level), engine->IO.ConfigRunSpeed == level))
-                engine->IO.ConfigRunSpeed = level;
-        ImGui::EndCombo();
+        ImGui::SetNextItemWidth(90 * dpi_scale);
+        if (ImGui::BeginCombo("##RunSpeed", ImGuiTestEngine_GetRunSpeedName(engine->IO.ConfigRunSpeed), ImGuiComboFlags_None))
+        {
+            for (ImGuiTestRunSpeed level = (ImGuiTestRunSpeed)0; level < ImGuiTestRunSpeed_COUNT; level = (ImGuiTestRunSpeed)(level + 1))
+                if (ImGui::Selectable(ImGuiTestEngine_GetRunSpeedName(level), engine->IO.ConfigRunSpeed == level))
+                    engine->IO.ConfigRunSpeed = level;
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip(
+            "Running speed\n"
+            "- Fast: Run tests as fast as possible (no delay/vsync, teleport mouse, etc.).\n"
+            "- Normal: Run tests at human watchable speed (for debugging).\n"
+            "- Cinematic: Run tests with pauses between actions (for e.g. tutorials)."
+        );
     }
-    ImGui::SetItemTooltip(
-        "Running speed\n"
-        "- Fast: Run tests as fast as possible (no delay/vsync, teleport mouse, etc.).\n"
-        "- Normal: Run tests at human watchable speed (for debugging).\n"
-        "- Cinematic: Run tests with pauses between actions (for e.g. tutorials)."
-    );
+    ImGui::SameLine();
+
+    // Verbose Level
+    {
+        ImGuiStyle& style = ImGui::GetStyle();
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize(ImGuiTestEngine_GetVerboseLevelName(ImGuiTestVerboseLevel_Warning)).x + style.FramePadding.x * 4.0f + ImGui::GetFontSize());
+        if (ImGui::BeginCombo("##Verbose", ImGuiTestEngine_GetVerboseLevelName(engine->IO.ConfigVerboseLevel), ImGuiComboFlags_None))
+        {
+            for (ImGuiTestVerboseLevel level = (ImGuiTestVerboseLevel)0; level < ImGuiTestVerboseLevel_COUNT; level = (ImGuiTestVerboseLevel)(level + 1))
+                if (ImGui::Selectable(ImGuiTestEngine_GetVerboseLevelName(level), engine->IO.ConfigVerboseLevel == level))
+                    engine->IO.ConfigVerboseLevel = engine->IO.ConfigVerboseLevelOnError = level;
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Verbose level.");
+    }
     ImGui::SameLine();
     ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
     ImGui::SameLine();
@@ -794,7 +897,7 @@ static void ImGuiTestEngine_ShowTestTool(ImGuiTestEngine* engine, bool* p_open)
     ImGui::Checkbox("Stop", &engine->IO.ConfigStopOnError);
     ImGui::SetItemTooltip("When hitting an error:\n- Stop running other tests.");
     ImGui::SameLine();
-    ImGui::Checkbox("DbgBrk", &engine->IO.ConfigBreakOnError);
+    ImGui::Checkbox("Break", &engine->IO.ConfigBreakOnError);
     ImGui::SetItemTooltip("When hitting an error:\n- Break in debugger.");
     ImGui::SameLine();
     ImGui::Checkbox("Capture", &engine->IO.ConfigCaptureOnError);
@@ -803,27 +906,13 @@ static void ImGuiTestEngine_ShowTestTool(ImGuiTestEngine* engine, bool* p_open)
     ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
     ImGui::SameLine();
 
-    ImGui::Checkbox("KeepGUI", &engine->IO.ConfigKeepGuiFunc);
+    ImGui::Checkbox("KeepGui", &engine->IO.ConfigKeepGuiFunc);
     ImGui::SetItemTooltip("After running single test or hitting an error:\n- Keep GUI function visible and interactive.\n- Hold ESC to abort a running GUI function.");
     ImGui::SameLine();
     bool keep_focus = !engine->IO.ConfigRestoreFocusAfterTests;
     if (ImGui::Checkbox("KeepFocus", &keep_focus))
         engine->IO.ConfigRestoreFocusAfterTests = !keep_focus;
     ImGui::SetItemTooltip("After running tests:\n- Keep GUI current focus, instead of restoring focus to this window.");
-
-    ImGui::SameLine();
-    ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
-    ImGui::SameLine();
-
-    ImGui::SetNextItemWidth(70 * dpi_scale);
-    if (ImGui::BeginCombo("##Verbose", ImGuiTestEngine_GetVerboseLevelName(engine->IO.ConfigVerboseLevel), ImGuiComboFlags_None))
-    {
-        for (ImGuiTestVerboseLevel level = (ImGuiTestVerboseLevel)0; level < ImGuiTestVerboseLevel_COUNT; level = (ImGuiTestVerboseLevel)(level + 1))
-            if (ImGui::Selectable(ImGuiTestEngine_GetVerboseLevelName(level), engine->IO.ConfigVerboseLevel == level))
-                engine->IO.ConfigVerboseLevel = engine->IO.ConfigVerboseLevelOnError = level;
-        ImGui::EndCombo();
-    }
-    ImGui::SetItemTooltip("Verbose level.");
 
     //ImGui::PopStyleVar();
     ImGui::Separator();

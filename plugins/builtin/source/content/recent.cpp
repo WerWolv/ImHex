@@ -1,4 +1,5 @@
 #include <content/recent.hpp>
+#include <content/global_actions.hpp>
 
 #include <content/legacy_project_importer.hpp>
 
@@ -48,7 +49,7 @@ namespace hex::plugin::builtin::recent {
         if (!ContentRegistry::Settings::read<bool>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.save_recent_providers"_unlocalized, true)) {
             return;
         }
-        auto fileName = fmt::format("{:%y%m%d_%H%M%S}.json", fmt::gmtime(std::chrono::system_clock::now()));
+        auto fileName = fmt::format("project-{}.json", std::chrono::system_clock::now().time_since_epoch().count());
 
         auto projectFileName = ProjectManager::getPath().filename();
 
@@ -74,11 +75,7 @@ namespace hex::plugin::builtin::recent {
         // Save every opened provider as a "recent" shortcut
         (void)EventProviderOpened::subscribe([](const prv::Provider *provider) {
             if (ContentRegistry::Settings::read<bool>("hex.builtin.setting.general"_unlocalized, "hex.builtin.setting.general.save_recent_providers"_unlocalized, true)) {
-                auto fileName = fmt::format("{:%y%m%d_%H%M%S}.json", fmt::gmtime(std::chrono::system_clock::now()));
-
-                // Do not save to recents if the provider is part of a project
-                if (ProjectManager::hasPath())
-                    return;
+                auto fileName = fmt::format("source-{}-{}.json", std::chrono::system_clock::now().time_since_epoch().count(), provider->getID());
 
                 // Do not save to recents if the provider doesn't want it
                 if (!provider->isSavableAsRecent())
@@ -91,13 +88,13 @@ namespace hex::plugin::builtin::recent {
                         continue;
 
                     {
-                        auto path = ProjectManager::getPath();
-                        ProjectManager::clearPath();
-
-                        if (auto settings = provider->storeSettings({}); !settings.is_null())
+                        // Recent sources must be independent of the current project's root.
+                        auto settings = provider->storeSettings({});
+                        if (auto *picker = dynamic_cast<const prv::IProviderFilePicker *>(provider);
+                            picker != nullptr && !picker->getPickedPath().empty())
+                            settings["path"] = wolv::io::fs::toNormalizedPathString(std::fs::absolute(picker->getPickedPath()));
+                        if (!settings.is_null())
                             recentFile.writeString(settings.dump(4));
-
-                        ProjectManager::setPath(path);
                     }
                 }
             }
@@ -136,8 +133,9 @@ namespace hex::plugin::builtin::recent {
             });
 
             std::unordered_set<RecentEntry, RecentEntry::HashFunction> alreadyAddedProviders;
+            size_t projectCount = 0, sourceCount = 0;
             for (const auto &path : recentFilePaths) {
-                if (s_recentEntries.size() >= MaxRecentEntries)
+                if (projectCount >= MaxRecentEntries && sourceCount >= MaxRecentEntries)
                     break;
 
                 try {
@@ -163,12 +161,16 @@ namespace hex::plugin::builtin::recent {
                     if (entry.displayName.empty()) {
                         entry.displayName = recentFile.getPath().filename().string();
                     }
+                    auto &count = entry.type == "project" ? projectCount : sourceCount;
+                    if (count >= MaxRecentEntries)
+                        continue;
 
                     // Do not add entry twice
                     if (!alreadyAddedProviders.insert(entry).second)
                         continue;
 
                     s_recentEntries.push_back(entry);
+                    count += 1;
                 } catch (const std::exception &e) {
                     log::error("Failed to parse recent file: {}", e.what());
                 }
@@ -198,9 +200,7 @@ namespace hex::plugin::builtin::recent {
                 openLegacyProjectMigration(projectPath);
                 return;
             }
-            if (!ProjectManager::load(projectPath)) {
-                ui::ToastError::open(fmt::format("hex.builtin.popup.error.project.load"_lang, wolv::util::toUTF8String(projectPath)));
-            }
+            openProject(projectPath);
             return;
         }
 

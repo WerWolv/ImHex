@@ -1,4 +1,3 @@
-#include <optional>
 
 #include <hex/api/imhex_api/messaging.hpp>
 #include <hex/api/imhex_api/system.hpp>

@@ -2,11 +2,8 @@
 #include <hex/providers/undo_redo/operations/operation_group.hpp>
 #include <hex/api/events/events_interaction.hpp>
 
-#include <hex/providers/provider.hpp>
 
-#include <wolv/utils/guards.hpp>
 
-#include <atomic>
 
 namespace hex::prv::undo {
 

@@ -427,11 +427,30 @@ namespace hex::plugin::builtin {
 
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.project"_unlocalized, "hex.builtin.menu.file.project.open"_unlocalized }, ICON_VS_ROOT_FOLDER_OPENED, 1410,
                                                 CTRL + ALT + Keys::O + AllowWhileTyping,
-                                                 openProject, noRunningTasks);
+                                                 [] { openProject(); }, noRunningTasks);
 
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.project"_unlocalized, "hex.builtin.menu.file.project.create"_unlocalized }, ICON_VS_NEW_FOLDER, 1500,
+                                                  CTRLCMD + ALT + Keys::N + AllowWhileTyping,
+                                                  createProject, noRunningTasks);
+
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.project"_unlocalized, "hex.builtin.menu.file.project.save_session"_unlocalized }, ICON_VS_SAVE_AS, 1501,
                                                   ALT + SHIFT + Keys::S + AllowWhileTyping,
-                                                  saveProjectAs, [&] { return noRunningTasks() && ProjectManager::isTemporaryProject(); });
+                                                  saveProjectAs, [] { return noRunningTasks() && ProjectManager::isTemporaryProject(); });
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.project"_unlocalized, "hex.builtin.menu.file.project.open_folder"_unlocalized }, ICON_VS_FOLDER_OPENED, 1502,
+                                                  Shortcut::None, openFolder, noRunningTasks);
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.project"_unlocalized, "hex.builtin.menu.file.project.export"_unlocalized }, ICON_VS_SAVE_AS, 1503,
+                                                  Shortcut::None, [] {
+            if (ImHexApi::Provider::isDataDirty()) {
+                ui::ToastError::open("hex.builtin.popup.error.project.export.unsaved"_lang);
+                return;
+            }
+            ui::PopupQuestion::open("hex.builtin.popup.project.export.description"_unlocalized, [] {
+                fs::openFileBrowser(fs::DialogMode::Folder, {}, [](const auto &path) {
+                    if (const auto error = project::exportProject(path, true); !error.empty())
+                        ui::ToastError::open(error);
+                });
+            }, [] {});
+        }, [] { return noRunningTasks() && ProjectManager::isFolderProject(); });
 
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.project"_unlocalized, "hex.builtin.menu.file.project.close"_unlocalized }, ICON_VS_CLOSE, 1510,
                                                   Shortcut::None,

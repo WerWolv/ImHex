@@ -1,13 +1,10 @@
-#include <hex/helpers/utils.hpp>
 
 #include <hex/providers/memory_provider.hpp>
 
 #include <imgui.h>
 
-#include <pl/pattern_language.hpp>
 #include <pl/patterns/pattern.hpp>
 
-#include <hex/ui/imgui_imhex_extensions.h>
 #include <ui/hex_editor.hpp>
 
 namespace hex::plugin::builtin {

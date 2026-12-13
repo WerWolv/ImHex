@@ -841,12 +841,12 @@ namespace hex::plugin::builtin {
             std::string title = DefaultImHexTitle;
 
             if (ProjectManager::hasPath() && !ProjectManager::isTemporaryProject()) {
-                // If a project is open, show the project name instead of the file name
-
                 prefix  = "Project ";
-                title   = ProjectManager::getPath().stem().string();
+                title   = ProjectManager::getPath().filename().string();
+                if (const auto *provider = ImHexApi::Provider::get(); provider != nullptr)
+                    title += " — " + provider->getName();
 
-                if (ImHexApi::Provider::isDataDirty() || ImHexApi::Provider::isMetadataDirty())
+                if (ImHexApi::Provider::isDataDirty())
                     postfix += " (*)";
 
             } else if (ImHexApi::Provider::isValid()) {
@@ -854,7 +854,7 @@ namespace hex::plugin::builtin {
                 if (provider != nullptr) {
                     title = provider->getName();
 
-                    if (provider->isDataDirty() || provider->isMetadataDirty())
+                    if (provider->isDataDirty())
                         postfix += " (*)";
 
                     if (!provider->isWritable())

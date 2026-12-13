@@ -9,7 +9,6 @@
 #include <hex/helpers/fmt.hpp>
 #include <hex/helpers/menu_items.hpp>
 #include <hex/helpers/fs.hpp>
-#include <hex/providers/buffered_reader.hpp>
 
 #include <fonts/vscode_icons.hpp>
 #include <fonts/tabler_icons.hpp>

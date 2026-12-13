@@ -10,7 +10,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <wolv/utils/core.hpp>
 
 namespace hex::plugin::builtin {
     using ContentRegistry::DataFormatter::ExportTable;

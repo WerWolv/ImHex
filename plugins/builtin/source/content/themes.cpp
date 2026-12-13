@@ -339,7 +339,7 @@ namespace hex::plugin::builtin {
                     { "display-safe-area-padding",              { .value=&style.DisplaySafeAreaPadding,            .min=0.0F,    .max=20.0F,   .needsScaling=true  } },
                     { "docking-separator-size",                 { .value=&style.DockingSeparatorSize,              .min=0.0F,    .max=20.0F,   .needsScaling=true  } },
                     { "mouse-cursor-scale",                     { .value=&style.MouseCursorScale,                  .min=0.1F,    .max=10.0F,   .needsScaling=true  } },
-                    { "curve-tessellation-tol",                 { .value=&style.CurveTessellationTol,              .min=0.0F,    .max=10.0F,   .needsScaling=true  } },
+                    { "curve-tessellation-tol",                 { .value=&style.CurveTessellationMaxError,         .min=0.0F,    .max=10.0F,   .needsScaling=true  } },
                     { "circle-tessellation-max-error",          { .value=&style.CircleTessellationMaxError,        .min=0.0F,    .max=10.0F,   .needsScaling=true  } },
                     { "window-shadow-size",                     { .value=&style.WindowShadowSize,                  .min=0.0F,    .max=100.0F,  .needsScaling=true  } },
                     { "window-shadow-offset",                   { .value=&style.WindowShadowOffsetDist,            .min=0.0F,    .max=100.0F,  .needsScaling=true  } },

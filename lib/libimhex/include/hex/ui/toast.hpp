@@ -14,7 +14,7 @@ namespace hex {
 
         class ToastBase {
         public:
-            ToastBase(ImColor color) : m_color(color) {}
+            ToastBase(ImColor color, bool persistent = false) : m_color(color), m_persistent(persistent) {}
             virtual ~ToastBase() = default;
 
             virtual void draw() { drawContent(); }
@@ -34,6 +34,18 @@ namespace hex {
                 return m_appearTime;
             }
 
+            [[nodiscard]] bool isPersistent() const {
+                return m_persistent;
+            }
+
+            void close() {
+                m_closed = true;
+            }
+
+            [[nodiscard]] bool shouldClose() const {
+                return m_closed;
+            }
+
             constexpr static double VisibilityTime = 4.0;
 
         protected:
@@ -41,6 +53,8 @@ namespace hex {
 
             double m_appearTime = 0;
             ImColor m_color;
+            bool m_persistent;
+            bool m_closed = false;
         };
 
     }

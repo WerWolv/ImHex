@@ -12,7 +12,6 @@
 #include <imgui_internal.h>
 #include <hex/ui/imgui_imhex_extensions.h>
 
-#include <jthread.hpp>
 #include <string>
 #include <vector>
 

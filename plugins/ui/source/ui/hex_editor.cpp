@@ -184,6 +184,13 @@ namespace hex::ui {
 
         size_t size = std::min<size_t>(longestSequence, provider->getActualSize() - address);
 
+        if (size == 0)
+            return {
+                .displayValue = ".",
+                .advance = 1,
+                .color = 0xFFFF8000
+            };
+
         std::vector<u8> buffer(size);
         provider->read(address, buffer.data(), size);
 
@@ -411,7 +418,7 @@ namespace hex::ui {
         const auto scrollbarWidth = ImGui::GetStyle().ScrollbarSize;
         const auto bb = ImRect(ImMax(outerRect.Min.x, outerRect.Max.x - borderSize - scrollbarWidth), innerRect.Min.y, outerRect.Max.x, innerRect.Max.y);
 
-        constexpr auto roundingCorners = ImDrawFlags_RoundCornersTopRight | ImDrawFlags_RoundCornersBottomRight;
+        constexpr auto roundingCorners = ImDrawFlags_RoundTopRight | ImDrawFlags_RoundBottomRight;
         constexpr auto axis = ImGuiAxis_Y;
 
         if (numRows > 0) {
@@ -466,7 +473,7 @@ namespace hex::ui {
         const auto scrollbarWidth = ImGui::GetStyle().ScrollbarSize;
         const auto bb = ImRect(ImMax(outerRect.Min.x, outerRect.Max.x - borderSize - scrollbarWidth) - scrollbarWidth * (1 + m_miniMapWidth), innerRect.Min.y, outerRect.Max.x - scrollbarWidth, innerRect.Max.y);
 
-        constexpr auto roundingCorners = ImDrawFlags_RoundCornersTopRight | ImDrawFlags_RoundCornersBottomRight;
+        constexpr auto roundingCorners = ImDrawFlags_RoundTopRight | ImDrawFlags_RoundBottomRight;
         constexpr auto axis = ImGuiAxis_Y;
 
         const auto rowHeight = 4_scaled;
@@ -750,7 +757,7 @@ namespace hex::ui {
         // Blink the cell the cursor is currently at
         bool cursorVisible = (!ImGui::GetIO().ConfigInputTextCursorBlink) || (m_cursorBlinkTimer <= 0.0F) || std::fmod(m_cursorBlinkTimer, 1.20F) <= 0.80F;
         if (cursorVisible && byteAddress == m_cursorPosition) {
-            drawList->AddRectFilled(cellPos, cellPos + cellSize, ImColor(frameColor * ImVec4(1, 1, 1, 0.075)));
+            drawList->AddRectFilled(cellPos, cellPos + cellSize, ImColor(frameColor.Value * ImVec4(1, 1, 1, 0.075)));
         }
 
         // Draw vertical line at the left of first byte and the start of the line
@@ -1083,6 +1090,17 @@ namespace hex::ui {
 
                                 // Draw frame around mouse selection
                                 this->drawSelection(x, y, selection, byteAddress, bytesPerCell, cellStartPos, adjustedCellSize, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+
+                                #if defined(IMGUI_TEST_ENGINE)
+                                    auto &g = *ImGui::GetCurrentContext();
+                                    if (g.TestEngineHookItems) {
+                                        // Expose the hit rectangle without turning the byte into a widget.
+                                        const auto label = fmt::format("hex-byte-{:X}", byteAddress);
+                                        const auto id = ImGui::GetID(label.c_str());
+                                        IMGUI_TEST_ENGINE_ITEM_ADD(id, ImRect(cellStartPos, cellStartPos + adjustedCellSize), nullptr);
+                                        IMGUI_TEST_ENGINE_ITEM_INFO(id, label.c_str(), ImGuiItemStatusFlags_None);
+                                    }
+                                #endif
 
                                 const bool cellHovered = ImGui::IsMouseHoveringRect(cellStartPos, cellStartPos + adjustedCellSize, false) && ImGui::IsWindowHovered();
 

@@ -1,13 +1,8 @@
 #include <hex/api/content_registry/hex_editor.hpp>
 
 #include <imgui.h>
-#include <imgui_internal.h>
 #include <hex/api/imhex_api/hex_editor.hpp>
-#include <hex/ui/imgui_imhex_extensions.h>
 
-#include <hex/helpers/utils.hpp>
-#include <pl/patterns/pattern.hpp>
-#include <wolv/utils/lock.hpp>
 
 namespace hex::plugin::builtin {
 

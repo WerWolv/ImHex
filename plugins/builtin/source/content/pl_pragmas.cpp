@@ -2,7 +2,6 @@
 #include <hex/api/content_registry/pattern_language.hpp>
 #include <hex/providers/provider.hpp>
 #include <hex/helpers/magic.hpp>
-#include <hex/helpers/utils.hpp>
 
 #include <pl/core/evaluator.hpp>
 
