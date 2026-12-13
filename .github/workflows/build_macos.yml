@@ -53,13 +53,25 @@ jobs:
         export PATH=/opt/local/bin:/opt/local/sbin:$PATH
         echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> $GITHUB_ENV
         echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}" >> $GITHUB_ENV
-        time sudo port selfupdate
 
-        # MacPorts Intel runners don't work right now so we need to pin to older binary package archives
         if [ "${{ matrix.arch }}" = x86_64 ]; then
-          portdir=$(mktemp -d)
-          curl -fsSL https://raw.githubusercontent.com/macports/macports-ports/b4012162541d2921e487186a816d0bcd92ea403a/devel/ccache/Portfile -o "$portdir/Portfile"
-          sudo port -b -D "$portdir" install
+          # Binary archives for current ports are missing on Intel, so pin the whole ports tree
+          # to a commit whose archives exist. Only update MacPorts itself, not its ports tree.
+          time sudo port selfupdate --nosync
+          pinned_commit=b4012162541d2921e487186a816d0bcd92ea403a
+          ports_dir=/opt/local/var/macports/sources/ports-pinned
+          sudo mkdir -p "$ports_dir"
+          cd "$ports_dir"
+          sudo git init -q
+          sudo git fetch -q --depth 1 https://github.com/macports/macports-ports.git "$pinned_commit"
+          sudo git checkout -q FETCH_HEAD
+          # Replace the default rsync source with the pinned checkout (file:// sources are never synced)
+          sudo sed -i '' 's|^rsync://.*\[default\]|file://'"$ports_dir"' [default]|' /opt/local/etc/macports/sources.conf
+          grep -v '^#' /opt/local/etc/macports/sources.conf
+          time sudo portindex
+          cd "$GITHUB_WORKSPACE"
+        else
+          time sudo port selfupdate
         fi
 
         time sudo port -b install clang-22 automake ccache
