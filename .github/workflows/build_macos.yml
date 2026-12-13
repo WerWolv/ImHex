@@ -57,8 +57,8 @@ jobs:
         if [ "${{ matrix.arch }}" = x86_64 ]; then
           # Binary archives for current ports are missing on Intel, so pin the whole ports tree
           # to a commit whose archives exist. Only update MacPorts itself, not its ports tree.
-          time sudo port selfupdate --nosync
-          pinned_commit=b4012162541d2921e487186a816d0bcd92ea403a
+          time sudo port selfupdate --no-sync
+          pinned_commit=e20524c8eb0fc11a866ffbac201f15c3f3d457a0
           ports_dir=/opt/local/var/macports/sources/ports-pinned
           sudo mkdir -p "$ports_dir"
           cd "$ports_dir"
