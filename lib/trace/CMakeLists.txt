@@ -85,8 +85,14 @@ endif()
 
 if (IMHEX_TRACE_EXCEPTIONS)
     if (CMAKE_CXX_COMPILER_ID MATCHES "GNU")
-        target_link_options(tracing ${LIBIMHEX_LIBRARY_TYPE_PUBLIC} "-Wl,--wrap=_ZSt21__glibcxx_assert_failPKciS0_S0_")
-        target_compile_definitions(tracing ${LIBIMHEX_LIBRARY_TYPE_PRIVATE} HEX_WRAP_GLIBCXX_ASSERT_FAIL)
+        # --wrap is a GNU ld / LLD extension and is rejected by other linkers,
+        # e.g. Apple's classic linker used by MacPorts gcc (see #2933)
+        include(CheckLinkerFlag)
+        check_linker_flag(CXX "-Wl,--wrap=_ZSt21__glibcxx_assert_failPKciS0_S0_" LINKER_SUPPORTS_WRAP)
+        if (LINKER_SUPPORTS_WRAP)
+            target_link_options(tracing ${LIBIMHEX_LIBRARY_TYPE_PUBLIC} "-Wl,--wrap=_ZSt21__glibcxx_assert_failPKciS0_S0_")
+            target_compile_definitions(tracing ${LIBIMHEX_LIBRARY_TYPE_PRIVATE} HEX_WRAP_GLIBCXX_ASSERT_FAIL)
+        endif()
     elseif (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         # Not supported currently
     endif()
