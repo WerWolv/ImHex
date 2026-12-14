@@ -20,6 +20,7 @@ zypper install        \
   libXi-devel         \
   libXext-devel       \
   mbedtls-devel       \
+  nettle-devel        \
   gtk3-devel          \
   libzstd-devel       \
   zlib-devel          \

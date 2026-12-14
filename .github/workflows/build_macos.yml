@@ -95,7 +95,6 @@ jobs:
         cmake -G "Ninja"                                                                            \
           -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}                                    \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}                                                  \
-          -DCRYPTO_BACKEND=nettle                                                                   \
           -DIMHEX_GENERATE_PACKAGE=ON                                                               \
           -DIMHEX_SYSTEM_LIBRARY_PATH="$(brew --prefix llvm)/lib;$(brew --prefix llvm)/lib/unwind;$(brew --prefix llvm)/lib/c++;$(brew --prefix)/lib" \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache                                                        \

@@ -31,7 +31,7 @@ option(IMHEX_COMPRESS_DEBUG_INFO        "Compress debug information"            
 option(IMHEX_GENERATE_PDBS              "Enable generating PDB files in non-debug builds (Windows only)"                                OFF)
 option(IMHEX_STRICT_WARNINGS            "Enable most available warnings and treat them as errors"                                       ON )
 option(IMHEX_DISABLE_STACKTRACE         "Disables support for printing stack traces"                                                    OFF)
-set   (CRYPTO_BACKEND                   "mbedtls" CACHE STRING "Crypto backend to use (mbedtls or nettle)"                                 )
+set   (CRYPTO_BACKEND                   "nettle" CACHE STRING "Crypto backend to use (mbedtls or nettle)"                                 )
 set_property(CACHE CRYPTO_BACKEND PROPERTY STRINGS mbedtls nettle)
 if (NOT CRYPTO_BACKEND STREQUAL "mbedtls" AND NOT CRYPTO_BACKEND STREQUAL "nettle")
     message(FATAL_ERROR "Invalid CRYPTO_BACKEND '${CRYPTO_BACKEND}': expected 'mbedtls' or 'nettle'")

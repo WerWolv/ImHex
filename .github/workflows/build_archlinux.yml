@@ -58,7 +58,6 @@ jobs:
           cd build
           CC=gcc CXX=g++ cmake -G "Ninja"               \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}      \
-          -DCRYPTO_BACKEND=nettle                       \
           -DCMAKE_INSTALL_PREFIX="/usr"                 \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache            \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache          \
