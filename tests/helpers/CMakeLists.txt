@@ -66,6 +66,11 @@ set(AVAILABLE_TESTS
         NulPictureRoundTrip
         FormatCodePoint
         CodePointSize
+
+    # String codec
+        EncodeStrictRefusesWhatItCannotRepresent
+        EncodeLossySubstitutesRatherThanFailing
+        DecodeReportsMalformedBytes
 )
 
 if (NOT IMHEX_OFFLINE_BUILD)
@@ -88,6 +93,7 @@ add_executable(${PROJECT_NAME}
         source/line_comment.cpp
         source/logger.cpp
         source/net.cpp
+        source/string_codec.cpp
         source/utils.cpp
         source/auto_indent.cpp
         source/tabs_and_spaces.cpp
