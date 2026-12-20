@@ -41,17 +41,6 @@ jobs:
       run: |
         echo "IMHEX_VERSION=`cat VERSION`" >> $GITHUB_ENV
 
-    - name: 🧹 Remove unused Homebrew tap
-      run: brew untap --force aws/tap || true
-
-    - name: 📜 Setup ccache
-      uses: hendrikmuhs/ccache-action@v1.2.23
-      with:
-        key: ${{ runner.os }}-${{ matrix.arch }}-ccache-${{ github.run_id }}
-        restore-keys: ${{ runner.os }}-${{ matrix.arch }}-ccache
-        max-size: 1G
-        save: ${{ github.event_name != 'pull_request' }}
-
     - name: Set Xcode version
       run: |
         sudo xcode-select --install || true
@@ -64,18 +53,43 @@ jobs:
         export PATH=/opt/local/bin:/opt/local/sbin:$PATH
         echo "PATH=/opt/local/bin:/opt/local/sbin:$PATH" >> $GITHUB_ENV
         echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}" >> $GITHUB_ENV
+
+        if [ "${{ matrix.arch }}" = x86_64 ]; then
+          # Binary archives for current ports are missing on Intel, so pin the whole ports tree
+          # to a commit whose archives exist. Only update MacPorts itself, not its ports tree.
+          time sudo port selfupdate --no-sync
+          pinned_commit=e20524c8eb0fc11a866ffbac201f15c3f3d457a0
+          ports_dir=/opt/local/var/macports/sources/ports-pinned
+          sudo mkdir -p "$ports_dir"
+          cd "$ports_dir"
+          sudo git init -q
+          sudo git fetch -q --depth 1 https://github.com/macports/macports-ports.git "$pinned_commit"
+          sudo git checkout -q FETCH_HEAD
+          # Replace the default rsync source with the pinned checkout (file:// sources are never synced)
+          sudo sed -i '' 's|^rsync://.*\[default\]|file://'"$ports_dir"' [default]|' /opt/local/etc/macports/sources.conf
+          grep -v '^#' /opt/local/etc/macports/sources.conf
+          time sudo portindex
+          cd "$GITHUB_WORKSPACE"
+        else
+          time sudo port selfupdate
+        fi
+
+        time sudo port -b install clang-22 automake ccache
         echo "universal_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macos_deployment_target  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
         echo "macosx_sdk_version  ${{ matrix.deployment_target }}" | sudo tee -a /opt/local/etc/macports/macports.conf
-        time sudo port selfupdate
 
     - name: ⬇️ Install dependencies
-      env:
-        # Make brew not display useless errors
-        HOMEBREW_TESTS: 1
-      run: |
-        brew install llvm automake
-        sudo -E port install nettle nlohmann-json ccache freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
+      run: sudo -E port install nettle nlohmann-json freetype libmagic pkgconfig curl ninja zlib xz bzip2 zstd libssh2 md4c
+
+    - name: 📜 Setup ccache
+      uses: hendrikmuhs/ccache-action@v1.2.23
+      with:
+        install: 'no'
+        key: ${{ runner.os }}-${{ matrix.arch }}-ccache-${{ github.run_id }}
+        restore-keys: ${{ runner.os }}-${{ matrix.arch }}-ccache
+        max-size: 1G
+        save: ${{ github.event_name != 'pull_request' }}
 
     - name: ⬇️ Install .NET
       uses: actions/setup-dotnet@v6
@@ -88,16 +102,19 @@ jobs:
         set -x
         mkdir -p build
         cd build
-        CC=$(brew --prefix llvm)/bin/clang                                                          \
-        CXX=$(brew --prefix llvm)/bin/clang++                                                       \
-        OBJC=$(brew --prefix llvm)/bin/clang                                                        \
-        OBJCXX=$(brew --prefix llvm)/bin/clang++                                                    \
+        llvm_prefix=/opt/local/libexec/llvm-22
+        CC="$llvm_prefix/bin/clang"                                                          \
+        CXX="$llvm_prefix/bin/clang++"                                                       \
+        OBJC="$llvm_prefix/bin/clang"                                                        \
+        OBJCXX="$llvm_prefix/bin/clang++"                                                    \
         cmake -G "Ninja"                                                                            \
           -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.deployment_target }}                                    \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}                                                  \
           -DCRYPTO_BACKEND=nettle                                                                   \
           -DIMHEX_GENERATE_PACKAGE=ON                                                               \
-          -DIMHEX_SYSTEM_LIBRARY_PATH="$(brew --prefix llvm)/lib;$(brew --prefix llvm)/lib/unwind;$(brew --prefix llvm)/lib/c++;$(brew --prefix)/lib" \
+          -DCMAKE_BUILD_RPATH="$llvm_prefix/lib/libc++;$llvm_prefix/lib/libunwind"                  \
+          -DIMHEX_MACOS_LIBCXX_DIR="$llvm_prefix/lib/libc++"                                        \
+          -DIMHEX_SYSTEM_LIBRARY_PATH="$llvm_prefix/lib;$llvm_prefix/lib/libunwind;$llvm_prefix/lib/libc++;/opt/local/lib" \
           -DCMAKE_C_COMPILER_LAUNCHER=ccache                                                        \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache                                                      \
           -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache                                                     \
@@ -132,7 +149,6 @@ jobs:
 
     - name: 📦 Create DMG
       run: |
-        brew install graphicsmagick imagemagick
         git clone https://github.com/sindresorhus/create-dmg
         cd create-dmg
         npm i && npm -g i
