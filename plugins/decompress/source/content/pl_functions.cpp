@@ -517,6 +517,7 @@ namespace hex::plugin::decompress {
 
             // Stops at the end code, or keeps what was decoded if the data ends early or is invalid
             while (true) {
+                evaluator->handleAbort();
                 if (bits(1) != 0) {
                     const auto lengthSymbol = decode(LengthCodes);
                     if (!lengthSymbol.has_value())
