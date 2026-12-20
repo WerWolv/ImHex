@@ -33,7 +33,7 @@
                 pkgs.xorg.libXext
                 pkgs.fontconfig
                 pkgs.file
-                pkgs.mbedtls
+                pkgs.nettle
                 pkgs.freetype
                 pkgs.dbus
                 pkgs.gtk3

@@ -28,6 +28,7 @@ apt install -y \
   libglm-dev            \
   libmagic-dev          \
   libmbedtls-dev        \
+  nettle-dev            \
   libfontconfig-dev     \
   libfreetype-dev       \
   libdbus-1-dev         \
