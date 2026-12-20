@@ -561,7 +561,8 @@ namespace hex::ui {
         UndoRecord u;
 
         ON_SCOPE_EXIT {
-            addUndo(v);
+            if (!v.empty())
+                addUndo(v);
         };
 
         if (hasSelection()) {
@@ -630,6 +631,13 @@ namespace hex::ui {
                         buf = "";
                     break;
                 }
+            }
+
+            // The typed character is already the next one, so step over it.
+            if (buf.empty()) {
+                moveRight(1, false, false);
+                ensureCursorVisible();
+                return;
             }
         }
         bool lineClosedComment = line.m_chars.contains("*/");
