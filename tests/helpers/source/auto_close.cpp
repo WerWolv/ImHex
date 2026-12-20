@@ -32,10 +32,28 @@ TEST_SEQUENCE("TypingAClosingCharacterStepsOverIt") {
         TEST_ASSERT(!editor.getText().starts_with(std::string("u8 a") + open + close + close), "doubled '{}': {}", close, editor.getText());
         TEST_ASSERT(editor.getCursorPosition().getColumn() == 6, "column after '{}': {}", close, editor.getCursorPosition().getColumn());
 
+        // Stepping over adds no undo step, so one undo removes the pair.
+        editor.undo();
+        TEST_ASSERT(!editor.getText().starts_with("u8 a" + std::string{ open }), "text after undo: {}", editor.getText());
+        editor.redo();
+        lines.setFlags(true);
+        lines.updateLineInfo();
+        lines.moveEnd();
+
         // The next character goes after the closing one, not before it.
         type(";");
         TEST_ASSERT(editor.getText().starts_with(std::string("u8 a") + open + close + ";"), "text after ';': {}", editor.getText());
     }
+
+    // A closing character the user typed earlier is stepped over too.
+    editor.reset();
+    editor.setText("u8 a()");
+    lines.moveEnd();
+    editor.moveLeft();
+    type(")");
+    TEST_ASSERT(editor.getText().starts_with("u8 a()") && !editor.getText().starts_with("u8 a())"), "text: {}", editor.getText());
+    TEST_ASSERT(editor.getCursorPosition().getColumn() == 6, "column: {}", editor.getCursorPosition().getColumn());
+    TEST_ASSERT(editor.getSelection().getStart().getColumn() == 6 && !editor.hasSelection(), "selection starts at {}", editor.getSelection().getStart().getColumn());
 
     TEST_SUCCESS();
 };

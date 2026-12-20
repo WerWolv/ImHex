@@ -636,6 +636,7 @@ namespace hex::ui {
             // The typed character is already the next one, so step over it.
             if (buf.empty()) {
                 moveRight(1, false, false);
+                setSelection(Range(m_state.m_cursorPosition, m_state.m_cursorPosition));
                 ensureCursorVisible();
                 return;
             }
