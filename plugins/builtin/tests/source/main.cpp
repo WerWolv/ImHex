@@ -285,6 +285,29 @@ TEST_SEQUENCE("Providers/ReadWrite") {
     TEST_SUCCESS();
 };
 
+TEST_SEQUENCE("Providers/Reload") {
+    INIT_PLUGIN("Built-in");
+
+    const auto providerPath = std::filesystem::current_path() / "provider_reload.bin";
+    std::filesystem::remove(providerPath);
+    wolv::io::File(providerPath, wolv::io::File::Mode::Create).writeVector({ 0x01, 0x02 });
+
+    auto provider = openProjectTestFile(providerPath);
+    TEST_ASSERT(provider != nullptr);
+
+    wolv::io::File(providerPath, wolv::io::File::Mode::Create).writeVector({ 0x03, 0x04, 0x05 });
+
+    provider->close();
+    TEST_ASSERT(provider->open().isSuccess());
+    TEST_ASSERT(provider->getActualSize() == 3);
+
+    std::vector<u8> data(3);
+    provider->read(0, data.data(), data.size());
+    TEST_ASSERT(data == std::vector<u8>({ 0x03, 0x04, 0x05 }));
+
+    TEST_SUCCESS();
+};
+
 TEST_SEQUENCE("Providers/InvalidResize") {
     INIT_PLUGIN("Built-in");
 
