@@ -336,7 +336,7 @@ namespace hex::plugin::builtin {
         m_fileSize  = m_file.getSize();
 
         // Make sure the current file is not already opened
-        if (auto provider = isFileLocked(path); provider != nullptr) {
+        if (auto provider = isFileLocked(path); provider != nullptr && provider != this) {
             return OpenResult::redirect(provider);
         }
 
