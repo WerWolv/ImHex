@@ -118,6 +118,58 @@ namespace hex::plugin::builtin {
                 occurrence.selected = true;
         });
 
+        const auto isResultsTableFocused = [this] { return m_resultsTableFocused; };
+
+        ShortcutManager::addShortcut(this, Keys::Up, "hex.builtin.view.find.shortcut.previous_occurrence"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(-1);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, Keys::Down, "hex.builtin.view.find.shortcut.next_occurrence"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(+1);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, Keys::PageUp, "hex.builtin.view.find.shortcut.page_up"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(-static_cast<i64>(m_visibleRowCount));
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, Keys::PageDown, "hex.builtin.view.find.shortcut.page_down"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(+static_cast<i64>(m_visibleRowCount));
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, Keys::Home, "hex.builtin.view.find.shortcut.first_occurrence"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceAt(0);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, Keys::End, "hex.builtin.view.find.shortcut.last_occurrence"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceAt(std::numeric_limits<size_t>::max());
+        }, isResultsTableFocused);
+
+        ShortcutManager::addShortcut(this, SHIFT + Keys::Up, "hex.builtin.view.find.shortcut.extend_selection_up"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(-1, true);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, SHIFT + Keys::Down, "hex.builtin.view.find.shortcut.extend_selection_down"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(+1, true);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, SHIFT + Keys::PageUp, "hex.builtin.view.find.shortcut.extend_selection_page_up"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(-static_cast<i64>(m_visibleRowCount), true);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, SHIFT + Keys::PageDown, "hex.builtin.view.find.shortcut.extend_selection_page_down"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceByDelta(+static_cast<i64>(m_visibleRowCount), true);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, SHIFT + Keys::Home, "hex.builtin.view.find.shortcut.extend_selection_first"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceAt(0, true);
+        }, isResultsTableFocused);
+        ShortcutManager::addShortcut(this, SHIFT + Keys::End, "hex.builtin.view.find.shortcut.extend_selection_last"_unlocalized, [this] {
+            m_wheelAccumulator = 0.0F;
+            this->selectOccurrenceAt(std::numeric_limits<size_t>::max(), true);
+        }, isResultsTableFocused);
+
         /* Find Selection */
         ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.edit"_unlocalized, "hex.builtin.menu.edit.find.find_selection"_unlocalized }, ICON_VS_SEARCH_SPARKLE, 1950, CTRLCMD + SHIFT + Keys::F, [&] {
             auto selection = ImHexApi::HexEditor::getSelection();
@@ -721,7 +773,8 @@ namespace hex::plugin::builtin {
             }
 
             m_sortedOccurrences.get(provider).clear();
-            m_lastSelectedOccurrence = nullptr;
+            m_lastSelectedIndex.get(provider).reset();
+            m_shouldScrollToSelected.get(provider) = false;
 
             for (const auto &occurrence : m_foundOccurrences.get(provider))
                 m_occurrenceTree->insert({ .start=occurrence.region.getStartAddress(), .end=occurrence.region.getEndAddress() }, occurrence);
@@ -736,9 +789,67 @@ namespace hex::plugin::builtin {
         m_foundOccurrences->clear();
         m_sortedOccurrences->clear();
         m_occurrenceTree->clear();
-        m_lastSelectedOccurrence = nullptr;
+        m_lastSelectedIndex->reset();
+        *m_shouldScrollToSelected = false;
 
         EventHighlightingChanged::post();
+    }
+
+    void ViewFind::selectOccurrenceAt(size_t index, bool extendSelection) {
+        if (!ImHexApi::Provider::isValid() || m_searchTask.isRunning() || m_filterTask.isRunning())
+            return;
+
+        auto *provider = ImHexApi::Provider::get();
+        auto &currOccurrences = m_sortedOccurrences.get(provider);
+        if (currOccurrences.empty())
+            return;
+
+        const size_t targetIndex = std::min(index, currOccurrences.size() - 1);
+        auto &lastSelectedIndex = m_lastSelectedIndex.get(provider);
+
+        if (extendSelection) {
+            const size_t anchorIndex = (lastSelectedIndex.has_value() && *lastSelectedIndex < currOccurrences.size())
+                ? *lastSelectedIndex
+                : targetIndex;
+
+            const auto [start, end] = std::minmax(anchorIndex, targetIndex);
+            for (size_t i = start; i <= end; i++)
+                currOccurrences[i].selected = true;
+        } else {
+            for (auto &occurrence : currOccurrences)
+                occurrence.selected = false;
+
+            currOccurrences[targetIndex].selected = true;
+        }
+
+        lastSelectedIndex = targetIndex;
+        m_shouldScrollToSelected.get(provider) = true;
+
+        const auto &target = currOccurrences[targetIndex];
+        ImHexApi::HexEditor::setSelection(target.region.getStartAddress(), target.region.getSize());
+    }
+
+    void ViewFind::selectOccurrenceByDelta(i64 delta, bool extendSelection) {
+        if (!ImHexApi::Provider::isValid() || m_searchTask.isRunning() || m_filterTask.isRunning())
+            return;
+
+        auto *provider = ImHexApi::Provider::get();
+        const auto &currOccurrences = m_sortedOccurrences.get(provider);
+        if (currOccurrences.empty())
+            return;
+
+        const auto &lastSelectedIndex = m_lastSelectedIndex.get(provider);
+        size_t targetIndex = 0;
+
+        if (lastSelectedIndex.has_value() && *lastSelectedIndex < currOccurrences.size()) {
+            const i64 maxIndex = static_cast<i64>(currOccurrences.size() - 1);
+            const i64 nextIndex = std::clamp<i64>(static_cast<i64>(*lastSelectedIndex) + delta, 0, maxIndex);
+            targetIndex = static_cast<size_t>(nextIndex);
+        } else {
+            targetIndex = delta < 0 ? currOccurrences.size() - 1 : 0;
+        }
+
+        this->selectOccurrenceAt(targetIndex, extendSelection);
     }
 
     std::string ViewFind::decodeValue(prv::Provider *provider, const FindOccurrence& occurrence, size_t maxBytes) const {
@@ -1133,7 +1244,8 @@ namespace hex::plugin::builtin {
                     m_foundOccurrences->clear();
                     m_sortedOccurrences->clear();
                     m_occurrenceTree->clear();
-                    m_lastSelectedOccurrence = nullptr;
+                    m_lastSelectedIndex->reset();
+                    *m_shouldScrollToSelected = false;
 
                     EventHighlightingChanged::post();
                 }
@@ -1158,6 +1270,9 @@ namespace hex::plugin::builtin {
         if (ImGuiExt::InputTextIcon("##filter", ICON_VS_FILTER, *m_currFilter)) {
             if (prevFilterLength > m_currFilter->length())
                 *m_sortedOccurrences = *m_foundOccurrences;
+
+            m_lastSelectedIndex.get(provider).reset();
+            m_shouldScrollToSelected.get(provider) = false;
 
             if (m_filterTask.isRunning())
                 m_filterTask.interrupt();
@@ -1220,7 +1335,12 @@ namespace hex::plugin::builtin {
             ImGui::EndPopup();
         }
 
+        m_resultsTableFocused = false;
         if (ImGui::BeginTable("##entries", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImMax(ImGui::GetContentRegionAvail(), ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 5)))) {
+            m_resultsTableFocused = ImGui::IsWindowFocused();
+            if (m_resultsTableFocused)
+                View::discardNavigationRequests();
+
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("hex.ui.common.offset"_lang, 0, -1, ImGui::GetID("offset"));
             ImGui::TableSetupColumn("hex.ui.common.size"_lang, 0, -1, ImGui::GetID("size"));
@@ -1233,7 +1353,13 @@ namespace hex::plugin::builtin {
                 sortSpecs->SpecsDirty = true;
             }
 
+            auto &lastSelectedIndex = m_lastSelectedIndex.get(provider);
+
             if (sortSpecs->SpecsDirty) {
+                std::optional<Region> lastSelectedRegion;
+                if (lastSelectedIndex.has_value() && *lastSelectedIndex < currOccurrences.size())
+                    lastSelectedRegion = currOccurrences[*lastSelectedIndex].region;
+
                 std::ranges::stable_sort(currOccurrences, [this, &sortSpecs, provider](const FindOccurrence& left,
                                          const FindOccurrence& right) -> bool {
                     if (sortSpecs->Specs->ColumnUserID == ImGui::GetID("offset")) {
@@ -1256,13 +1382,60 @@ namespace hex::plugin::builtin {
                     return false;
                 });
 
+                if (lastSelectedRegion.has_value()) {
+                    const auto it = std::ranges::find_if(currOccurrences, [&](const FindOccurrence &occurrence) {
+                        return occurrence.region == *lastSelectedRegion;
+                    });
+                    if (it != currOccurrences.end())
+                        lastSelectedIndex = static_cast<size_t>(std::distance(currOccurrences.begin(), it));
+                    else
+                        lastSelectedIndex.reset();
+                }
+
                 sortSpecs->SpecsDirty = false;
             }
 
             ImGui::TableHeadersRow();
 
+            const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+            if (auto *tableWindow = ImGui::GetCurrentWindow(); tableWindow != nullptr) {
+                if (rowHeight > 0.0F) {
+                    const float visibleHeight = std::max(0.0F, tableWindow->InnerRect.GetHeight() - tableWindow->DecoInnerSizeY1);
+                    m_visibleRowCount = std::max<size_t>(1, static_cast<size_t>(visibleHeight / rowHeight));
+                }
+
+                if (lastSelectedIndex.has_value() && *lastSelectedIndex >= currOccurrences.size())
+                    lastSelectedIndex.reset();
+
+                const bool wheelStepsSelection = m_resultsTableFocused && lastSelectedIndex.has_value() && !currOccurrences.empty() && !m_searchTask.isRunning() && !m_filterTask.isRunning();
+                if (wheelStepsSelection)
+                    tableWindow->Flags |= ImGuiWindowFlags_NoScrollWithMouse;
+                else
+                    tableWindow->Flags &= ~ImGuiWindowFlags_NoScrollWithMouse;
+
+                if (wheelStepsSelection && ImGui::IsWindowHovered() && !ImGui::GetIO().KeyCtrl) {
+                    ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImGui::GetID("##entries_wheel"));
+
+                    const float wheel = ImGui::GetIO().MouseWheel;
+                    if (wheel != 0.0F) {
+                        m_wheelAccumulator += wheel;
+                        const int steps = static_cast<int>(m_wheelAccumulator);
+                        if (steps != 0) {
+                            m_wheelAccumulator -= static_cast<float>(steps);
+                            this->selectOccurrenceByDelta(-steps);
+                        }
+                    }
+                } else {
+                    m_wheelAccumulator = 0.0F;
+                }
+            }
+
+            auto &shouldScrollToSelected = m_shouldScrollToSelected.get(provider);
+
             ImGuiListClipper clipper;
-            clipper.Begin(currOccurrences.size(), ImGui::GetTextLineHeightWithSpacing());
+            clipper.Begin(currOccurrences.size(), rowHeight);
+            if (shouldScrollToSelected && lastSelectedIndex.has_value() && *lastSelectedIndex < currOccurrences.size())
+                clipper.IncludeItemByIndex(static_cast<int>(*lastSelectedIndex));
 
             while (clipper.Step()) {
                 for (size_t i = clipper.DisplayStart; i < std::min<size_t>(clipper.DisplayEnd, currOccurrences.size()); i++) {
@@ -1282,21 +1455,28 @@ namespace hex::plugin::builtin {
                     ImGuiExt::TextFormatted("{}", value);
                     ImGui::SameLine();
                     if (ImGui::Selectable("##line", foundItem.selected, ImGuiSelectableFlags_SpanAllColumns)) {
-                        if (ImGui::GetIO().KeyShift && m_lastSelectedOccurrence != nullptr) {
-                            for (auto start = std::min(&foundItem, m_lastSelectedOccurrence.get(provider)); start <= std::max(&foundItem, m_lastSelectedOccurrence.get(provider)); start += 1)
-                                start->selected = true;
-
+                        if (ImGui::GetIO().KeyShift && lastSelectedIndex.has_value() && *lastSelectedIndex < currOccurrences.size()) {
+                            const auto [start, end] = std::minmax(i, *lastSelectedIndex);
+                            for (size_t idx = start; idx <= end; idx++)
+                                currOccurrences[idx].selected = true;
                         } else if (ImGui::GetIO().KeyCtrl) {
                             foundItem.selected = !foundItem.selected;
                         } else {
-                            for (auto &occurrence : *m_sortedOccurrences)
+                            for (auto &occurrence : currOccurrences)
                                 occurrence.selected = false;
                             foundItem.selected = true;
                             ImHexApi::HexEditor::setSelection(foundItem.region.getStartAddress(), foundItem.region.getSize());
                         }
 
-                        m_lastSelectedOccurrence = &foundItem;
+                        lastSelectedIndex = i;
+                        m_wheelAccumulator = 0.0F;
                     }
+                    if (shouldScrollToSelected && lastSelectedIndex == i) {
+                        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+                        shouldScrollToSelected = false;
+                    }
+                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && ImGui::IsItemHovered())
+                        lastSelectedIndex = i;
                     drawContextMenu(foundItem, value);
 
                     ImGui::PopID();
