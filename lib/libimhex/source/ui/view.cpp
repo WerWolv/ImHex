@@ -121,6 +121,14 @@ namespace hex {
         const auto title = fmt::format("{} {}", this->getIcon(), View::toWindowName(this->getUnlocalizedName()));
 
         const ImGuiContext& g = *ImGui::GetCurrentContext();
+        if (g.NavWindowingTarget != nullptr)
+            return;
+
+        const auto isViewWindow = [](std::string_view name) {
+            const auto idPos = name.find("###");
+            return idPos != std::string_view::npos && name.substr(idPos).contains(".view.");
+        };
+
         bool foundTopFocused = false;
         ImGuiWindow *imguiFocusedWindow = nullptr;
         ImGuiWindow *focusedSubWindow = nullptr;
@@ -132,13 +140,15 @@ namespace hex {
         for (auto focusedWindow: g.WindowsFocusOrder | std::views::reverse) {
             if (focusedWindow == nullptr || !focusedWindow->WasActive)
                 continue;
-            std::string focusedWindowName = focusedWindow->Name;
+            std::string_view focusedWindowName = focusedWindow->Name;
             if (!foundTopFocused) {
                 imguiFocusedWindow = focusedWindow;
                 foundTopFocused = true;
             }
-            if (imguiFocusedWindow == nullptr || !focusedWindowName.contains("###hex.builtin.view."))
+            if (imguiFocusedWindow == nullptr || !isViewWindow(focusedWindowName))
                 continue;
+            if (focusedWindow->DockNode != nullptr && focusedWindow->DockNode->VisibleWindow != nullptr && focusedWindow->DockNode->VisibleWindow != focusedWindow)
+                focusedWindow = focusedWindow->DockNode->VisibleWindow;
             if (auto focusedChild = focusedWindow->NavLastChildNavWindow; focusedChild != nullptr)
                 focusedSubWindow = focusedChild;
             else if (focusedWindow == focusedWindow->RootWindow)
@@ -173,11 +183,15 @@ namespace hex {
                     bool windowMayNeedFocus = focusedSubWindowName.starts_with(imguiFocusedWindowName);
                     std::string activeName = g.ActiveIdWindow ? g.ActiveIdWindow->Name : "NULL";
 
-                    if ((activeName == "NULL" || windowMayNeedFocus) && (imguiFocusedWindowName == "##MainMenuBar" || imguiFocusedWindowName.starts_with("ImHexDockSpace") || imguiFocusedWindowName.contains("###hex.builtin.view."))) {
-                        if (m_focusedSubWindow == m_focusedSubWindow->RootWindow)
-                            ImGui::FocusWindow(m_focusedSubWindow, ImGuiFocusRequestFlags_RestoreFocusedChild);
-                        else
-                            ImGui::FocusWindow(m_focusedSubWindow, ImGuiFocusRequestFlags_None);
+                    if ((activeName == "NULL" || windowMayNeedFocus) && (imguiFocusedWindowName == "##MainMenuBar" || imguiFocusedWindowName.starts_with("ImHexDockSpace") || isViewWindow(imguiFocusedWindowName))) {
+                        const auto *rootWindow = m_focusedSubWindow->RootWindow;
+                        const bool isHiddenDockedTab = rootWindow != nullptr && rootWindow->DockNode != nullptr && rootWindow->DockNode->VisibleWindow != rootWindow;
+                        if (!isHiddenDockedTab) {
+                            if (m_focusedSubWindow == m_focusedSubWindow->RootWindow)
+                                ImGui::FocusWindow(m_focusedSubWindow, ImGuiFocusRequestFlags_RestoreFocusedChild);
+                            else
+                                ImGui::FocusWindow(m_focusedSubWindow, ImGuiFocusRequestFlags_None);
+                        }
                     }
                 }
             }
