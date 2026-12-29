@@ -23,6 +23,7 @@
 #include <boost/regex.hpp>
 
 #include <content/helpers/constants.hpp>
+#include <content/helpers/search_sequence.hpp>
 #include <toasts/toast_notification.hpp>
 
 namespace hex::plugin::builtin {
@@ -346,43 +347,18 @@ namespace hex::plugin::builtin {
         reader.seek(searchRegion.getStartAddress());
         reader.setEndAddress(searchRegion.getEndAddress());
 
-        auto input = hex::decodeByteString(settings.sequence).value_or(std::vector<u8>{});
-        if (input.empty())
+        std::optional<std::endian> utf16Endian;
+        if (settings.type == SearchSettings::StringType::UTF16LE)
+            utf16Endian = std::endian::little;
+        else if (settings.type == SearchSettings::StringType::UTF16BE)
+            utf16Endian = std::endian::big;
+
+        const auto bytes = encodeSearchSequence(settings.sequence, utf16Endian);
+        if (bytes.empty())
             return { };
 
-        std::vector<u8> bytes;
-        auto decodeType = FindOccurrence::DecodeType::Binary;
-        std::endian endian;
-        switch (settings.type) {
-            default:
-            case SearchSettings::StringType::ASCII:
-                bytes = input;
-                decodeType = FindOccurrence::DecodeType::ASCII;
-                endian = std::endian::native;
-                break;
-            case SearchSettings::StringType::UTF16LE: {
-                auto wString = hex::utf8ToUtf16({ input.begin(), input.end() });
-
-                bytes.resize(wString.size() * 2);
-                std::memcpy(bytes.data(), wString.data(), bytes.size());
-                decodeType = FindOccurrence::DecodeType::UTF16;
-                endian = std::endian::little;
-
-                break;
-            }
-            case SearchSettings::StringType::UTF16BE: {
-                auto wString = hex::utf8ToUtf16({ input.begin(), input.end() });
-
-                bytes.resize(wString.size() * 2);
-                std::memcpy(bytes.data(), wString.data(), bytes.size());
-                decodeType = FindOccurrence::DecodeType::UTF16;
-                endian = std::endian::big;
-
-                for (size_t i = 0; i < bytes.size(); i += 2)
-                    std::swap(bytes[i], bytes[i + 1]);
-                break;
-            }
-        }
+        const auto decodeType = utf16Endian ? FindOccurrence::DecodeType::UTF16 : FindOccurrence::DecodeType::ASCII;
+        const auto endian = utf16Endian.value_or(std::endian::native);
 
         auto occurrence = reader.begin();
         u64 progress = 0;

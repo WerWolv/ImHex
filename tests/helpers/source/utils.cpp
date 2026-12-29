@@ -2,6 +2,8 @@
 
 #include <hex/helpers/utils.hpp>
 
+#include <content/helpers/search_sequence.hpp>
+
 #include <vector>
 
 using namespace std::literals::string_literals;
@@ -72,6 +74,19 @@ TEST_SEQUENCE("EncodeByteStringRoundTrip") {
     const std::vector<u8> bytes = { 0x00, 0x41, 0x0A, 0x5C, 0x5C, 0x6E, 0xFF };
     TEST_ASSERT(hex::encodeByteString(bytes) == "\\x00A\\n\\\\\\\\n\\xFF");
     TEST_ASSERT(hex::decodeByteString(hex::encodeByteString(bytes)).value() == bytes);
+
+    TEST_SUCCESS();
+};
+
+TEST_SEQUENCE("EncodeSearchSequence") {
+    using hex::plugin::builtin::encodeSearchSequence;
+
+    TEST_ASSERT(encodeSearchSequence("menu", std::endian::little) == bytesOf("m\0e\0n\0u\0"s));
+    TEST_ASSERT(encodeSearchSequence("menu", std::endian::big) == bytesOf("\0m\0e\0n\0u"s));
+    TEST_ASSERT(encodeSearchSequence("\\u20AC\\U0001F600", std::endian::little) == bytesOf("\xAC\x20\x3D\xD8\x00\xDE"s));
+    TEST_ASSERT(encodeSearchSequence("\\u20AC\\U0001F600", std::endian::big) == bytesOf("\x20\xAC\xD8\x3D\xDE\x00"s));
+    TEST_ASSERT(encodeSearchSequence("\\xFF", std::endian::little).empty());
+    TEST_ASSERT(encodeSearchSequence("\\xFF", std::nullopt) == bytesOf("\xFF"));
 
     TEST_SUCCESS();
 };
