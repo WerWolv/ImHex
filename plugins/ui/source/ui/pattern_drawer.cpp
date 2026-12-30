@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <ui/pattern_drawer.hpp>
 
+#include "popups/popup_notification.hpp"
+
 #include <hex/helpers/logger.hpp>
 
 #include <pl/core/lexer.hpp>
@@ -1400,12 +1402,16 @@ namespace hex::ui {
                 const auto &extension = formatter->getFileExtension();
 
                 if (ImGui::MenuItem(name.c_str())) {
-                    fs::openFileBrowser(fs::DialogMode::Save, { fs::ItemFilter(name, extension) }, [&](const std::fs::path &path) {
-                        auto result = formatter->format(*runtime);
+                    try {
+                        fs::openFileBrowser(fs::DialogMode::Save, { fs::ItemFilter(name, extension) }, [&](const std::fs::path &path) {
+                            auto result = formatter->format(*runtime);
 
-                        wolv::io::File output(path, wolv::io::File::Mode::Create);
-                        output.writeVector(result);
-                    });
+                            wolv::io::File output(path, wolv::io::File::Mode::Create);
+                            output.writeVector(result);
+                        });
+                    } catch (const std::exception &e) {
+                        PopupError::open(fmt::format("hex.ui.pattern_drawer.export_error"_lang, e.what()));
+                    }
                 }
             }
             ImGui::EndPopup();

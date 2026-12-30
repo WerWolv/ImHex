@@ -112,5 +112,6 @@
     "hex.ui.pattern_drawer.context.copy_value": "Copy Value",
     "hex.ui.pattern_drawer.context.copy_address": "Copy Address",
     "hex.ui.pattern_drawer.context.copy_comment": "Copy Comment",
-    "hex.ui.pattern_drawer.context.edit_value": "Edit Value"
+    "hex.ui.pattern_drawer.context.edit_value": "Edit Value",
+    "hex.ui.pattern_drawer.export_error": "Failed to export patterns: {0}"
 }

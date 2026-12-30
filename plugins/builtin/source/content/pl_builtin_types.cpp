@@ -74,8 +74,10 @@ namespace hex::plugin::builtin {
                 return "\"\"";
 
             auto buffer = m_encodedString.substr(0, size);
+            if (auto result = Pattern::callUserFormatFunc(buffer); result.has_value())
+                return *result;
 
-            return Pattern::callUserFormatFunc(buffer).value_or(fmt::format("\"{0}\" {1}", buffer, size > this->getSize() ? "(truncated)" : ""));
+            return fmt::format("\"{0}\" {1}", buffer, size > this->getSize() ? "(truncated)" : "");
         }
 
     private:
