@@ -629,7 +629,7 @@
     "hex.builtin.setting.pattern_editor.auto_complete_delimiters": "Auto-complete delimiters",
     "hex.builtin.setting.pattern_editor.formatting": "Save Formatting",
     "hex.builtin.setting.pattern_editor.auto_indent": "Auto-indent",
-    "hex.builtin.setting.pattern_editor.disable_folds": "Disable code folds",
+    "hex.builtin.setting.pattern_editor.code_folds": "Code folds",
     "hex.builtin.setting.pattern_editor.show_white_spaces": "Show white spaces",
     "hex.builtin.setting.pattern_editor.semantic_highlighting": "Semantic highlighting",
     "hex.builtin.setting.pattern_editor.syntactic_highlighting": "Syntactic highlighting",

@@ -2494,12 +2494,12 @@ namespace hex::plugin::builtin {
 
         ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.auto_indent"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
             if (ImHexApi::Provider::isValid())
-                m_textEditor.get(ImHexApi::Provider::get()).setAutoIndent(value.get<bool>(true));
+                m_textEditor.get(ImHexApi::Provider::get()).setAutoIndent(value.get<bool>(false));
         });
 
-        ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.disable_folds"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
+        ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.code_folds"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
             if (ImHexApi::Provider::isValid())
-                m_textEditor.get(ImHexApi::Provider::get()).setDisableCodeFolds(value.get<bool>(false));
+                m_textEditor.get(ImHexApi::Provider::get()).setDisableCodeFolds(!value.get<bool>(false));
         });
 
         ContentRegistry::Settings::onChange("hex.builtin.setting.pattern_editor"_unlocalized, "hex.builtin.setting.pattern_editor.syntactic_highlighting"_unlocalized, [this](const ContentRegistry::Settings::SettingsValue &value) {
@@ -2538,7 +2538,7 @@ namespace hex::plugin::builtin {
             editor.setEnableSemanticHighlighting(m_colorizeIdentifiers);
             editor.setShowWhitespaces(m_showWhiteSpaces);
             editor.setUseSpacesForTabs(m_useSpacesForTabs);
-            editor.setDisableCodeFolds(m_codeFoldsDisabled);
+            editor.setDisableCodeFolds(!m_codeFolds);
             editor.setAutoIndent(m_autoIndent);
             editor.setAutocompleteDelimiters(m_autocompleteDelimiters);
 
@@ -2571,7 +2571,7 @@ namespace hex::plugin::builtin {
                 textEditor.setEnableHighlighting(m_colorizeSyntax);
                 textEditor.setEnableSemanticHighlighting(m_colorizeIdentifiers);
                 textEditor.setShowWhitespaces(m_showWhiteSpaces);
-                textEditor.setDisableCodeFolds(m_codeFoldsDisabled);
+                textEditor.setDisableCodeFolds(!m_codeFolds);
                 textEditor.setAutoIndent(m_autoIndent);
                 textEditor.setAutocompleteDelimiters(m_autocompleteDelimiters);
                 textEditor.getLines().requestUseSavedFoldStates();
