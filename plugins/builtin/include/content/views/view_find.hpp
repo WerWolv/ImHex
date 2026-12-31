@@ -115,13 +115,17 @@ namespace hex::plugin::builtin {
         using OccurrenceTree = wolv::container::IntervalTree<FindOccurrence>;
 
         PerProvider<std::vector<FindOccurrence>> m_foundOccurrences, m_sortedOccurrences;
-        PerProvider<FindOccurrence*> m_lastSelectedOccurrence;
+        PerProvider<std::optional<size_t>> m_lastSelectedIndex;
+        PerProvider<bool> m_shouldScrollToSelected;
         PerProvider<OccurrenceTree> m_occurrenceTree;
         PerProvider<std::string> m_currFilter;
         PerProvider<bool> m_settingsCollapsed;
 
         TaskHolder m_searchTask, m_filterTask;
         bool m_settingsValid = false;
+        bool m_resultsTableFocused = false;
+        size_t m_visibleRowCount = 1;
+        float m_wheelAccumulator = 0.0F;
         std::string m_replaceBuffer;
 
     private:
@@ -138,6 +142,8 @@ namespace hex::plugin::builtin {
         static std::tuple<bool, std::variant<u64, i64, float, double>, size_t> parseNumericValueInput(const std::string &input, SearchSettings::Value::Type type);
 
         void runSearch();
+        void selectOccurrenceAt(size_t index, bool extendSelection = false);
+        void selectOccurrenceByDelta(i64 delta, bool extendSelection = false);
         std::string decodeValue(prv::Provider *provider, const FindOccurrence& occurrence, size_t maxBytes = 0xFFFF'FFFF) const;
     };
 
