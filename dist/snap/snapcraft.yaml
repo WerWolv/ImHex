@@ -44,7 +44,6 @@ parts:
       - CXX: /usr/bin/g++-16
     cmake-parameters:
       - -DCMAKE_BUILD_TYPE=Release
-      - -DCRYPTO_BACKEND=nettle
       - -DIMHEX_PATTERNS_PULL_MASTER=ON
       - -DIMHEX_BUNDLE_PLUGIN_SDK=OFF
     cmake-generator: Ninja

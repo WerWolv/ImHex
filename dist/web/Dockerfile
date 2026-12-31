@@ -15,7 +15,10 @@ RUN <<EOF
 # Note: we are a patch on the libmagic port
 set -xe
 
-git clone --depth 1 https://github.com/microsoft/vcpkg /vcpkg
+# Fork with the Nettle port fixed for Emscripten. TODO: go back to microsoft/vcpkg once upstreamed
+git init /vcpkg
+git -C /vcpkg fetch --depth 1 https://github.com/iTrooz/vcpkg b7a9ccd222a719a3e1e4b9ee86bc1c783e149c57
+git -C /vcpkg checkout --detach FETCH_HEAD
 /vcpkg/bootstrap-vcpkg.sh
 sed -i 's/vcpkg_install_make(${EXTRA_ARGS})/vcpkg_install_make(${EXTRA_ARGS} SUBPATH src)/g' /vcpkg/ports/libmagic/portfile.cmake
 EOF
@@ -40,7 +43,7 @@ mkdir -p $VCPKG_DEFAULT_BINARY_CACHE
 
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release libmagic
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release freetype
-/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release mbedtls
+/vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release nettle
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release zlib
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release bzip2
 /vcpkg/vcpkg install --triplet=wasm32-emscripten --cmake-args=-DVCPKG_BUILD_TYPE=release liblzma

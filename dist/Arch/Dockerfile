@@ -20,7 +20,7 @@ RUN pacman -S --needed --noconfirm      \
     libxi                               \
     libxext                             \
     file                                \
-    mbedtls                             \
+    nettle                              \
     fontconfig                          \
     freetype2                           \
     curl                                \
