@@ -2721,7 +2721,7 @@ namespace hex::plugin::builtin {
         this);
 
         /* Replace selected */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_selected"_unlocalized }, 1550, Shortcut::None, [this] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.view.pattern_editor.menu.replace_selected"_unlocalized }, 1550,ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this] {
             auto findReplaceHandler = m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler();
             findReplaceHandler->replace();
         }, [this] { return ImHexApi::Provider::isValid() && !m_textEditor.get(ImHexApi::Provider::get()).getLines().getFindReplaceHandler()->getReplaceWord().empty() && m_focusedSubWindowName.contains(TextEditorView); },
@@ -2742,12 +2742,12 @@ namespace hex::plugin::builtin {
         this);
 
         /* Import Pattern */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.pattern"_unlocalized }, ICON_VS_FILE_CODE, 5600, Shortcut::None, [this] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.import"_unlocalized, "hex.builtin.menu.file.import.pattern"_unlocalized }, ICON_VS_FILE_CODE, 5600, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this] {
             openPatternFile(false);
         }, ImHexApi::Provider::isValid);
 
         /* Export Pattern */
-        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.pattern"_unlocalized }, ICON_VS_FILE_CODE, 7050, Shortcut::None, [this] {
+        ContentRegistry::UserInterface::addMenuItem({ "hex.builtin.menu.file"_unlocalized, "hex.builtin.menu.file.export"_unlocalized, "hex.builtin.menu.file.export.pattern"_unlocalized }, ICON_VS_FILE_CODE, 7050, ShortcutManager::generateUnassignedShortcut() + AllowWhileTyping, [this] {
             savePatternAsNewFile(false);
         }, [this] {
             return ImHexApi::Provider::isValid() && !wolv::util::trim(m_textEditor.get(ImHexApi::Provider::get()).getText()).empty();
