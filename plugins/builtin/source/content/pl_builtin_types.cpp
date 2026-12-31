@@ -62,12 +62,12 @@ namespace hex::plugin::builtin {
             }
         }
 
-        std::string toString() override {
+    protected:
+        std::string defaultToString() const override {
             return m_encodedString;
         }
 
-    protected:
-        [[nodiscard]] std::string formatDisplayValue() override {
+        std::string defaultToDisplayValue() const override {
             auto size = std::min<size_t>(this->getSize(), 0x7F);
 
             if (size == 0)
