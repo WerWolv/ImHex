@@ -207,7 +207,7 @@ LDAI_UPDATE_INFORMATION="gh-releases-zsync|WerWolv|ImHex|${release_tag}|imhex-*-
         --exclude-library 'liblzma.so*' \
         --exclude-library 'libgcrypt.so*' \
         --exclude-library '*.hexpluglib' \
-        --desktop-file AppDir/usr/share/applications/imhex.desktop \
+        --desktop-file AppDir/usr/share/applications/net.werwolv.ImHex.desktop \
         --custom-apprun /imhex/dist/AppImage/AppRun.sh
 
 readelf --file-header AppDir/usr/lib/libstdc++.so.6 >/dev/null

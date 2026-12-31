@@ -24,7 +24,7 @@ apps:
     command: usr/local/bin/imhex
     command-chain:
       - bin/gpu-2604-wrapper
-    desktop: usr/local/share/applications/imhex.desktop
+    desktop: usr/local/share/applications/net.werwolv.ImHex.desktop
     environment:
       LD_LIBRARY_PATH: '$SNAP/usr/local/lib:$LD_LIBRARY_PATH'
       __EGL_VENDOR_LIBRARY_DIRS: '/usr/share/glvnd/egl_vendor.d'

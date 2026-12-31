@@ -343,9 +343,9 @@ macro(createPackage)
         set_target_properties(libimhex PROPERTIES SOVERSION ${IMHEX_VERSION})
 
         install(FILES ${IMHEX_BASE_FOLDER}/LICENSE              DESTINATION ${CMAKE_INSTALL_PREFIX}/share/licenses/imhex)
-        install(FILES ${IMHEX_BASE_FOLDER}/dist/imhex.desktop   DESTINATION ${CMAKE_INSTALL_PREFIX}/share/applications)
-        install(FILES ${IMHEX_BASE_FOLDER}/dist/imhex.mime.xml  DESTINATION ${CMAKE_INSTALL_PREFIX}/share/mime/packages RENAME imhex.xml)
-        install(FILES ${IMHEX_BASE_FOLDER}/resources/icon.svg   DESTINATION ${CMAKE_INSTALL_PREFIX}/share/pixmaps       RENAME imhex.svg)
+        install(FILES ${IMHEX_BASE_FOLDER}/dist/net.werwolv.ImHex.desktop   DESTINATION ${CMAKE_INSTALL_PREFIX}/share/applications)
+        install(FILES ${IMHEX_BASE_FOLDER}/dist/imhex.mime.xml  DESTINATION ${CMAKE_INSTALL_PREFIX}/share/mime/packages RENAME net.werwolv.ImHex-mime.xml)
+        install(FILES ${IMHEX_BASE_FOLDER}/resources/icon.svg   DESTINATION ${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable/apps RENAME net.werwolv.ImHex.svg)
         downloadImHexPatternsFiles("./share/imhex")
 
         # install AppStream file
@@ -579,7 +579,7 @@ function(verifyCompiler)
     elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "17.0.0")
         message(FATAL_ERROR "ImHex requires Clang 17.0.0 or newer. Please use the latest Clang version.")
     elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        
+
     elseif (NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
         message(FATAL_ERROR "ImHex can only be compiled with GCC or Clang. ${CMAKE_CXX_COMPILER_ID} is not supported.")
     endif()
@@ -643,7 +643,7 @@ function(downloadImHexPatternsFiles dest)
             message(STATUS "Downloading ImHex patterns from branch '${PATTERNS_BRANCH}'...")
             if (NOT EXISTS "${imhex_patterns_SOURCE_DIR}")
                 file(MAKE_DIRECTORY "${imhex_patterns_SOURCE_DIR}")
-                
+
                 execute_process(
                     COMMAND
                         git clone --recurse-submodules --branch ${PATTERNS_BRANCH} https://github.com/WerWolv/ImHex-Patterns.git "${imhex_patterns_SOURCE_DIR}"

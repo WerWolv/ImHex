@@ -3,7 +3,6 @@ runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: imhex
-rename-desktop-file: imhex.desktop
 
 finish-args:
   - --share=ipc
@@ -112,7 +111,3 @@ modules:
         x-checker-data:
           type: git
           tag-pattern: ^ImHex-v([\d.]+)$
-    post-install:
-      - mkdir -p ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps
-      - cp ${FLATPAK_DEST}/share/pixmaps/imhex.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
-      - desktop-file-edit --set-key="Icon" --set-value="${FLATPAK_ID}" "${FLATPAK_DEST}/share/applications/imhex.desktop"

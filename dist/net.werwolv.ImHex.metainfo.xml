@@ -42,7 +42,7 @@
     <url type="contact">https://imhex.werwolv.net/discord</url>
     <url type="vcs-browser">https://github.com/WerWolv/ImHex</url>
     <url type="contribute">https://github.com/WerWolv/ImHex/blob/master/CONTRIBUTING.md</url>
-    <launchable type="desktop-id">imhex.desktop</launchable>
+    <launchable type="desktop-id">net.werwolv.ImHex.desktop</launchable>
     <screenshots>
         <screenshot type="default" width="1920" height="1017">
             <image type="source">https://raw.githubusercontent.com/flathub/net.werwolv.ImHex/master/screenshots/screenshot1.png</image>

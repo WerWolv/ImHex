@@ -13,6 +13,8 @@
     namespace hex::init {
 
         int runImHex() {
+            glfwWindowHintString(GLFW_WAYLAND_APP_ID, "net.werwolv.ImHex");
+            glfwWindowHintString(GLFW_X11_CLASS_NAME, "net.werwolv.ImHex");
             // Initialize GLFW
             if (!glfwInit()) {
                 log::fatal("Failed to initialize GLFW!");
