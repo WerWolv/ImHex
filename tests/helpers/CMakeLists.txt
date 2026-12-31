@@ -37,6 +37,7 @@ set(AVAILABLE_TESTS
         ToEngineeringString
         EncodeByteString
         EncodeByteStringRoundTrip
+        EncodeSearchSequence
 
     # Encoding
         DecodeUnicodeText
