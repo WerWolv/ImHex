@@ -21,7 +21,7 @@ namespace hex::plugin::diffing {
         AlgorithmSimple() : Algorithm("hex.diffing.algorithm.simple.name"_unlocalized, "hex.diffing.algorithm.simple.description"_unlocalized) {}
 
         [[nodiscard]] std::vector<DiffTree> analyze(prv::Provider *providerA, prv::Provider *providerB) const override {
-            wolv::container::IntervalTree<DifferenceType> differences;
+            DiffTree differencesA, differencesB;
 
             // Set up readers for both providers
             auto readerA = prv::ProviderReader(providerA);
@@ -37,7 +37,7 @@ namespace hex::plugin::diffing {
 
                 // If the bytes are different, find the end of the difference
                 if (*itA != *itB) {
-                    u64 start = itA.getAddress();
+                    const u64 startA = itA.getAddress(), startB = itB.getAddress();
                     size_t size = 0;
 
                     while (itA != readerA.end() && itB != readerB.end() && *itA != *itB) {
@@ -46,32 +46,27 @@ namespace hex::plugin::diffing {
                         ++size;
                     }
 
-                    // Add the difference to the list
-                    differences.emplace({ start, (start + size) - 1 }, DifferenceType::Mismatch);
+                    // Add the difference to the lists
+                    differencesA.emplace({ startA, (startA + size) - 1 }, DifferenceType::Mismatch);
+                    differencesB.emplace({ startB, (startB + size) - 1 }, DifferenceType::Mismatch);
                 }
 
                 // Update the progress bar
                 task.update(itA.getAddress());
             }
 
-            auto otherDifferences = differences;
+            // If one provider is larger than the other, add the extra bytes to the lists
+            const u64 sizeA = providerA->getActualSize(), sizeB = providerB->getActualSize();
+            if (sizeA != sizeB) {
+                const auto type  = sizeA > sizeB ? DifferenceType::Insertion : DifferenceType::Deletion;
+                const auto first = std::min(sizeA, sizeB);
+                const auto last  = std::max(sizeA, sizeB) - 1;
 
-            // If one provider is larger than the other, add the extra bytes to the list
-            if (providerA->getActualSize() != providerB->getActualSize()) {
-                auto endA = providerA->getActualSize() + 1;
-                auto endB = providerB->getActualSize() + 1;
-
-                if (endA > endB) {
-                    differences.emplace({ endB, endA }, DifferenceType::Insertion);
-                    otherDifferences.emplace({ endB, endA }, DifferenceType::Deletion);
-                }
-                else {
-                    differences.emplace({ endA, endB }, DifferenceType::Insertion);
-                    otherDifferences.emplace({ endB, endA }, DifferenceType::Insertion);
-                }
+                differencesA.insert({ providerA->getBaseAddress() + first, providerA->getBaseAddress() + last }, type);
+                differencesB.insert({ providerB->getBaseAddress() + first, providerB->getBaseAddress() + last }, type);
             }
 
-            return { differences, otherDifferences };
+            return { differencesA, differencesB };
         }
     };
 
