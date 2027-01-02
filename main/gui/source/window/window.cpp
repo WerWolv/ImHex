@@ -89,6 +89,13 @@ namespace hex {
                 EventWindowClosing::post(m_window);
         });
 
+        // Notify plugins before subscribing to runtime resizes. The initial window
+        // already uses scaled dimensions or a previously saved window size.
+        const auto scale = ImHexApi::System::getGlobalScale();
+        EventDPIChanged::post(1.0F, scale);
+        if (scale != 1.0F)
+            ThemeManager::reapplyCurrentTheme();
+
         EventDPIChanged::subscribe(this, [this](float oldScaling, float newScaling) {
             if (oldScaling == newScaling || oldScaling == 0 || newScaling == 0)
                 return;
@@ -122,8 +129,6 @@ namespace hex {
                 });
             }
         });
-
-        EventDPIChanged::post(1.0F, ImHexApi::System::getGlobalScale());
     }
 
     void Window::setupEmergencyPopups() {
@@ -1080,19 +1085,19 @@ namespace hex {
         int monitorWidth = std::numeric_limits<int>::max(), monitorHeight = std::numeric_limits<int>::max();
         GLFWmonitor *monitor = glfwGetPrimaryMonitor();
         if (monitor != nullptr) {
-            const GLFWvidmode *mode = glfwGetVideoMode(monitor);
-            if (mode != nullptr) {
-                glfwGetMonitorPos(monitor, &monitorX, &monitorY);
-
-                monitorWidth = mode->width;
-                monitorHeight = mode->height;
-            }
+            #if defined(OS_WINDOWS)
+                glfwGetMonitorWorkarea(monitor, &monitorX, &monitorY, &monitorWidth, &monitorHeight);
+            #else
+                if (const auto *mode = glfwGetVideoMode(monitor); mode != nullptr) {
+                    glfwGetMonitorPos(monitor, &monitorX, &monitorY);
+                    monitorWidth = mode->width;
+                    monitorHeight = mode->height;
+                }
+            #endif
         }
 
-
-        const auto nativeScale = ImHexApi::System::getNativeScale();
-        float maxWindowCreationWidth = monitorWidth / nativeScale;
-        float maxWindowCreationHeight = monitorHeight / nativeScale;
+        float maxWindowCreationWidth = monitorWidth;
+        float maxWindowCreationHeight = monitorHeight;
 
         // Wayland auto-maximizes windows that take up 80% or more of the monitor size
         // Limit the size to take up slightly less than that at max
@@ -1136,30 +1141,6 @@ namespace hex {
         // Disable VSync. Not like any graphics driver actually cares
         glfwSwapInterval(0);
 
-        // Center window
-        if (monitorWidth != std::numeric_limits<int>::max() && monitorHeight != std::numeric_limits<int>::max()) {
-            int windowWidth, windowHeight;
-            glfwGetWindowSize(m_window, &windowWidth, &windowHeight);
-            windowWidth  = std::min<int>(monitorWidth  * 0.9F, windowWidth);
-            windowHeight = std::min<int>(monitorHeight * 0.9F, windowHeight);
-
-            glfwSetWindowPos(m_window, monitorX + (monitorWidth - windowWidth) / 2, monitorY + (monitorHeight - windowHeight) / 2);
-        }
-
-        // Set up initial window position
-        {
-            int x = 0, y = 0;
-            glfwGetWindowPos(m_window, &x, &y);
-
-            if (initialWindowProperties.has_value()) {
-                x = initialWindowProperties->x;
-                y = initialWindowProperties->y;
-            }
-
-            ImHexApi::System::impl::setMainWindowPosition(x, y);
-            glfwSetWindowPos(m_window, x, y);
-        }
-
         // Set up initial window size
         {
             int width = 0, height = 0;
@@ -1175,6 +1156,25 @@ namespace hex {
 
             ImHexApi::System::impl::setMainWindowSize(width, height);
             glfwSetWindowSize(m_window, width, height);
+        }
+
+        // Center the final window size unless a position was saved.
+        {
+            int x = 0, y = 0;
+            if (initialWindowProperties.has_value()) {
+                x = initialWindowProperties->x;
+                y = initialWindowProperties->y;
+            } else if (monitorWidth != std::numeric_limits<int>::max() && monitorHeight != std::numeric_limits<int>::max()) {
+                int width, height;
+                glfwGetWindowSize(m_window, &width, &height);
+                x = monitorX + (monitorWidth - width) / 2;
+                y = monitorY + (monitorHeight - height) / 2;
+            } else {
+                glfwGetWindowPos(m_window, &x, &y);
+            }
+
+            ImHexApi::System::impl::setMainWindowPosition(x, y);
+            glfwSetWindowPos(m_window, x, y);
         }
 
         static const auto unlockFrameRate = [](GLFWwindow *, auto ...) {
